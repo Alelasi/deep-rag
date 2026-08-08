@@ -49,7 +49,7 @@ jobs:
         # 只收集 test_*.py，排除 benchmark/evaluate/demo 脚本
         # conftest.py 自动跳过依赖外部服务的测试
         pytest tests/test_*.py -v --cov=src --cov-report=xml --cov-report=term \
-          --continue-on-collection-errors -p no:cacheprovider || true
+          --continue-on-collection-errors -p no:cacheprovider
       env:
         GITHUB_ACTIONS: "true"
         SILICONFLOW_API_KEY: mock-key-for-testing
@@ -67,6 +67,48 @@ jobs:
         flags: unittests
         name: codecov-umbrella
         fail_ci_if_error: false
+
+  qdrant-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # 单测通过后再烧真机集成时间，避免无谓消耗
+    needs: test
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.12.0
+        ports:
+          - 6333:6333
+        # 官方镜像为 distroless（无 curl/wget），不挂 healthcheck；
+        # 测试内已做启动等待重试，覆盖服务容器比 job 步晚就绪的情况。
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.12'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -e ".[qdrant]" || true
+        pip install qdrant-client pytest
+
+    - name: Run real Qdrant server integration tests
+      run: |
+        # 只跑真机集成测试文件；其余外部依赖测试由 conftest 在 CI 自动跳过。
+        # 本 job 真正拉起 Qdrant 服务容器，验证生产 server 模式代码路径。
+        pytest tests/test_qdrant_server_integration.py -v \
+          --continue-on-collection-errors -p no:cacheprovider
+      env:
+        QDRANT_INTEGRATION: "1"
+        QDRANT_MODE: server
+        QDRANT_HOST: localhost
+        QDRANT_PORT: "6333"
+        VECTOR_DB: qdrant
+        LLM_BACKEND: none
+        GITHUB_ACTIONS: "true"
 
   lint:
     runs-on: ubuntu-latest

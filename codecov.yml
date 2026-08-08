@@ -1,0 +1,30 @@
+# Codecov 覆盖率门禁配置
+# CI 已在 .github/workflows/ci.yml 的 test 步骤用
+#   --cov=src --cov-report=xml
+# 生成 coverage.xml 并上传到 Codecov；本文件定义门禁阈值。
+#
+# 设计要点（避免写死未实测的绝对数字）：
+#   - project.target: auto  → 以基准分支覆盖率为基准，整体下降超过 threshold 才失败
+#   - patch.target: 70%     → 本次 PR 新增/修改代码的行覆盖率需 >= 70%，否则失败
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 1%          # 整体覆盖率相对基准分支允许下滑的上限
+        informational: false
+    patch:
+      default:
+        target: 70%            # 新增代码的覆盖率门槛（企业 PR 评审常用底线）
+        threshold: 2%
+        informational: false
+
+comment:
+  layout: "reach, diff, flags, files"
+  behavior: default
+  require_changes: false
+
+ignore:
+  - "tests/**"
+  - "scripts/evaluation/**"
+  - "temp/**"
