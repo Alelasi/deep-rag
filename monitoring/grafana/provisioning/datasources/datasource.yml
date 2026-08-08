@@ -1,0 +1,11 @@
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    # 与 docker-compose.yml 中 prometheus 服务名一致
+    url: http://prometheus:9090
+    access: proxy
+    isDefault: true
+    uid: prometheus
+    editable: true

@@ -5,6 +5,8 @@ on:
     branches: [ main, develop ]
   pull_request:
     branches: [ main ]
+  # 手动触发：用于按需跑真机集成（如 Cerebras 真 LLM 链路），避免日常 CI 烧配额。
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -213,3 +215,36 @@ jobs:
     - name: Test Docker image
       run: |
         docker run --rm deep-rag:test python -c "import src; print('Import successful')"
+
+  # 真机 LLM 集成：仅在手动触发(workflow_dispatch)且仓库配置了 CEREBRAS_API_KEY
+  # 密钥时运行。日常 push/PR 不跑，避免免费套餐 hourly 限流把 CI 打红 / 烧钱。
+  # 即便真机配额耗尽(429)导致降级，continue-on-error 也不阻断主流水线。
+  cerebras-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name == 'workflow_dispatch' && secrets.CEREBRAS_API_KEY != ''
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.12'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -e ".[llm,api]" || true
+        pip install langchain-openai pytest
+
+    - name: Run Cerebras real LLM smoke
+      continue-on-error: true
+      run: |
+        pytest tests/test_cerebras_real_smoke.py -v -m L3 \
+          --continue-on-collection-errors -p no:cacheprovider
+      env:
+        GITHUB_ACTIONS: "true"
+        LLM_BACKEND: cerebras
+        RUN_REAL_LLM: "1"
+        CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+        CEREBRAS_MODEL: gpt-oss-120b

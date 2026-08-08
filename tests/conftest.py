@@ -62,7 +62,6 @@ def pytest_collection_modifyitems(config, items):
     # 这些测试文件需要真实 ChromaDB/Qdrant/Ollama/LM Studio/数据文件
     external_markers = [
         "test_e2e",
-        "test_qdrant_real_integration",
         "test_qdrant_e2e_real",
         "test_lm_studio_models",
         "test_realtime_query",

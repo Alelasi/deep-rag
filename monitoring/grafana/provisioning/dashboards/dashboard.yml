@@ -1,0 +1,13 @@
+apiVersion: 1
+
+providers:
+  - name: deeprag
+    orgId: 1
+    folder: DeepRAG
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      # 本文件由 docker-compose 挂载到容器内的 /etc/grafana/provisioning/dashboards
+      path: /etc/grafana/provisioning/dashboards
+      foldersFromFilesStructure: false

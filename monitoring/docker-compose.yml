@@ -1,0 +1,49 @@
+# DeepRAG 可观测性栈：Prometheus + Grafana
+# 仅负责「采集 + 展示」DeepRAG API 已暴露的 /metrics，不耦合应用本体。
+#
+# 使用：
+#   cd monitoring
+#   docker compose up -d
+#   - Prometheus:  http://localhost:9090
+#   - Grafana:    http://localhost:3000  (默认 admin/admin，首次登录请改密)
+# 然后在「Dashboards → DeepRAG → DeepRAG 概览」查看面板。
+#
+# 前提：DeepRAG API 已在宿主机运行（uvicorn --port 8000），
+# 其 /metrics 被 prometheus.yml 抓取（默认 host.docker.internal:8000）。
+
+services:
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: deeprag-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: deeprag-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      # 整个 provisioning 目录（含 datasources/ 与 dashboards/，
+      # 后者同时放 dashboard.yml 与 deeprag-overview.json）一次性挂载。
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  prometheus_data:
+  grafana_data:

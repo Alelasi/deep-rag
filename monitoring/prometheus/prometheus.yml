@@ -1,0 +1,22 @@
+# DeepRAG Prometheus 抓取配置
+# 抓取目标为 DeepRAG API 暴露的 /metrics 端点（scripts/api.py 的 /metrics）。
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    monitor: deeprag-monitor
+
+scrape_configs:
+  - job_name: deeprag-api
+    metrics_path: /metrics
+    scheme: http
+    static_configs:
+      # 默认抓取「宿主机」上运行的 DeepRAG API（uvicorn --port 8000）。
+      # - Docker Desktop (Windows / macOS)：host.docker.internal 可访问宿主机网络。
+      # - Linux 裸跑 docker：改为 172.17.0.1:8000，或在 docker-compose.yml 给
+      #   prometheus 服务加 network_mode: host。
+      # - 若 API 跑在另一个 compose 服务里，把下面改为对应服务名:8000（如 deeprag-api:8000）。
+      - targets: ['host.docker.internal:8000']
+    relabel_configs:
+      - target_label: instance
+        replacement: deeprag-api
