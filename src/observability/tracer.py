@@ -28,7 +28,9 @@ import time
 import functools
 import os
 import json
-from typing import Any, Callable, Dict, Optional
+import threading
+from collections import deque
+from typing import Any, Callable, Deque, Dict, List, Optional
 from contextlib import contextmanager
 
 log = logging.getLogger(__name__)
@@ -303,63 +305,112 @@ def trace_llm_call(model: str = "unknown") -> Callable:
 
 # ========== 4. 性能监控 ==========
 
-class PerformanceMonitor:
-    """性能监控器"""
+#: 每个指标保留的采样点上限（滑动窗口）。仅影响分位数精度，
+#: count/sum/min/max 为全量累计，不受窗口淘汰影响。
+DEFAULT_WINDOW_SIZE = 2000
 
-    def __init__(self):
+
+def _percentile(sorted_values: List[float], q: float) -> float:
+    """取分位数（最近邻法）。sorted_values 必须已升序且非空。
+
+    索引做 clamp，避免 q=1.0 或浮点误差导致越界。
+    """
+    n = len(sorted_values)
+    idx = int(q * n)
+    if idx >= n:
+        idx = n - 1
+    if idx < 0:
+        idx = 0
+    return sorted_values[idx]
+
+
+class PerformanceMonitor:
+    """性能监控器（线程安全、内存有界）
+
+    设计要点：
+    - **线程安全**：FastAPI/Streamlit 多线程并发写入，无锁的 dict 自增会
+      丢计数，这里统一用 threading.Lock 保护。
+    - **内存有界**：原实现 values 为无限增长的 list，长跑进程必然 OOM；
+      改为 deque(maxlen=window_size) 滑动窗口。分位数基于窗口计算，
+      count/sum/min/max 仍为全量累计值，语义在 get_stats 返回中标注。
+    """
+
+    def __init__(self, window_size: int = DEFAULT_WINDOW_SIZE):
         self.metrics: Dict[str, Dict[str, Any]] = {}
+        self._window_size = max(int(window_size), 1)
+        self._lock = threading.Lock()
 
     def record(self, name: str, value: float, unit: str = "ms") -> None:
-        """记录指标"""
-        if name not in self.metrics:
-            self.metrics[name] = {
-                'values': [],
-                'unit': unit,
-                'count': 0,
-                'sum': 0.0,
-                'min': float('inf'),
-                'max': 0.0
-            }
+        """记录指标（线程安全）"""
+        with self._lock:
+            metric = self.metrics.get(name)
+            if metric is None:
+                metric = {
+                    'values': deque(maxlen=self._window_size),
+                    'unit': unit,
+                    'count': 0,
+                    'sum': 0.0,
+                    'min': float('inf'),
+                    'max': 0.0
+                }
+                self.metrics[name] = metric
 
-        metric = self.metrics[name]
-        metric['values'].append(value)
-        metric['count'] += 1
-        metric['sum'] += value
-        metric['min'] = min(metric['min'], value)
-        metric['max'] = max(metric['max'], value)
+            metric['values'].append(value)
+            metric['count'] += 1
+            metric['sum'] += value
+            metric['min'] = min(metric['min'], value)
+            metric['max'] = max(metric['max'], value)
 
     def get_stats(self, name: str) -> Dict[str, Any]:
-        """获取统计信息"""
-        if name not in self.metrics:
-            return {}
+        """获取统计信息（线程安全）
 
-        metric = self.metrics[name]
-        values = metric['values']
+        Returns:
+            空 dict 表示该指标不存在。存在时含 count/mean/min/max/
+            p50/p90/p99/unit/window（window 为分位数所用样本数）。
+        """
+        with self._lock:
+            metric = self.metrics.get(name)
+            if metric is None:
+                return {}
+            # 锁内拷贝一份快照，锁外做排序，缩短临界区
+            values = list(metric['values'])
+            count = metric['count']
+            total = metric['sum']
+            vmin = metric['min']
+            vmax = metric['max']
+            unit = metric['unit']
 
-        # 计算百分位数
         sorted_values = sorted(values)
         n = len(sorted_values)
-        p50 = sorted_values[int(n * 0.5)] if n > 0 else 0
-        p90 = sorted_values[int(n * 0.9)] if n > 0 else 0
-        p99 = sorted_values[int(n * 0.99)] if n > 0 else 0
 
         return {
-            'count': metric['count'],
-            'mean': metric['sum'] / metric['count'] if metric['count'] > 0 else 0,
-            'min': metric['min'],
-            'max': metric['max'],
-            'p50': p50,
-            'p90': p90,
-            'p99': p99,
-            'unit': metric['unit']
+            'count': count,
+            'mean': total / count if count > 0 else 0.0,
+            'min': vmin if count > 0 else 0.0,
+            'max': vmax,
+            'p50': _percentile(sorted_values, 0.5) if n else 0.0,
+            'p90': _percentile(sorted_values, 0.9) if n else 0.0,
+            'p99': _percentile(sorted_values, 0.99) if n else 0.0,
+            'unit': unit,
+            'window': n,          # 分位数样本数（≤ count，因为是滑动窗口）
         }
+
+    def snapshot(self) -> Dict[str, Dict[str, Any]]:
+        """一次性导出全部指标统计，供 /metrics 端点使用。"""
+        with self._lock:
+            names = list(self.metrics.keys())
+        return {name: self.get_stats(name) for name in sorted(names)}
+
+    def reset(self) -> None:
+        """清空所有指标。供测试与运维手动归零使用。"""
+        with self._lock:
+            self.metrics.clear()
 
     def report(self) -> str:
         """生成报告"""
         lines = ["=== Performance Report ==="]
 
-        for name in sorted(self.metrics.keys()):
-            stats = self.get_stats(name)
+        for name, stats in self.snapshot().items():
             lines.append(
                 f"{name}: "
                 f"mean={stats['mean']:.1f}{stats['unit']} "
