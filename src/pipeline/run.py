@@ -234,6 +234,16 @@ def stream_query(question: str, collection_name: str = "default",
         dict: {"type": "token", "content": "..."} — 生成token
               {"type": "metadata", "state": {...}} — 最终完整状态
     """
+    import time as _t
+    import os as _os
+    def _stage(m):
+        try:
+            _os.makedirs("logs", exist_ok=True)
+            with open("logs/stage_trace.log", "a", encoding="utf-8") as _f:
+                _f.write(f"{_t.strftime('%H:%M:%S')} {m}\n"); _f.flush()
+        except Exception:
+            pass
+    _stage("START")
     from src.agents.generator import generate_answer_stream, generate_direct_answer_stream
     from src.agents.query_analyzer import analyze_query_offline as analyze_query, needs_rag
     from src.agents.doc_grader import grade_documents_offline as grade_documents, check_confidence
@@ -266,6 +276,7 @@ def stream_query(question: str, collection_name: str = "default",
         return
 
     rag_needed, skip_reason = needs_rag(question)
+    _stage(f"NEEDS_RAG={rag_needed}")
     if not rag_needed:
         import time as _time
         _start = _time.time()
@@ -344,11 +355,14 @@ def stream_query(question: str, collection_name: str = "default",
 
     # 1. 查询分析
     log.info(f"[Stream] Analyzing query: {question[:50]}")
+    _stage("ANALYZE_START")
     analyze_result = analyze_query(question)
+    _stage("ANALYZE_DONE")
     rewritten_query = analyze_result["rewritten_query"] or question
 
     # 2. 检索
     query_to_retrieve = rewritten_query
+    _stage("RETRIEVE_START")
     if actual_mode == "enhanced":
         retriever = get_enhanced_retriever(collection_name)
         retrieve_result = retriever.retrieve(query_to_retrieve, top_k=8, mode="enhanced")
@@ -368,15 +382,18 @@ def stream_query(question: str, collection_name: str = "default",
         indexer = get_indexer(collection_name)
         retriever_obj = QdrantHybridRetriever(indexer) if USE_QDRANT else HybridRetriever(indexer)
         docs = retriever_obj.retrieve(query_to_retrieve, top_k=8)
+    _stage("RETRIEVE_DONE")
 
     log.info(f"[Stream] Retrieved {len(docs)} docs")
 
     # 3. 文档评分
+    _stage("GRADE_START")
     graded = grade_documents(question, docs)
     relevant_count = sum(1 for d in graded if d["grade"] == "relevant")
     source_docs = [d for d in graded if d["grade"] in ("relevant", "ambiguous")]
 
     log.info(f"[Stream] Graded: {relevant_count} relevant")
+    _stage("GRADE_DONE")
 
     # 4. 如果无相关文档，尝试web兜底
     web_results = []
@@ -399,22 +416,31 @@ def stream_query(question: str, collection_name: str = "default",
             }
         ] + source_docs
     log.info(f"[Stream] Generating answer (streaming)... prior={bool(prior_context)}")
+    _stage("GENERATE_START")
     answer_parts = []
+    _tok_n = 0
     for token in generate_answer_stream(
         question, source_docs, prior_context=prior_context
     ):
         answer_parts.append(token)
+        _tok_n += 1
+        if _tok_n % 5 == 0:
+            _stage(f"GEN_TOKEN {_tok_n}")
         yield {"type": "token", "content": token}
 
     answer = "".join(answer_parts)
+    _stage("GENERATE_DONE")
     log.info(f"[Stream] Answer generated ({len(answer)} chars)")
 
     # 6. 事实校验
+    _stage("FACTS_START")
     fact_result = check_facts(answer, source_docs)
 
     # 7. 冲突检测
     relevant_graded = [d for d in graded if d["grade"] == "relevant"]
+    _stage("CONFLICTS_START")
     conflicts = resolve_conflicts(question, relevant_graded)
+    _stage("CONFLICTS_DONE")
 
     # 8. 提取引用
     citations = []

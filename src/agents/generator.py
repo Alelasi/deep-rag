@@ -540,7 +540,17 @@ def generate_answer_stream(
             if chunk.content:
                 yield chunk.content
     except Exception as e:
-        logger.error(f"[Generator] 流式生成失败: {e}")
+        # 流式偶发失败（如 Windows 下 httpx/anyio 在 Streamlit 线程上下文里
+        # 触发 [Errno 22] Invalid argument）时，回退到非流式调用，保证用户一定能拿到答案。
+        logger.error(f"[Generator] 流式生成失败，回退非流式: {e}")
+        try:
+            resp = llm.invoke(messages)
+            fallback = getattr(resp, "content", None) or str(resp)
+            if fallback:
+                yield fallback
+                return
+        except Exception as e2:
+            logger.error(f"[Generator] 非流式回退也失败: {e2}")
         yield f"（生成中断：{type(e).__name__}）"
 
 
@@ -604,5 +614,13 @@ def generate_direct_answer_stream(question: str) -> Generator[str, None, None]:
             if chunk.content:
                 yield chunk.content
     except Exception as e:
-        logger.error(f"[Generator] 流式生成失败: {e}")
+        logger.error(f"[Generator] 流式生成失败，回退非流式: {e}")
+        try:
+            resp = llm.invoke(messages)
+            fallback = getattr(resp, "content", None) or str(resp)
+            if fallback:
+                yield fallback
+                return
+        except Exception as e2:
+            logger.error(f"[Generator] 非流式回退也失败: {e2}")
         yield f"（生成中断：{type(e).__name__}）"
