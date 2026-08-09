@@ -24,6 +24,7 @@ metadata.json
 benchmark_chroma/
 chroma_db_backup_*/
 qdrant_storage/
+storage/
 lancedb_core/
 faiss_hotcache.*
 *.db
