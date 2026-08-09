@@ -1,0 +1,81 @@
+# DeepRAG Streamlit 前端部署（与 API 同源鉴权：DEEP_RAG_API_KEY）
+# 复用主镜像 deep-rag:v2.1（已含 streamlit，见 Dockerfile 的 .[ui] extra）。
+# 前端在进程内跑管线，故需与 API 一致的后端/向量库配置（来自 deep-rag-config）。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deep-rag-streamlit
+  namespace: deep-rag
+  labels:
+    app: deep-rag-streamlit
+spec:
+  # 前端有状态交互（session），单副本即可；需要横向扩展时改用 sessionAffinity
+  replicas: 1
+  selector:
+    matchLabels:
+      app: deep-rag-streamlit
+  template:
+    metadata:
+      labels:
+        app: deep-rag-streamlit
+    spec:
+      containers:
+      - name: deep-rag-streamlit
+        image: deep-rag:v2.1
+        # baseUrlPath=ui 与 ingress 的 /ui 路由对齐；headless 避免弹浏览器
+        command:
+        - streamlit
+        - run
+        - app.py
+        - --server.port=8501
+        - --server.address=0.0.0.0
+        - --server.baseUrlPath=ui
+        - --server.headless=true
+        ports:
+        - containerPort: 8501
+        env:
+        # 与 API 共用同一把 Key：开启后前端强制登录（见 app.py _require_frontend_auth）
+        - name: DEEP_RAG_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: deep-rag-secrets
+              key: api-key
+        # 沿用 API 的向量库 / 后端配置（qdrant / cerebras 等）
+        envFrom:
+        - configMapRef:
+            name: deep-rag-config
+        # Streamlit 无内置 /healthz，用 TCP 端口探针判断进程存活/就绪
+        livenessProbe:
+          tcpSocket:
+            port: 8501
+          initialDelaySeconds: 30
+          periodSeconds: 15
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          tcpSocket:
+            port: 8501
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: deep-rag-streamlit
+  namespace: deep-rag
+spec:
+  type: ClusterIP
+  ports:
+  - port: 8501
+    targetPort: 8501
+  selector:
+    app: deep-rag-streamlit

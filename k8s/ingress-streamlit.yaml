@@ -1,0 +1,35 @@
+# DeepRAG Streamlit 前端独立 Ingress（与 API ingress 同 host 不同路径）
+# 必须独立建 Ingress：API ingress 用了全局 rewrite-target: /，会剥离 /ui 前缀，
+# 与 Streamlit 的 baseUrlPath=ui 冲突。此处用 /ui/$2 保留前缀 + websocket 注解。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: deep-rag-streamlit-ingress
+  namespace: deep-rag
+  annotations:
+    # 保留 /ui 前缀转发给 baseUrlPath=ui 的 Streamlit
+    nginx.ingress.kubernetes.io/rewrite-target: /ui/$2
+    # Streamlit 浏览器长连接走 websocket，需 1.1 + 长超时 + 关闭缓冲
+    nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-write-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+    - deep-rag.example.com
+    secretName: deep-rag-tls
+  rules:
+  - host: deep-rag.example.com
+    http:
+      paths:
+      # $1 = (/|$)， $2 = (.*)；/ui 与 /ui/foo 都正确转发
+      - path: /ui(/|$)(.*)
+        pathType: ImplementationSpecific
+        backend:
+          service:
+            name: deep-rag-streamlit
+            port:
+              number: 8501

@@ -69,6 +69,35 @@ import pandas as pd
 st.set_page_config(page_title="DeepRAG v2.9", page_icon="🔍", layout="wide")
 
 
+# === 前端鉴权闸门（与 API 同源：DEEP_RAG_API_KEY）===
+def _require_frontend_auth():
+    """若启用鉴权（DEEP_RAG_API_KEY 已配置），要求输入 Key 并通过才渲染主界面。
+
+    - 开发模式（未配置 Key）→ 放行，便于本地无密钥启动。
+    - 生产模式 → 显示登录表单，校验通过写入 st.session_state["deeprag_authed"] 并 rerun；
+      否则 st.stop() 阻止后续渲染。与 src/security/api_auth 共用校验逻辑（常量时间比较）。
+    """
+    from src.security.api_auth import is_auth_enabled, verify_api_key
+    if not is_auth_enabled():
+        return
+    if st.session_state.get("deeprag_authed"):
+        return
+    st.title("🔐 DeepRAG 访问控制")
+    st.caption("本界面已启用 API Key 鉴权，请输入与后端一致的 DEEP_RAG_API_KEY。")
+    with st.form("deeprag_login"):
+        key = st.text_input("API Key", type="password", placeholder="DEEP_RAG_API_KEY")
+        if st.form_submit_button("登录", type="primary"):
+            if verify_api_key(key):
+                st.session_state["deeprag_authed"] = True
+                st.rerun()
+            else:
+                st.error("API Key 不正确，请重试。")
+    st.stop()
+
+
+_require_frontend_auth()
+
+
 # === 缓存索引器（模块级定义，供多处调用）===
 @st.cache_resource
 def get_indexer_cached(_collection_name):
@@ -175,6 +204,11 @@ with st.sidebar:
     st.title("🔍 DeepRAG v2.9")
     st.markdown("**自纠错多源知识 Agent（可上线工程版）**")
     st.markdown("CRAG + 可选 Self-RAG + 混合检索 + API 鉴权/限流")
+    # 前端鉴权登出（与 API 同源 DEEP_RAG_API_KEY）
+    if st.session_state.get("deeprag_authed"):
+        if st.button("🚪 登出", help="清除本次会话的 API Key 鉴权状态"):
+            st.session_state.pop("deeprag_authed", None)
+            st.rerun()
     st.caption("API: `uvicorn api:app --port 8000` · 文档见 `/docs`")
     st.markdown("---")
 
