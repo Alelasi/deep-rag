@@ -1,5 +1,10 @@
 """DeepRAG v2.9 — Streamlit 生产演示界面（6-Tab）"""
 import os
+from pathlib import Path
+
+# 项目根 = 本文件所在目录（不写死盘符，便于跨机器 / 跨平台运行）
+APP_ROOT = Path(__file__).resolve().parent
+
 os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
 os.environ.setdefault('HF_HUB_OFFLINE', '1')
 os.environ.setdefault('TRANSFORMERS_OFFLINE', '1')
@@ -9,8 +14,11 @@ os.environ['NO_PROXY'] = 'localhost,127.0.0.1'
 os.environ.setdefault('QDRANT_MODE', os.getenv('QDRANT_MODE', 'server'))
 os.environ.setdefault('QDRANT_HOST', os.getenv('QDRANT_HOST', '127.0.0.1'))
 os.environ.setdefault('QDRANT_PORT', os.getenv('QDRANT_PORT', '6333'))
-if os.getenv('QDRANT_PATH') is None and os.name == 'nt' and os.getenv('QDRANT_MODE', 'server') != 'cloud':
-    os.environ.setdefault('QDRANT_PATH', r'D:\文档\ai提问相关\哲思灵智\qdrant_data')
+# 注意：不要在这里给 QDRANT_PATH 兜底。
+# local(嵌入) 模式的默认数据目录由 src/retrieval/qdrant_client_factory.py 统一推导
+# （项目根同级的 哲思灵智/qdrant_data，即历史真实落盘位置）。
+# 在此 setdefault 会覆盖掉那份正确默认值，把库指到不存在的空目录。
+# 需要自定义时，请在 .env 显式设置 QDRANT_PATH。
 os.environ.setdefault('VECTOR_DB', os.getenv('VECTOR_DB', 'qdrant'))
 os.environ.setdefault('OMP_NUM_THREADS', '2')
 
@@ -18,13 +26,17 @@ import sys
 import time
 import json
 import re
+import shutil
+import tempfile
 
-sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent))
+sys.path.insert(0, str(APP_ROOT))
 
 try:
-    from src.logging_config import get_logger
+    from src.logging_config import configure_logging, get_logger
+    configure_logging()  # 幂等：重复调用不会叠加 handler
 except Exception:
     import logging
+    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
     def get_logger(n):  # type: ignore
         return logging.getLogger(n)
 logger = get_logger(__name__)
@@ -63,6 +75,50 @@ def get_indexer_cached(_collection_name):
     """缓存索引器实例（带集合名参数）"""
     from src.graph import get_indexer
     return get_indexer(_collection_name)
+
+
+# === 索引能力辅助（写保护 / 可解析格式 / 批次去重）===
+
+def collection_write_protected(name: str) -> bool:
+    """集合是否处于写保护（proj_* 且未设 ALLOW_WRITE_PROJ=true）"""
+    try:
+        from src.retrieval.incremental import is_write_protected
+        return bool(is_write_protected(name))
+    except Exception:
+        return False
+
+
+def uploadable_types() -> list:
+    """当前实际可解析的扩展名（去掉点号，供 st.file_uploader 的 type 参数用）"""
+    try:
+        from src.retrieval.qdrant_indexer import _active_exts
+        exts = sorted(e.lstrip(".") for e in _active_exts() if e)
+    except Exception:
+        exts = ["md", "txt", "py", "json", "yaml", "yml", "html"]
+    return exts or ["md", "txt"]
+
+
+def upload_batch_signature(files) -> str:
+    """上传批次指纹（文件名 + 大小），用于防止 rerun 重复索引"""
+    import hashlib
+    parts = []
+    for f in files or []:
+        try:
+            size = getattr(f, "size", None)
+            if size is None:
+                size = len(f.getbuffer())
+        except Exception:
+            size = -1
+        parts.append(f"{getattr(f, 'name', '?')}:{size}")
+    return hashlib.md5("|".join(sorted(parts)).encode("utf-8")).hexdigest()
+
+
+def index_stats_dict(stats) -> dict:
+    """IndexStats -> dict（兼容已是 dict 的情况）"""
+    as_dict = getattr(stats, "as_dict", None)
+    if callable(as_dict):
+        return as_dict()
+    return dict(stats or {})
 
 
 # === 辅助函数 ===
@@ -529,17 +585,119 @@ with st.sidebar:
         st.warning("⚠️ 该库偏论文技术内容，人格/MBTI 问题请换心理/工作区知识库。")
     doc_dir = st.text_input("文档目录", value="", placeholder="输入文档目录路径，如 data/docs")
 
-    if st.button("📥 索引文档"):
+    index_mode = st.radio(
+        "索引模式",
+        ["skip", "incremental", "force"],
+        index=0,
+        horizontal=True,
+        key="index_mode",
+        help=(
+            "skip：集合已有数据则整体跳过（默认，保持原行为）；"
+            "incremental：按文件指纹增量，只处理新增/变更文件；"
+            "force：全量重新嵌入并覆盖写入"
+        ),
+    )
+    if index_mode == "force":
+        st.warning("⚠️ force 模式会对目录内**全部文件**重新嵌入并覆盖写入，耗时较长且会改写已有向量。")
+
+    _write_protected = collection_write_protected(collection)
+    if _write_protected:
+        st.info(f"🔒 `{collection}` 为生产库写保护中，需在 .env 设 ALLOW_WRITE_PROJ=true 才能写入。")
+
+    if st.button("📥 索引文档", disabled=_write_protected):
         if not doc_dir:
             st.warning("请先输入文档目录路径")
         elif not os.path.isdir(doc_dir):
             st.error(f"目录不存在: {doc_dir}")
         else:
             indexer = get_indexer_cached(collection)
-            with st.spinner("索引中..."):
-                count = indexer.index_directory(doc_dir)
-            st.success(f"已索引 {count} 个文档块")
-            st.session_state["indexed"] = True
+            try:
+                if index_mode == "skip":
+                    with st.spinner("索引中..."):
+                        count = indexer.index_directory(doc_dir)
+                    st.success(f"已索引 {count} 个文档块")
+                else:
+                    with st.spinner(f"{index_mode} 索引中..."):
+                        stats = index_stats_dict(
+                            indexer.index_directory_ex(doc_dir, mode=index_mode)
+                        )
+                    d1, d2, d3, d4 = st.columns(4)
+                    d1.metric("新增", stats.get("added", 0))
+                    d2.metric("更新", stats.get("updated", 0))
+                    d3.metric("跳过", stats.get("skipped", 0))
+                    d4.metric("删除", stats.get("deleted", 0))
+                    st.caption(f"文件 {stats.get('files', 0)} 个 / 失败 {stats.get('errors', 0)} 个")
+                st.session_state["indexed"] = True
+            except PermissionError as e:
+                st.error(f"🔒 写保护拦截：{e}")
+            except AttributeError:
+                st.error("当前索引器不支持该模式（非 Qdrant 后端），请改用 skip 模式。")
+            except Exception as e:
+                st.error(f"索引失败: {e}")
+
+    # === 上传文档入库（增量）===
+    st.markdown("**📤 上传文档入库**")
+    _types = uploadable_types()
+    uploaded_files = st.file_uploader(
+        "选择文件（可多选）",
+        type=_types,
+        accept_multiple_files=True,
+        key="kb_uploader",
+        help=f"当前可解析格式：{', '.join(_types)}",
+    )
+
+    if uploaded_files:
+        st.caption(f"已选择 {len(uploaded_files)} 个文件，点击下方按钮入库")
+
+    _done_batches = st.session_state.setdefault("_indexed_upload_batches", [])
+
+    if st.button(
+        "🚀 上传并增量索引",
+        disabled=_write_protected or not uploaded_files,
+        key="btn_upload_index",
+    ):
+        _sig = upload_batch_signature(uploaded_files)
+        if _sig in _done_batches:
+            st.info("该批文件刚刚已索引过，已跳过重复处理。")
+        else:
+            _tmpdir = tempfile.mkdtemp(prefix="deeprag_upload_")
+            try:
+                saved = 0
+                for uf in uploaded_files:
+                    safe_name = Path(getattr(uf, "name", "")).name
+                    if not safe_name:
+                        continue
+                    with open(Path(_tmpdir) / safe_name, "wb") as fh:
+                        fh.write(uf.getbuffer())
+                    saved += 1
+
+                if saved == 0:
+                    st.warning("没有有效文件可索引")
+                else:
+                    indexer = get_indexer_cached(collection)
+                    with st.spinner(f"解析并增量入库 {saved} 个文件..."):
+                        stats = index_stats_dict(
+                            indexer.index_directory_ex(_tmpdir, mode="incremental")
+                        )
+                    u1, u2, u3, u4 = st.columns(4)
+                    u1.metric("新增", stats.get("added", 0))
+                    u2.metric("更新", stats.get("updated", 0))
+                    u3.metric("跳过", stats.get("skipped", 0))
+                    u4.metric("删除", stats.get("deleted", 0))
+                    st.caption(f"文件 {stats.get('files', 0)} 个 / 失败 {stats.get('errors', 0)} 个")
+                    st.success(f"已入库 {collection}")
+                    _done_batches.append(_sig)
+                    # 只保留最近 20 个批次指纹，避免 session_state 无限增长
+                    st.session_state["_indexed_upload_batches"] = _done_batches[-20:]
+                    st.session_state["indexed"] = True
+            except PermissionError as e:
+                st.error(f"🔒 写保护拦截：{e}")
+            except AttributeError:
+                st.error("当前索引器不支持增量入库（非 Qdrant 后端）。")
+            except Exception as e:
+                st.error(f"上传索引失败: {e}")
+            finally:
+                shutil.rmtree(_tmpdir, ignore_errors=True)
 
 
 # === 延迟导入（缓存重型模块，避免每次交互重新加载）===
@@ -1327,7 +1485,7 @@ with tab3:
 
     from src.ui.vector_db_manager import (
         get_db_info, list_collections, get_collection_docs,
-        delete_collection, delete_document
+        delete_collection, delete_document, collection_stats
     )
 
     # 数据库概要
@@ -1353,6 +1511,27 @@ with tab3:
             with st.expander(f"📦 {name} ({count} 文档)"):
                 if col_info.get("sample_doc"):
                     st.text(f"样本文档: {col_info['sample_doc'][:100]}...")
+
+                # 采样统计：schema 版本分布 / 写保护 / 样本来源
+                try:
+                    cstats = collection_stats(name)
+                except Exception as e:
+                    cstats = {"error": str(e)}
+                if cstats.get("error"):
+                    st.caption(f"统计不可用: {cstats['error'][:120]}")
+                else:
+                    s1, s2, s3, s4 = st.columns(4)
+                    s1.metric("向量数", cstats.get("points", 0))
+                    s2.metric(f"schema v{cstats.get('schema_version', 2)}+", cstats.get("schema_current", 0))
+                    s3.metric("老数据", cstats.get("schema_legacy", 0))
+                    s4.metric("写保护", "🔒 是" if cstats.get("write_protected") else "🔓 否")
+                    st.caption(f"采样 {cstats.get('sampled', 0)} 条 · 后端 {cstats.get('backend', '?')}")
+                    if cstats.get("write_protected"):
+                        st.info("🔒 生产库写保护中，需在 .env 设 ALLOW_WRITE_PROJ=true")
+                    if cstats.get("sources"):
+                        st.markdown("**样本来源（最多 20 个）:**")
+                        for src in cstats["sources"]:
+                            st.text(f"  • {src}")
 
                 # 文档预览
                 docs = get_collection_docs(name, limit=10)

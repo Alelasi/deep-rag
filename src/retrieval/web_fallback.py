@@ -849,7 +849,9 @@ class WebSearchFallback:
 if __name__ == "__main__":
     import sys
 
-    logging.basicConfig(level=logging.INFO)
+    from src.logging_config import configure_logging
+
+    configure_logging(logging.INFO)
     test_query = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else "今日新闻"
     print("=== Web Fallback 测试 ===")
     print("查询:", test_query)

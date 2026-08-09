@@ -1,5 +1,11 @@
 """SSE流式接口 — v2.9.1新增
 
+.. deprecated::
+    本模块目前无任何代码引用（仅 ``docs/DEVELOPMENT.md`` 中有一处文档提及），
+    属于待清理的孤立模块。生产环境的流式输出请使用 ``scripts/api.py`` 中的
+    FastAPI 流式端点。如确认不再需要，可连同 ``docs/DEVELOPMENT.md`` 的记录
+    一并删除。
+
 标准Server-Sent Events协议，支持跨进程/跨服务调用。
 
 Web Interface Guidelines合规：

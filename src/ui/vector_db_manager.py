@@ -235,3 +235,130 @@ def reindex_collection(collection_name: str = "knowledge_base"):
         return True
     except Exception:
         return False
+
+
+def _payload_schema_version() -> int:
+    """当前 payload schema 版本（chunk_schema 不可用时回落 2）。"""
+    try:
+        from src.retrieval.chunk_schema import PAYLOAD_SCHEMA_VERSION
+        return int(PAYLOAD_SCHEMA_VERSION)
+    except Exception:
+        return 2
+
+
+def _is_write_protected(name: str) -> bool:
+    """写保护判定（incremental 不可用时按 proj_ 前缀保守判定）。"""
+    try:
+        from src.retrieval.incremental import is_write_protected
+        return bool(is_write_protected(name))
+    except Exception:
+        return str(name or "").startswith("proj_") and \
+            os.getenv("ALLOW_WRITE_PROJ", "").strip().lower() != "true"
+
+
+def _tally_payloads(payloads: List[Dict], min_version: int, source_limit: int) -> Dict:
+    """统计一批 payload 的 schema 版本分布与样本 source。"""
+    current = 0
+    legacy = 0
+    sources: List[str] = []
+    seen = set()
+    for payload in payloads:
+        payload = payload or {}
+        raw = payload.get("schema_v")
+        try:
+            version = int(raw)
+        except (TypeError, ValueError):
+            version = 0
+        if version >= min_version:
+            current += 1
+        else:
+            legacy += 1
+        src = payload.get("source")
+        if src and src not in seen:
+            seen.add(src)
+            if len(sources) < source_limit:
+                sources.append(str(src))
+    return {"current": current, "legacy": legacy, "sources": sources}
+
+
+def collection_stats(name: str, sample_limit: int = 200, source_limit: int = 20) -> Dict:
+    """采样统计单个 Collection（供 Streamlit 与 API 复用）。
+
+    只用一次 scroll 采样，**不做全量拉取**。
+
+    Args:
+        name: Collection 名称
+        sample_limit: 采样的 point 数上限
+        source_limit: 返回的样本 source 数上限
+
+    Returns:
+        {
+            name, exists, points, sampled,
+            schema_version: 当前 payload schema 版本,
+            schema_current: 采样中 schema_v >= 当前版本 的条数,
+            schema_legacy:  采样中缺失 / 低于当前版本 的条数,
+            write_protected: 是否处于写保护,
+            sources: 样本 source 列表（去重，最多 source_limit 个）,
+            backend: 'qdrant' | 'chroma' | 'none',
+            error: 可选，异常信息
+        }
+    """
+    min_version = _payload_schema_version()
+    result: Dict = {
+        "name": name,
+        "exists": False,
+        "points": 0,
+        "sampled": 0,
+        "schema_version": min_version,
+        "schema_current": 0,
+        "schema_legacy": 0,
+        "write_protected": _is_write_protected(name),
+        "sources": [],
+        "backend": "none",
+    }
+
+    # 优先 Qdrant
+    try:
+        retriever = _get_qdrant_client()
+        client = retriever.client
+        info = client.get_collection(name)
+        result["exists"] = True
+        result["backend"] = "qdrant"
+        result["points"] = int(getattr(info, "points_count", 0) or 0)
+        points, _ = client.scroll(
+            collection_name=name,
+            limit=max(1, int(sample_limit)),
+            with_payload=True,
+            with_vectors=False,
+        )
+        payloads = [getattr(p, "payload", None) or {} for p in (points or [])]
+        result["sampled"] = len(payloads)
+        tally = _tally_payloads(payloads, min_version, source_limit)
+        result["schema_current"] = tally["current"]
+        result["schema_legacy"] = tally["legacy"]
+        result["sources"] = tally["sources"]
+        return result
+    except Exception as qdrant_err:
+        qdrant_error = str(qdrant_err)
+
+    # 回退 ChromaDB
+    try:
+        client = _get_chroma_client()
+        col = client.get_collection(name)
+        result["exists"] = True
+        result["backend"] = "chroma"
+        try:
+            result["points"] = int(col.count())
+        except Exception:
+            result["points"] = 0
+        data = col.get(limit=max(1, int(sample_limit)), include=["metadatas"])
+        payloads = [m or {} for m in (data.get("metadatas") or [])]
+        result["sampled"] = len(payloads)
+        tally = _tally_payloads(payloads, min_version, source_limit)
+        result["schema_current"] = tally["current"]
+        result["schema_legacy"] = tally["legacy"]
+        result["sources"] = tally["sources"]
+        return result
+    except Exception as chroma_err:
+        result["error"] = f"qdrant: {qdrant_error[:150]} | chroma: {str(chroma_err)[:150]}"
+        return result

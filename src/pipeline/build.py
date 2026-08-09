@@ -56,6 +56,26 @@ from src.pipeline.caches import (
 log = logging.getLogger("deeprag")
 
 
+def _collect_fusion_paths(docs) -> list[str]:
+    """汇总本次检索实际命中的融合路数（如 ['bm25', 'vector']）。
+
+    数据来自 QdrantHybridRetriever 写入每篇 doc 的 metadata['fusion_paths']。
+    取并集而非首篇，避免个别文档只被单路召回时误报退化。
+    返回空列表表示当前检索器未上报（如 Chroma 侧 ParallelHybridRetriever）。
+    """
+    paths: list[str] = []
+    for d in docs or []:
+        if not isinstance(d, dict):
+            continue
+        meta = d.get("metadata") or {}
+        if not isinstance(meta, dict):
+            continue
+        for p in meta.get("fusion_paths") or []:
+            if p not in paths:
+                paths.append(p)
+    return paths
+
+
 # === 路由函数 ===
 
 def route_after_grading(state: RAGState) -> str:
@@ -140,6 +160,17 @@ def node_retrieve(state: RAGState) -> dict:
     from src.config import RETRIEVAL_MODE
     mode = getattr(RETRIEVAL_MODE, 'value', 'enhanced')  # enhanced / agentic / hybrid
 
+    # v2.9: 检索参数配置化（默认值 == 历史硬编码值，行为零变化）
+    try:
+        from src.config import (
+            RETRIEVE_TOP_K,
+            HYDE_TOP_K,
+            RERANK_INPUT_K,
+            RERANK_TOP_K,
+        )
+    except ImportError:  # config 未提供时回落到历史字面量
+        RETRIEVE_TOP_K, HYDE_TOP_K, RERANK_INPUT_K, RERANK_TOP_K = 15, 10, 8, 5
+
     # === 模式1：Enhanced检索（v2.7：缓存BM25+文档，避免每次重建）===
     if mode == "enhanced":
         # v2.7: 使用缓存的BM25+文档检索
@@ -203,7 +234,10 @@ def node_retrieve(state: RAGState) -> dict:
                 # v2.7: 缓存BM25索引（避免每次重建）
                 bm25 = get_cached_bm25(col_name, lambda: BM25Retriever(bm25_docs))
                 if USE_QDRANT:
-                    hybrid = QdrantHybridRetriever(indexer)
+                    # v2.9 修复断链：查询进程的 indexer 从未跑过 index_directory()，
+                    # 其 indexer.get_bm25() 恒为空 —— 不注入 bm25 会让"混合检索"
+                    # 静默退化成纯向量单路（日志却仍打 BM25+Vector）。
+                    hybrid = QdrantHybridRetriever(indexer, bm25=bm25, bm25_docs=bm25_docs)
                 else:
                     hybrid = HybridRetriever(bm25, indexer)
 
@@ -212,8 +246,8 @@ def node_retrieve(state: RAGState) -> dict:
                 hyde = state.get("hyde_answer", "")
                 if hyde:
                     # 同时用原始query和HyDE答案检索
-                    docs = hybrid.search(query, top_k=15)
-                    hyde_docs = hybrid.search(hyde, top_k=10)
+                    docs = hybrid.search(query, top_k=RETRIEVE_TOP_K)
+                    hyde_docs = hybrid.search(hyde, top_k=HYDE_TOP_K)
                     # 合并去重
                     seen_ids = {d.get("doc_id") for d in docs}
                     for d in hyde_docs:
@@ -221,9 +255,27 @@ def node_retrieve(state: RAGState) -> dict:
                             docs.append(d)
                             seen_ids.add(d.get("doc_id"))
                 else:
-                    docs = hybrid.search(query, top_k=15)
+                    docs = hybrid.search(query, top_k=RETRIEVE_TOP_K)
 
-                log.info(f"[Hybrid v2.7] BM25+Vector retrieved {len(docs)} docs (cached)")
+                # v2.9: 日志如实反映实际融合路数，退化到单路时用 warning 让其可见
+                _paths = _collect_fusion_paths(docs)
+                if len(_paths) >= 2:
+                    log.info(
+                        "[Hybrid v2.9] fusion_paths=%s retrieved %d docs (cached)",
+                        _paths, len(docs),
+                    )
+                elif len(_paths) == 1:
+                    log.warning(
+                        "[Hybrid v2.9] 融合退化为单路 fusion_paths=%s retrieved %d docs "
+                        "(另一路零召回，检索质量下降)",
+                        _paths, len(docs),
+                    )
+                else:
+                    # 零结果，或检索器未上报 fusion_paths（如 Chroma 侧 ParallelHybridRetriever）
+                    log.info(
+                        "[Hybrid v2.9] fusion_paths=unreported retrieved %d docs (cached)",
+                        len(docs),
+                    )
             else:
                 # BM25无文档，降级到纯向量检索
                 retriever = get_enhanced_retriever(state["collection_name"])
@@ -247,15 +299,27 @@ def node_retrieve(state: RAGState) -> dict:
                     try:
                         from src.retrieval.reranker import Reranker
                         reranker = Reranker()
-                        # v2.8.3: 只送top-8给reranker，避免CPU模式处理15篇太慢
-                        docs = reranker.rerank(query, docs[:8], top_k=5)
-                        log.info(f"[Rerank v2.6] Reranked to {len(docs)} docs")
+                        # v2.8.3: 只送 RERANK_INPUT_K 篇给 reranker，避免CPU模式处理15篇太慢
+                        docs = reranker.rerank(query, docs[:RERANK_INPUT_K], top_k=RERANK_TOP_K)
+                        # v2.9: 打出实际生效的 rerank 模式，降级到 none 时可见
+                        _rr_mode = getattr(reranker, "active_mode", None) or "unknown"
+                        if _rr_mode == "none":
+                            log.warning(
+                                "[Rerank v2.9] mode=none（模型不可用，实为透传截断）→ %d docs",
+                                len(docs),
+                            )
+                        else:
+                            log.info(
+                                "[Rerank v2.9] mode=%s reranked to %d docs", _rr_mode, len(docs)
+                            )
                     except Exception as e:
-                        log.warning(f"[Rerank v2.6] Rerank skipped: {e}, using top-5 from hybrid")
-                        docs = docs[:5]
+                        log.warning(
+                            f"[Rerank v2.6] Rerank skipped: {e}, using top-{RERANK_TOP_K} from hybrid"
+                        )
+                        docs = docs[:RERANK_TOP_K]
                 else:
-                    docs = docs[:5]
-                    log.info(f"[Hybrid v2.8.2] Reranker disabled, using top-5 from RRF")
+                    docs = docs[:RERANK_TOP_K]
+                    log.info(f"[Hybrid v2.8.2] Reranker disabled, using top-{RERANK_TOP_K} from RRF")
 
             history_entry = f"Retrieved {len(docs)} docs (Hybrid+Rerank v2.6)"
 
@@ -289,9 +353,23 @@ def node_retrieve(state: RAGState) -> dict:
     # === 模式3：Hybrid检索（v1.0基线）===
     else:
         indexer = get_indexer(state["collection_name"])
-        retriever = QdrantHybridRetriever(indexer) if USE_QDRANT else HybridRetriever(indexer)
-        docs = retriever.retrieve(query, top_k=8)
-        log.info(f"[Hybrid v1.0] Retrieved {len(docs)} documents")
+        if USE_QDRANT:
+            # v2.9: 与模式1 保持一致——注入已缓存的 BM25。
+            # 查询进程的 indexer 从未跑过 index_directory()，indexer.get_bm25() 恒空，
+            # 不注入会让"混合检索"静默退化成纯向量（历史 BUG，此处曾是漏网点）。
+            from src.pipeline.caches import _peek_cached_bm25
+            retriever = QdrantHybridRetriever(
+                indexer, bm25=_peek_cached_bm25(state["collection_name"])
+            )
+        else:
+            retriever = HybridRetriever(indexer)
+        try:
+            from src.config import RETRIEVE_TOP_K as _BASE_TOP_K
+        except ImportError:
+            _BASE_TOP_K = 8
+        docs = retriever.retrieve(query, top_k=min(8, _BASE_TOP_K))
+        _paths = _collect_fusion_paths(docs)
+        log.info(f"[Hybrid v1.0] Retrieved {len(docs)} documents (fusion_paths={_paths or 'unreported'})")
         history_entry = f"Retrieved {len(docs)} docs (Hybrid v1.0)"
 
     # 记录性能指标（v2.3新增）

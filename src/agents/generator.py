@@ -6,9 +6,15 @@ from typing import Any, Generator, Optional
 
 from src.config import get_llm, get_temperature, LLM_MODEL, LLM_BACKEND
 from langchain_core.messages import HumanMessage, SystemMessage
-from src.state import GradedDocument, Citation
+from src.state import GradedDocument, Citation  # noqa: F401  (Citation 保留导出，供既有 import 使用)
 from src.llm.rate_limiter import retry_with_backoff
 from src.retrieval.cache import make_llm_cache_key, get_cached_llm_response, set_cached_llm_response
+# W2-B: 引用提取收口到独立纯函数模块（[n] 标记映射，替代脆弱的文件名匹配）
+from src.agents.citation_extractor import (
+    extract_citations,
+    format_context_with_markers,
+    split_compressed_by_marker,
+)
 
 # v2.9.2: Prompt Cache集成
 try:
@@ -94,6 +100,38 @@ def _clean_docs(docs: Optional[list]) -> list:
     """去除 None/非 dict 的检索结果，避免空值/越界导致 prompt 拼接失败。"""
     return [d for d in (docs or []) if isinstance(d, dict)]
 
+
+def _cfg(name: str, default: Any) -> Any:
+    """读 src.config 的可选配置项，缺失/异常时用默认值（不让配置缺失打断生成）。"""
+    try:
+        import src.config as _config
+        value = getattr(_config, name, default)
+        return default if value is None else value
+    except Exception:
+        return default
+
+
+# W2-B: 无论走 PromptBuilder 模板还是硬编码 fallback，都在 system message 尾部追加这段引用要求。
+# 折中原因：PromptBuilder 走外部模板文件（不在本次可写白名单内），无法直接改模板，
+# 因此以"追加指令"的方式保证两条 prompt 路径都拿到统一的 [n] 标记约定。
+_CITATION_INSTRUCTION = """
+【引用标注要求（最高优先级）】
+- 参考文档以 [1] [2] [3] 编号给出，编号写在每篇文档头部（形如 "[1] 来源: xxx.md, 第3块"）。
+- 每个事实性断言后必须紧跟对应文档的编号标记，如"INTJ的主导功能是Ni[1]"；多篇支撑写作 [1][2] 或 [1,2]。
+- 只能使用参考文档中实际出现过的编号，禁止杜撰 [4]、[99] 这类不存在的编号。
+- 【引用来源】段落逐条列出用到的编号，格式："[1] 文件名 第N块"。
+- 不要用文件名代替编号标记，编号是引用被系统识别的唯一依据。
+"""
+
+
+def _with_citation_instruction(system_prompt: str) -> str:
+    """给 system prompt 追加 [n] 引用格式要求（幂等，重复调用不会叠加）。"""
+    base = system_prompt or ""
+    if "【引用标注要求（最高优先级）】" in base:
+        return base
+    return base.rstrip() + "\n" + _CITATION_INSTRUCTION
+
+
 def _build_system_prompt_with_templates() -> str:
     """使用五要素模板构建SYSTEM_PROMPT（v2.9.2新增）
 
@@ -143,19 +181,38 @@ def _build_system_prompt_with_templates() -> str:
 
 
 def _get_system_prompt() -> str:
-    """获取SYSTEM_PROMPT（v2.9: 优先从PromptManager加载，v2.9.2: 五要素模板）"""
+    """获取SYSTEM_PROMPT（v2.9: 优先从PromptManager加载，v2.9.2: 五要素模板）
+
+    W2-B: 三条来源（五要素模板 / PromptManager 外部模板 / 硬编码 fallback）统一在出口处
+    追加 ``_CITATION_INSTRUCTION``，保证 LLM 一定知道要用 [n] 标注引用。
+    """
     # 优先使用五要素模板
     if _prompt_templates_available:
-        return _build_system_prompt_with_templates()
+        return _with_citation_instruction(_build_system_prompt_with_templates())
 
     # 降级到PromptManager
     try:
         from src.tools.modules.prompt_manager import get_pipeline_prompt
-        return get_pipeline_prompt("generation_system")
+        return _with_citation_instruction(get_pipeline_prompt("generation_system"))
     except Exception:
-        return _FALLBACK_SYSTEM_PROMPT
+        return _with_citation_instruction(_FALLBACK_SYSTEM_PROMPT)
 
 SYSTEM_PROMPT = _get_system_prompt()
+
+
+def _select_context_docs(relevant_docs: list[GradedDocument]) -> list[dict]:
+    """挑选送入 prompt 的文档并**确定编号顺序**（会话已确认事实优先，其余按相关度降序）。
+
+    抽成独立函数是为了让「生成路径」与「缓存命中路径」用**完全相同的排序**重建编号映射，
+    使缓存命中时 [n] 标记仍能对上正确的文档。
+    """
+    docs = _clean_docs(relevant_docs)
+    doc_k = int(_cfg("GEN_CONTEXT_DOC_K", 2))
+    dialog_docs = [d for d in docs if str(d.get("source", "")).startswith("会话")]
+    other_docs = [d for d in docs if d not in dialog_docs]
+    return dialog_docs[:1] + sorted(
+        other_docs, key=lambda d: -d.get("relevance_score", 0)
+    )[:doc_k]
 
 
 def generate_answer(
@@ -195,63 +252,68 @@ def generate_answer(
         cached = get_cached_llm_response(cache_key)
         if cached:
             answer = cached
-            citations = []
-            for doc in relevant_docs:
-                if doc["source"] in answer or f"第{doc['page']}块" in answer:
-                    citations.append(Citation(
-                        text=doc.get("content", doc.get("text", ""))[:200],
-                        source=doc["source"],
-                        page=doc["page"],
-                    ))
+            # W2-B: 缓存里只存了答案字符串（set_cached_llm_response 的既有契约，
+            # 改成存编号映射会让线上已有缓存条目全部失效，且 cache 模块不在本次可写范围），
+            # 因此这里用 _select_context_docs 以**同样的排序规则**重建编号映射；
+            # 缓存 key 已包含 question + top-3 文档内容预览，文档集合基本一致，
+            # 万一顺序有偏差，hybrid 模式的 filename / fallback 回落也能兜底。
+            cached_docs = _select_context_docs(relevant_docs)
+            _, numbered_docs = format_context_with_markers(
+                cached_docs,
+                max_docs=len(cached_docs),
+                max_chars=int(_cfg("GEN_CONTEXT_MAX_TOKENS", 400)),
+            )
+            citations = extract_citations(
+                answer, numbered_docs, mode=str(_cfg("CITATION_MODE", "hybrid"))
+            )
+            logger.info(f"[Generator] 缓存命中 (citations={len(citations)})")
             return {"answer": answer, "citations": citations}
 
     llm = get_llm(temperature=get_temperature("generation"))
     if llm is None:
         return generate_answer_offline(question, relevant_docs)
 
-    # v2.8.1: 只取top-2相关文档（v2.9.1: 用PromptCompressor替代粗暴截断）
-    # 会话已确认事实优先保留
-    dialog_docs = [d for d in relevant_docs if str(d.get("source", "")).startswith("会话")]
-    other_docs = [d for d in relevant_docs if d not in dialog_docs]
-    sorted_docs = dialog_docs[:1] + sorted(
-        other_docs, key=lambda d: -d.get("relevance_score", 0)
-    )[:2]
+    # v2.8.1: 只取top-K相关文档（v2.9.1: 用PromptCompressor替代粗暴截断）
+    # W2-B: 排序规则抽到 _select_context_docs，与缓存命中路径共用
+    sorted_docs = _select_context_docs(relevant_docs)
+    max_tokens = int(_cfg("GEN_CONTEXT_MAX_TOKENS", 400))
 
-    # v2.9.1: 智能压缩文档上下文（替代 content[:400] 截断）
-    from src.llm.prompt_compressor import get_compressor
-    compressor = get_compressor()
+    # v2.9.1: 智能压缩文档上下文（替代 content[:400] 截断）——保留该优化
+    compressed_contents = None
     try:
-        context = compressor.compress(question, sorted_docs, max_tokens=400)
+        from src.llm.prompt_compressor import get_compressor
+        compressed = get_compressor().compress(question, sorted_docs, max_tokens=max_tokens)
+        # 压缩器输出形如 "[文档N] 句子。"，按编号归并后交给编号化上下文构造器
+        compressed_contents = split_compressed_by_marker(compressed) or None
+        if compressed and not compressed_contents:
+            logger.debug("[Generator] 压缩输出无 [文档N] 标记，回落原始截断")
     except Exception as e:
         logger.warning(f"[Generator] 上下文压缩失败，降级为原始截断: {e}")
-        context = None
 
-    # 构造文档上下文（v2.9.1: compressor已包含来源标记）
-    if not context:
-        # 降级到原始截断
-        context_parts = []
-        for i, doc in enumerate(sorted_docs, 1):
-            content = _safe_doc_get(doc, "content", _safe_doc_get(doc, "text", ""))[:400]
-            context_parts.append(
-                f"[文档{i}] 来源: {_safe_doc_get(doc, 'source', '未知')}, 第{_safe_doc_get(doc, 'page', '?')}块\n"
-                f"内容:\n{content}\n"
-            )
-        context = "\n---\n".join(context_parts)
+    # W2-B: 统一构造带 [1] [2] 编号的上下文 + 编号→doc 映射表（citations 的唯一依据）
+    context, numbered_docs = format_context_with_markers(
+        sorted_docs,
+        max_docs=len(sorted_docs),
+        max_chars=max_tokens,
+        contents=compressed_contents,
+    )
 
     context = _safe_truncate(context, _MAX_CONTEXT_CHARS)
 
     prior_block = f"{prior_context}\n" if prior_context else ""
     prompt = f"""{prior_block}问题：{question}
 
-参考文档（{len(relevant_docs)}篇）：
+参考文档（共 {len(numbered_docs)} 篇，编号 [1]-[{max(len(numbered_docs), 1)}]）：
 {context}
 
 请按格式回答：先【直接回答】问题核心（1-3句），再【详细解释】（可引用文档），最后【引用来源】列出引用清单。
+每个事实性断言后必须标注引用编号（如 ...[1] 或 ...[1][2]），只能使用上面出现过的编号。
 若文档含明确功能堆栈（如 INTJ: Ni-Te-Fi-Se），【直接回答】必须原样使用该顺序，禁止与【一致性硬约束】矛盾。"""
 
-    system_content = SYSTEM_PROMPT
+    # W2-B: SYSTEM_PROMPT 出口已统一追加 [n] 引用要求，这里只再兜一次（幂等）
+    system_content = _with_citation_instruction(SYSTEM_PROMPT)
     if prior_context:
-        system_content = SYSTEM_PROMPT + "\n\n" + prior_context[:800]
+        system_content = system_content + "\n\n" + prior_context[:800]
 
     # v2.9.2: 使用Prompt Cache构建缓存友好的消息
     if _prompt_cache_available:
@@ -323,17 +385,10 @@ def generate_answer(
     # v2.7: 缓存LLM响应
     set_cached_llm_response(cache_key, answer)
 
-    # 提取引用（answer 仍为字符串，先做引用匹配）
-    citations = []
-    for doc in relevant_docs:
-        src = _safe_doc_get(doc, "source", "")
-        page = _safe_doc_get(doc, "page", "")
-        if src and (src in answer or f"第{page}块" in answer):
-            citations.append(Citation(
-                text=_safe_doc_get(doc, "content", _safe_doc_get(doc, "text", ""))[:200],
-                source=src,
-                page=page,
-            ))
+    # W2-B: 提取引用（answer 仍为字符串）——[n] 标记映射优先，hybrid 下自动回落 filename / top-1
+    citations = extract_citations(
+        answer, numbered_docs, mode=str(_cfg("CITATION_MODE", "hybrid"))
+    )
 
     # 可选：JSON 结构化解析兜底（expect_json=True 时）
     if expect_json:
@@ -376,9 +431,15 @@ def generate_answer_offline(question: str, relevant_docs: list[GradedDocument]) 
     stopwords = {"的", "是", "了", "在", "我", "有", "和", "就", "不", "人", "都", "一", "一个", "上", "也", "很", "到", "说", "要", "去", "你", "会", "着", "没有", "看", "好", "自己", "这", "那"}
     question_keywords = question_keywords - stopwords
 
+    # W2-B: 离线路径同样建立编号映射，保证降级答案不会「零引用」
+    _, numbered_docs = format_context_with_markers(
+        sorted_docs,
+        max_docs=len(sorted_docs),
+        max_chars=int(_cfg("GEN_CONTEXT_MAX_TOKENS", 400)),
+    )
+
     # 从文档中提取与问题最相关的句子
     key_sentences = []
-    citations = []
 
     for i, doc in enumerate(sorted_docs, 1):
         content = _safe_doc_get(doc, "content", _safe_doc_get(doc, "text", ""))
@@ -398,21 +459,17 @@ def generate_answer_offline(question: str, relevant_docs: list[GradedDocument]) 
         for sent, _ in relevant_sentences[:2]:
             key_sentences.append(sent)
 
-        citations.append(Citation(
-            text=content[:200],
-            source=_safe_doc_get(doc, "source", "未知"),
-            page=_safe_doc_get(doc, "page", ""),
-        ))
-
-    # 构造回答
+    # 构造回答（引用清单用 [n] 编号，与在线路径的标记语义一致）
     if key_sentences:
         answer_parts = [
             f"根据知识库资料：\n",
             "\n".join(key_sentences[:5]),
             f"\n\n引用来源："
         ]
-        for i, cite in enumerate(citations, 1):
-            answer_parts.append(f"\n[{i}] {cite.get('source', '未知')} 第{cite.get('page', '?')}块")
+        for i, doc in enumerate(sorted_docs, 1):
+            answer_parts.append(
+                f"\n[{i}] {_safe_doc_get(doc, 'source', '未知')} 第{_safe_doc_get(doc, 'page', '?')}块"
+            )
     else:
         answer_parts = [
             f"根据知识库资料，关于「{question}」：\n",
@@ -420,8 +477,13 @@ def generate_answer_offline(question: str, relevant_docs: list[GradedDocument]) 
             f"\n\n引用来源：\n[1] {_safe_doc_get(sorted_docs[0], 'source', '未知')} 第{_safe_doc_get(sorted_docs[0], 'page', '?')}块"
         ]
 
+    answer = "".join(answer_parts)
+    # W2-B: 离线答案里已含 [n] 清单 → marker 命中；万一被裁掉，hybrid 会回落到 top-1 fallback，
+    # 保证降级路径不返回空 citations（method 字段标注置信度来源）。
+    citations = extract_citations(answer, numbered_docs, mode="hybrid")
+
     logger.info(f"[Generator] 离线生成完成 (citations={len(citations)})")
-    return {"answer": "".join(answer_parts), "citations": citations}
+    return {"answer": answer, "citations": citations}
 
 
 def generate_answer_stream(
@@ -442,15 +504,18 @@ def generate_answer_stream(
     prior_context = (prior_context or "").strip()
     prior_context = _safe_truncate(prior_context, _MAX_PRIOR_CHARS)
     relevant_docs = _clean_docs(relevant_docs)
-    context_parts = []
-    for i, doc in enumerate(relevant_docs, 1):
+    # W2-B: 流式路径同样用 [n] 编号头，保证前端拿到的标记与非流式一致（保留原有相关度提示）
+    def _stream_body(doc: dict, _idx: int) -> str:
         content = _safe_doc_get(doc, "content", _safe_doc_get(doc, "text", ""))
-        context_parts.append(
-            f"[文档{i}] 来源: {_safe_doc_get(doc, 'source', '未知')}, 第{_safe_doc_get(doc, 'page', '?')}块\n"
-            f"相关度: {_safe_doc_get(doc, 'relevance_score', 0):.0%}\n"
-            f"内容:\n{content}\n"
-        )
-    context = _safe_truncate("\n---\n".join(context_parts), _MAX_CONTEXT_CHARS)
+        return f"相关度: {_safe_doc_get(doc, 'relevance_score', 0):.0%}\n{content}"
+
+    context, _numbered = format_context_with_markers(
+        relevant_docs,
+        max_docs=len(relevant_docs),
+        max_chars=_MAX_CONTEXT_CHARS,
+        content_fn=_stream_body,
+    )
+    context = _safe_truncate(context, _MAX_CONTEXT_CHARS)
 
     prior_block = f"{prior_context}\n" if prior_context else ""
     prompt = f"""{prior_block}问题：{question}
@@ -459,9 +524,12 @@ def generate_answer_stream(
 {context}
 
 请按格式回答：先【直接回答】问题核心（1-3句），再【详细解释】（可引用文档），最后【引用来源】列出引用清单。
+每个事实性断言后必须标注引用编号（如 ...[1]），只能使用上面出现过的编号。
 若文档含明确功能堆栈，【直接回答】必须沿用该顺序，禁止与【一致性硬约束】矛盾。"""
 
-    system_content = SYSTEM_PROMPT + (f"\n\n{prior_context[:800]}" if prior_context else "")
+    system_content = _with_citation_instruction(SYSTEM_PROMPT) + (
+        f"\n\n{prior_context[:800]}" if prior_context else ""
+    )
     messages = [
         SystemMessage(content=system_content),
         HumanMessage(content=prompt),

@@ -22,11 +22,19 @@ class GradedDocument(TypedDict):
     reasoning: str           # 评分理由
 
 
-class Citation(TypedDict):
-    """引用溯源"""
+class Citation(TypedDict, total=False):
+    """引用溯源
+
+    total=False：所有字段均为可选。现有代码统一以 Citation(text=..., source=..., page=...)
+    三参构造，不受影响；新增字段供 W2/W3 引用增强按需填充。
+    """
     text: str             # 引用的原文片段
     source: str           # 来源文件
     page: int             # 页码
+    index: int            # 在 prompt 中的文档编号（[n] 标记）
+    doc_id: str           # 对应文档 ID
+    score: float          # 相关度分数
+    method: str           # 引用识别方式: marker | filename | fallback
 
 
 class ConflictInfo(TypedDict):

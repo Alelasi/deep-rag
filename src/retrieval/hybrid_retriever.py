@@ -14,11 +14,21 @@ import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from src.retrieval.bm25_retriever import BM25Retriever
+from src.retrieval.fusion import reciprocal_rank_fusion
 
 logger = logging.getLogger(__name__)
 
-# RRF常数（原始论文推荐值k=60）
-RRF_K = 60
+# RRF常数字面量兜底（原始论文推荐值k=60）；实际取值见 _get_rrf_k()
+_FALLBACK_RRF_K = 60
+
+
+def _get_rrf_k() -> int:
+    """从 src.config 读取 RRF_K，config 不可用时回落字面量默认值。"""
+    try:
+        from src import config
+        return getattr(config, "RRF_K", _FALLBACK_RRF_K)
+    except Exception:
+        return _FALLBACK_RRF_K
 
 
 class ParallelHybridRetriever:
@@ -182,8 +192,9 @@ class ParallelHybridRetriever:
     ) -> list[dict]:
         """RRF（Reciprocal Rank Fusion）融合两路检索结果
 
-        公式: score(d) = Sigma 1/(k + rank)
-        其中k=60（经验值），rank从1开始计数
+        公式: score(d) = Sigma 1/(k + rank)，rank从1开始计数。
+        k 从 src.config.RRF_K 读取（不可用时回落 60）。
+        算法本体见 src/retrieval/fusion.py（纯函数，可单测）。
 
         Args:
             bm25_results: BM25检索结果
@@ -198,41 +209,33 @@ class ParallelHybridRetriever:
         vector_ranks: dict[str, int] = {}
 
         for rank, doc in enumerate(bm25_results, start=1):
-            bm25_ranks[doc["doc_id"]] = rank
+            bm25_ranks.setdefault(doc["doc_id"], rank)
 
         for rank, doc in enumerate(vector_results, start=1):
-            vector_ranks[doc["doc_id"]] = rank
+            vector_ranks.setdefault(doc["doc_id"], rank)
 
-        # 计算RRF分数: score(d) = Sigma 1/(k + rank)
-        rrf_scores: dict[str, float] = {}
+        # 计算RRF分数（两路等权，权重均为 1.0）
+        fused = reciprocal_rank_fusion(
+            {"bm25": bm25_results, "vector": vector_results},
+            weights=None,
+            k=_get_rrf_k(),
+            id_key="doc_id",
+        )
 
-        for doc_id, rank in bm25_ranks.items():
-            rrf_scores[doc_id] = (
-                rrf_scores.get(doc_id, 0.0) + 1.0 / (RRF_K + rank)
-            )
-
-        for doc_id, rank in vector_ranks.items():
-            rrf_scores[doc_id] = (
-                rrf_scores.get(doc_id, 0.0) + 1.0 / (RRF_K + rank)
-            )
-
-        # 合并文档信息（按doc_id去重）
+        # 合并文档信息（按doc_id去重，首次出现优先）
         all_docs: dict[str, dict] = {}
         for doc in bm25_results + vector_results:
             did = doc["doc_id"]
             if did not in all_docs:
                 all_docs[did] = doc.copy()
 
-        # 按RRF分数降序排序
-        sorted_ids = sorted(rrf_scores.keys(), key=lambda x: -rrf_scores[x])
-
         results = []
-        for did in sorted_ids[:top_k]:
+        for did, rrf_score, _matched in fused[:top_k]:
             if did in all_docs:
                 doc = all_docs[did]
                 doc["bm25_rank"] = bm25_ranks.get(did)   # 未出现在该路则为None
                 doc["vector_rank"] = vector_ranks.get(did)
-                doc["rrf_score"] = round(rrf_scores[did], 6)
+                doc["rrf_score"] = round(rrf_score, 6)
                 results.append(doc)
 
         logger.info("RRF融合完成，返回%d篇文档", len(results))

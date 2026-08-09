@@ -7,9 +7,25 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Mapping
 
 from src.config import ENABLE_SELF_RAG_LOOP, SELF_RAG_MAX_REGENERATE
+
+try:
+    from src.config import SELF_RAG_MIN_HALLUCINATION
+except ImportError:  # config 未提供时回落默认阈值
+    SELF_RAG_MIN_HALLUCINATION = 0.5
+
+log = logging.getLogger("deeprag")
+
+
+def _as_float(value: Any, default: float = 0.0) -> float:
+    """宽松取 float（state 里可能是 None / str / 缺失）。"""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
 
 
 def route_after_grading(state: Mapping[str, Any]) -> str:
@@ -42,19 +58,42 @@ def route_after_grading(state: Mapping[str, Any]) -> str:
 def route_after_fact_check(state: Mapping[str, Any]) -> str:
     """Self-RAG：事实校验后的下一跳。
 
-    - ENABLE_SELF_RAG_LOOP=false（默认）→ 直接 check_conflicts
-    - 已通过校验 → check_conflicts
-    - 未通过且 regenerate_count < MAX → regenerate
-    - 否则 → check_conflicts（带失败分数字段由上游写入）
+    - ENABLE_SELF_RAG_LOOP=false（默认）→ 直接 check_conflicts（开环，零额外成本）
+    - no_knowledge 拒答 → check_conflicts（重生成也造不出证据）
+    - 校验通过且 hallucination_score < SELF_RAG_MIN_HALLUCINATION → check_conflicts
+    - 需重生成且 regenerate_count < SELF_RAG_MAX_REGENERATE → regenerate
+    - 需重生成但已达上限 → 强制 check_conflicts（循环上限，杜绝死循环）
+
+    regenerate_count 由 ``node_generate`` 递增并写回 state（RAGState 已有该字段）。
     """
     if not ENABLE_SELF_RAG_LOOP:
         return "check_conflicts"
-    if state.get("fact_check_passed", True):
+
+    # 无证据拒答：答案本就是"查无依据"模板，重生成没有意义
+    if state.get("no_knowledge"):
         return "check_conflicts"
+
+    score = _as_float(state.get("hallucination_score"), 0.0)
+    passed = bool(state.get("fact_check_passed", True))
+    # 幻觉分达阈值 或 上游显式判失败 → 需要重生成
+    need_regenerate = (score >= SELF_RAG_MIN_HALLUCINATION) or (not passed)
+    if not need_regenerate:
+        return "check_conflicts"
+
     regen = int(state.get("regenerate_count") or 0)
-    if regen < SELF_RAG_MAX_REGENERATE:
-        return "regenerate"
-    return "check_conflicts"
+    if regen >= SELF_RAG_MAX_REGENERATE:
+        log.warning(
+            "Self-RAG: 已达重生成上限 (count=%s/%s, hallucination=%.2f)，"
+            "强制进入 check_conflicts 以杜绝死循环",
+            regen, SELF_RAG_MAX_REGENERATE, score,
+        )
+        return "check_conflicts"
+
+    log.warning(
+        "Self-RAG: 触发 regenerate (hallucination=%.2f >= %.2f, count=%s/%s, passed=%s)",
+        score, SELF_RAG_MIN_HALLUCINATION, regen, SELF_RAG_MAX_REGENERATE, passed,
+    )
+    return "regenerate"
 
 
 def is_mock_web_doc(doc: Mapping[str, Any]) -> bool:

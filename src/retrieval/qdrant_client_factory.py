@@ -15,6 +15,13 @@ from typing import Optional
 
 log = logging.getLogger(__name__)
 
+# 项目根目录（.../deep-rag），由本文件位置推导，不写死盘符
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+# local 模式默认数据目录：项目根同级的 哲思灵智/qdrant_data
+# （与历史默认位置一致，可用 QDRANT_PATH 覆盖）
+_DEFAULT_QDRANT_PATH = _PROJECT_ROOT.parent.parent / "哲思灵智" / "qdrant_data"
+
 # 全局缓存，避免重复打开 local path
 _client = None
 _client_mode: Optional[str] = None
@@ -27,12 +34,7 @@ def get_qdrant_mode() -> str:
 
 def get_qdrant_path() -> Path:
     """本地模式数据目录。"""
-    return Path(
-        os.getenv(
-            "QDRANT_PATH",
-            r"D:\文档\ai提问相关\哲思灵智\qdrant_data",
-        )
-    )
+    return Path(os.getenv("QDRANT_PATH") or _DEFAULT_QDRANT_PATH)
 
 
 def get_qdrant_client(force_new: bool = False):

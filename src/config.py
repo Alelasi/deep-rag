@@ -1,4 +1,5 @@
 """配置"""
+import logging as _logging
 import os
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"  # 修复 OpenMP 冲突
 os.environ["no_proxy"] = "localhost,127.0.0.1"  # 绕过代理，防止 ChromaDB 连接被拦截
@@ -8,6 +9,11 @@ from typing import Any, Callable, Dict, Optional
 from dotenv import load_dotenv
 
 load_dotenv()
+
+# 模块级 logger（必须定义在文件顶部）：
+# LLM 降级链路的诊断输出曾用 print 直写 stdout，而 MCP server 正是用 stdout
+# 传 JSON-RPC —— print 会污染协议流。统一走 logger。
+_cfg_log = _logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).parent.parent
 
@@ -481,7 +487,7 @@ def get_llm_with_fallback(temperature: float = None):
         if llm is not None:
             return llm
     except Exception as e:
-        print(f"[LLM] Primary failed: {e}, trying fallback chain...")
+        _cfg_log.warning("[LLM] 主后端不可用: %s，转入降级链", e)
 
     primary = _resolve_backend(LLM_BACKEND.lower())
 
@@ -541,10 +547,10 @@ def get_llm_with_fallback(temperature: float = None):
     for name, factory in chain:
         try:
             llm = factory()
-            print(f"[LLM] fallback → {name}")
+            _cfg_log.info("[LLM] 已降级到 %s", name)
             return llm
         except Exception as e:
-            print(f"[LLM] {name} fallback failed: {e}")
+            _cfg_log.warning("[LLM] 降级后端 %s 也失败: %s", name, e)
 
     try:
         from langchain_ollama import ChatOllama
@@ -552,5 +558,95 @@ def get_llm_with_fallback(temperature: float = None):
     except Exception:
         pass
 
-    print("[LLM] All LLM backends unavailable, using rule mode")
+    _cfg_log.error("[LLM] 全部后端不可用，回落规则模式")
     return None
+
+
+# ============================================================================
+# 检索 / 索引 / 生成 可调参数（W0-CONTRACT 契约冻结）
+# ----------------------------------------------------------------------------
+# 本块所有默认值 **严格等于** 冻结前散落在代码里的硬编码值，
+# 目的是「可配置化」而非「改行为」：不设置任何环境变量时行为与旧版逐字节一致。
+# 环境变量解析失败（用户在 .env 里写错字符串）时回落默认值并 log warning，
+# 绝不让整个项目在 import 阶段崩溃。
+# ============================================================================
+# 注：`_logging` 与 `_cfg_log` 已在本文件顶部定义（LLM 降级链路的日志也用它），
+# 此处不再重复定义。
+
+
+def _env_int(name: str, default: int) -> int:
+    """读取整型环境变量；缺失或非法时回落 default 并告警。"""
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return int(raw.strip())
+    except (TypeError, ValueError):
+        _cfg_log.warning("环境变量 %s=%r 不是合法整数，回落默认值 %s", name, raw, default)
+        return default
+
+
+def _env_float(name: str, default: float) -> float:
+    """读取浮点型环境变量；缺失或非法时回落 default 并告警。"""
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return float(raw.strip())
+    except (TypeError, ValueError):
+        _cfg_log.warning("环境变量 %s=%r 不是合法浮点数，回落默认值 %s", name, raw, default)
+        return default
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    """读取布尔型环境变量；仅 true/1/yes/on（忽略大小写）视为真。"""
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    return raw.strip().lower() in ("true", "1", "yes", "on")
+
+
+# --- 混合检索 / RRF 融合 ---
+# 原硬编码 src/retrieval/qdrant_hybrid.py:31 `k = 60`（RRF 排名平滑常数）
+RRF_K = _env_int("RRF_K", 60)
+# 原硬编码 src/retrieval/qdrant_hybrid.py:25 retrieve() 默认参数 bm25_weight=0.4
+HYBRID_BM25_WEIGHT = _env_float("HYBRID_BM25_WEIGHT", 0.4)
+# 原硬编码 src/retrieval/qdrant_hybrid.py:25 retrieve() 默认参数 vector_weight=0.6
+HYBRID_VECTOR_WEIGHT = _env_float("HYBRID_VECTOR_WEIGHT", 0.6)
+
+# --- 检索召回数量 ---
+# 原硬编码 src/pipeline/build.py:215/224 `hybrid.search(query, top_k=15)`
+RETRIEVE_TOP_K = _env_int("RETRIEVE_TOP_K", 15)
+# 原硬编码 src/pipeline/build.py:216 `hybrid.search(hyde, top_k=10)`（HyDE 假设答案检索）
+HYDE_TOP_K = _env_int("HYDE_TOP_K", 10)
+# 原硬编码 src/pipeline/build.py:251 `docs[:8]`（送入 reranker 的候选数）
+RERANK_INPUT_K = _env_int("RERANK_INPUT_K", 8)
+# 原硬编码 src/pipeline/build.py:251 `top_k=5`（精排后保留数）
+RERANK_TOP_K = _env_int("RERANK_TOP_K", 5)
+
+# --- 分块与索引构建 ---
+# 原硬编码 src/retrieval/qdrant_indexer.py:38 `CHUNK_SIZE = 500`
+CHUNK_SIZE = _env_int("CHUNK_SIZE", 500)
+# 原硬编码 src/retrieval/qdrant_indexer.py:39 `CHUNK_OVERLAP = 50`
+CHUNK_OVERLAP = _env_int("CHUNK_OVERLAP", 50)
+# 原硬编码 src/retrieval/qdrant_indexer.py:42 DEFAULT_BATCH_SIZE / qdrant_retriever.py:76 batch_size=100
+INDEX_BATCH_SIZE = _env_int("INDEX_BATCH_SIZE", 100)
+# 索引构建并发线程数（原索引器默认 4）
+INDEX_MAX_WORKERS = _env_int("INDEX_MAX_WORKERS", 4)
+# 是否在增量索引时清理源文件已删除的向量（默认关闭，避免误删 7.3GB 老库）
+INDEX_PRUNE_DELETED = _env_bool("INDEX_PRUNE_DELETED", False)
+# 是否允许写入 proj_* 生产集合（默认关闭，防止误写主库）
+ALLOW_WRITE_PROJ = _env_bool("ALLOW_WRITE_PROJ", False)
+
+# --- 答案生成上下文 ---
+# 原硬编码 src/agents/generator.py:218 `[:2]`（非会话类文档送入 prompt 的篇数）
+GEN_CONTEXT_DOC_K = _env_int("GEN_CONTEXT_DOC_K", 2)
+# 原硬编码 src/agents/generator.py:224 `compressor.compress(..., max_tokens=400)`
+GEN_CONTEXT_MAX_TOKENS = _env_int("GEN_CONTEXT_MAX_TOKENS", 400)
+# 引用识别方式：marker（只认 [n] 标记）| filename（只认文件名匹配）| hybrid（两者结合，默认）
+CITATION_MODE = os.getenv("CITATION_MODE", "hybrid")
+
+# --- Self-RAG 事实校验阈值 ---
+# 幻觉分低于该阈值判定为「不可信」，触发 regenerate（原 fact_check 硬编码 0.5）
+SELF_RAG_MIN_HALLUCINATION = _env_float("SELF_RAG_MIN_HALLUCINATION", 0.5)
+# 注：SELF_RAG_MAX_REGENERATE 已在本文件上方（Self-RAG 闭环块）定义，此处不重复。

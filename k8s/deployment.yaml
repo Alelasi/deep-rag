@@ -17,8 +17,28 @@ data:
   LOG_LEVEL: "INFO"
   REDIS_HOST: "redis-service"
   REDIS_PORT: "6379"
-  VECTOR_DB_TYPE: "lancedb"
-  MODEL_NAME: "gpt-3.5-turbo"
+  # 修复漂移：代码读 VECTOR_DB（非 VECTOR_DB_TYPE），真实运行时为 qdrant
+  VECTOR_DB: "qdrant"
+  # 修复漂移：代码读 LLM_BACKEND（非 MODEL_NAME）；cerebras 为生产主后端
+  LLM_BACKEND: "cerebras"
+  # Qdrant 服务地址（需另行部署 qdrant StatefulSet/Service，名称与之对齐）
+  QDRANT_HOST: "qdrant-service"
+  QDRANT_PORT: "6333"
+
+---
+# Secret - 鉴权密钥（生产必须；勿在 ConfigMap/镜像中硬编码真实 Key）
+# 部署前用以下命令注入（优先级高于 DEEP_RAG_API_KEY 的 legacy 别名 API_KEY）：
+#   kubectl -n deep-rag create secret generic deep-rag-secrets \
+#     --from-literal=api-key=<你的强随机密钥>
+apiVersion: v1
+kind: Secret
+metadata:
+  name: deep-rag-secrets
+  namespace: deep-rag
+type: Opaque
+stringData:
+  # 占位符，部署时务必覆盖；启用后受保护路由强制 401（见 src/security/api_auth.py）
+  api-key: "CHANGE_ME_BEFORE_DEPLOY"
 
 ---
 # Deployment - Deep-RAG 应用
@@ -44,6 +64,32 @@ spec:
         image: deep-rag:v2.1
         ports:
         - containerPort: 8000
+        env:
+        - name: DEEP_RAG_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: deep-rag-secrets
+              key: api-key
+        # 存活探针：/health 连续失败则重启 Pod（防进程假死）
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 15
+          timeoutSeconds: 5
+          failureThreshold: 3
+        # 就绪探针：用 /health（启动即 200）避免「永久 not-ready」。
+        # 若要先等 Qdrant 就绪再接流量，可改为 path: /ready（会查 vector_db，
+        # 需先部署 qdrant-service，否则会因 503 一直 not-ready）。
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
         resources:
           requests:
             memory: "512Mi"

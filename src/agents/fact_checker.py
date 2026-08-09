@@ -36,12 +36,70 @@ def _get_system_prompt() -> str:
 
 SYSTEM_PROMPT = _get_system_prompt()
 
+# === W2-B: 判定阈值与降级默认值（集中管理，避免散落魔法数字）===
+
+# 幻觉分低于该值判定 passed（与 _FALLBACK_SYSTEM_PROMPT 里告知 LLM 的标准保持一致）
+PASS_THRESHOLD = 0.3
+# 校验不可用（LLM 异常 / 解析失败）时的保守幻觉分：不冤枉答案，但配合 confidence=0.0 标注"没检查成"
+UNAVAILABLE_SCORE = 0.2
+# hallucination_score 缺失时的兜底值（W2-A 的路由要读该字段，必须恒存在）
+DEFAULT_SCORE = 0.2
+# 正常完成校验时的置信度；校验不可用时为 0.0
+CONFIDENCE_OK = 1.0
+CONFIDENCE_UNAVAILABLE = 0.0
+# 校验不可用的机器可读原因码，供下游区分「真的通过」与「没检查成」
+REASON_UNAVAILABLE = "check_unavailable"
+
+# --- 离线（无 LLM）词覆盖率近似的参数 ---
+# 单句词覆盖率低于该值即计入 unsupported。
+# 局限性：jieba 词级交集**不区分语序、否定与数值**，
+#   例如「INTJ 不是 Ni 主导」与源文「INTJ 是 Ni 主导」词集几乎相同，覆盖率会很高但语义相反；
+#   同理，源文的高频虚词也会抬高覆盖率。因此该近似**偏宽松**（倾向判 passed），
+#   只适合当 LLM 不可用时的粗筛，不能作为幻觉判定的唯一依据。
+OFFLINE_SENTENCE_COVERAGE_MIN = 0.2
+# 参与统计的最短句长（字符），过短的句子词集太小导致覆盖率抖动
+OFFLINE_MIN_SENTENCE_CHARS = 10
+# 最多回报几条 unsupported 断言
+OFFLINE_MAX_UNSUPPORTED = 5
+# 离线模式的置信度上限：只是词面近似，不等同真校验
+OFFLINE_CONFIDENCE = 0.4
+
+
+def _normalize_result(data: dict, *, confidence: float, reason: str = "") -> dict:
+    """统一出口：保证 hallucination_score / passed / confidence 等字段一定存在且类型正确。"""
+    try:
+        score = float(data.get("hallucination_score", DEFAULT_SCORE))
+    except (TypeError, ValueError):
+        score = DEFAULT_SCORE
+    score = min(max(score, 0.0), 1.0)
+
+    claims = data.get("unsupported_claims") or []
+    if not isinstance(claims, list):
+        claims = [str(claims)]
+
+    return {
+        "hallucination_score": score,
+        "passed": score < PASS_THRESHOLD,
+        "unsupported_claims": claims,
+        "reasoning": str(data.get("reasoning", "") or ""),
+        "confidence": float(confidence),
+        "reason": reason,
+    }
+
 
 def check_facts(answer: str, source_docs: list[GradedDocument]) -> dict:
-    """LLM事实校验"""
+    """LLM事实校验
+
+    W2-B: LLM 不可用 / 解析失败时仍返回 ``passed=True``（避免误伤正常流程），
+    但附带 ``confidence=0.0`` 与 ``reason="check_unavailable"``，
+    让下游能区分「真的通过校验」和「压根没检查成」。
+    """
     if not answer or not source_docs:
-        return {"hallucination_score": 0.0, "passed": True,
-                "unsupported_claims": [], "reasoning": "无内容需要校验"}
+        return _normalize_result(
+            {"hallucination_score": 0.0, "unsupported_claims": [],
+             "reasoning": "无内容需要校验"},
+            confidence=CONFIDENCE_OK,
+        )
 
     llm = get_llm(temperature=get_temperature("fact_check"))
     if llm is None:
@@ -65,6 +123,9 @@ def check_facts(answer: str, source_docs: list[GradedDocument]) -> dict:
         HumanMessage(content=prompt),
     ]
 
+    confidence = CONFIDENCE_OK
+    reason = ""
+
     try:
         # v2.9.1: 使用Constrained Decoding替代手动JSON解析
         from src.llm.constrained_decoder import get_structured_llm, HALLUCINATION_SCHEMA, safe_parse_json
@@ -74,71 +135,103 @@ def check_facts(answer: str, source_docs: list[GradedDocument]) -> dict:
         if isinstance(data, dict):
             pass  # 结构化输出成功
         elif isinstance(data, str):
-            data = safe_parse_json(data) or {
-                "hallucination_score": 0.2, "passed": True,
-                "unsupported_claims": [], "reasoning": "结构化输出降级"
-            }
+            parsed = safe_parse_json(data)
+            if parsed:
+                data = parsed
+            else:
+                # 拿到了文本但解析不出结构 → 校验结果不可信
+                data = {"hallucination_score": UNAVAILABLE_SCORE,
+                        "unsupported_claims": [], "reasoning": "结构化输出降级，JSON 解析失败"}
+                confidence, reason = CONFIDENCE_UNAVAILABLE, REASON_UNAVAILABLE
         else:
             # LangChain with_structured_output 返回的是Pydantic对象
             data = data.dict() if hasattr(data, 'dict') else dict(data)
-    except Exception:
+    except Exception as e:
         # 降级到手动JSON解析（v2.9.1: 保留fallback）
         try:
             response = llm.invoke(messages)
             content = response.content
             from src.llm.constrained_decoder import safe_parse_json
-            data = safe_parse_json(content) or {
-                "hallucination_score": 0.2, "passed": True,
-                "unsupported_claims": [], "reasoning": "校验过程出错，默认通过"
-            }
-        except Exception:
-            data = {"hallucination_score": 0.2, "passed": True,
-                    "unsupported_claims": [], "reasoning": "校验过程出错，默认通过"}
+            parsed = safe_parse_json(content)
+            if parsed:
+                data = parsed
+            else:
+                data = {"hallucination_score": UNAVAILABLE_SCORE,
+                        "unsupported_claims": [], "reasoning": "校验响应无法解析为 JSON，未实际完成校验"}
+                confidence, reason = CONFIDENCE_UNAVAILABLE, REASON_UNAVAILABLE
+        except Exception as e2:
+            # W2-B: 不改成 passed=False（会误伤正常流程），但用 confidence=0.0 + reason 标注"没检查成"
+            data = {"hallucination_score": UNAVAILABLE_SCORE, "unsupported_claims": [],
+                    "reasoning": f"校验不可用（{type(e).__name__}/{type(e2).__name__}），默认放行但置信度为 0"}
+            confidence, reason = CONFIDENCE_UNAVAILABLE, REASON_UNAVAILABLE
 
-    score = float(data.get("hallucination_score", 0.2))
-    return {
-        "hallucination_score": score,
-        "passed": score < 0.3,
-        "unsupported_claims": data.get("unsupported_claims", []),
-        "reasoning": data.get("reasoning", ""),
-    }
+    return _normalize_result(data, confidence=confidence, reason=reason)
 
 
 def check_facts_offline(answer: str, source_docs: list[GradedDocument]) -> dict:
-    """离线版事实校验（关键词覆盖率检查）"""
-    if not answer or not source_docs:
-        return {"hallucination_score": 0.0, "passed": True,
-                "unsupported_claims": [], "reasoning": "无内容"}
+    """离线版事实校验（词覆盖率近似）
 
-    import jieba
+    算法：逐句做 jieba 分词，与全部源文档词集求交集，交集占比即"覆盖率"；
+    平均覆盖率越低，幻觉分越高（``score = 1 - avg_coverage``）。
+
+    局限性见 ``OFFLINE_SENTENCE_COVERAGE_MIN`` 处注释：**词级近似不识别否定与语序**，
+    结论偏宽松。因此本函数返回 ``confidence = OFFLINE_CONFIDENCE``（< 1.0），
+    下游若需要严格判定应等待 LLM 校验可用后重跑。
+    """
+    if not answer or not source_docs:
+        return _normalize_result(
+            {"hallucination_score": 0.0, "unsupported_claims": [], "reasoning": "无内容"},
+            confidence=CONFIDENCE_OK,
+        )
+
+    try:
+        import jieba
+    except Exception as e:
+        # 连分词都不可用 → 明确标注未完成校验
+        return _normalize_result(
+            {"hallucination_score": UNAVAILABLE_SCORE, "unsupported_claims": [],
+             "reasoning": f"离线校验依赖缺失（{type(e).__name__}），未实际校验"},
+            confidence=CONFIDENCE_UNAVAILABLE,
+            reason=REASON_UNAVAILABLE,
+        )
 
     # 提取答案中的关键句（按句号/换行分割）
     import re
     sentences = re.split(r'[。\n.！？]', answer)
-    sentences = [s.strip() for s in sentences if len(s.strip()) > 10]
+    sentences = [s.strip() for s in sentences
+                 if len(s.strip()) > OFFLINE_MIN_SENTENCE_CHARS]
 
     # 合并所有源文档文本
-    all_source_text = " ".join(doc["content"] for doc in source_docs)
+    all_source_text = " ".join(
+        str(doc.get("content", doc.get("text", "")) or "")
+        for doc in source_docs if isinstance(doc, dict)
+    )
     source_tokens = set(jieba.cut(all_source_text))
 
     # 逐句检查覆盖率
     unsupported = []
-    total_coverage = 0
+    total_coverage = 0.0
     for sent in sentences:
         sent_tokens = set(jieba.cut(sent))
         overlap = sent_tokens & source_tokens
         coverage = len(overlap) / max(len(sent_tokens), 1)
         total_coverage += coverage
-        if coverage < 0.2:
+        if coverage < OFFLINE_SENTENCE_COVERAGE_MIN:
             unsupported.append(sent[:50])
 
     avg_coverage = total_coverage / max(len(sentences), 1)
     # 覆盖率越低，幻觉分越高
-    hallucination_score = round(max(0, 1.0 - avg_coverage), 3)
+    hallucination_score = round(max(0.0, 1.0 - avg_coverage), 3)
 
-    return {
-        "hallucination_score": hallucination_score,
-        "passed": hallucination_score < 0.3,
-        "unsupported_claims": unsupported[:5],
-        "reasoning": f"平均词覆盖率: {avg_coverage:.2%}, {len(unsupported)}句未被支持",
-    }
+    return _normalize_result(
+        {
+            "hallucination_score": hallucination_score,
+            "unsupported_claims": unsupported[:OFFLINE_MAX_UNSUPPORTED],
+            "reasoning": (
+                f"[离线词覆盖率近似] 平均覆盖率: {avg_coverage:.2%}, "
+                f"{len(unsupported)}/{len(sentences)} 句低于 {OFFLINE_SENTENCE_COVERAGE_MIN:.0%}"
+            ),
+        },
+        confidence=OFFLINE_CONFIDENCE,
+        reason="offline_approximation",
+    )

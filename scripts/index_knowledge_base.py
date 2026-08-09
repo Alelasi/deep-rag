@@ -51,9 +51,11 @@ EXCLUDE_DIRS = {
     '.ace-tool', '.venv', 'venv', '.streamlit',
 }
 
-# 分块配置
-CHUNK_SIZE = 800
-CHUNK_OVERLAP = 200
+# 分块配置：可用环境变量统一覆盖（全仓同名旋钮）。
+# ⚠️ 本脚本历史默认 overlap=200，与另两个建库脚本(100)、运行时索引器(50) 均不同。
+# 保留历史默认以免静默改变重建结果；跨脚本一致性请显式设 CHUNK_SIZE/CHUNK_OVERLAP。
+CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "800"))
+CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "200"))
 
 # 单文件最大分片数（超过则跳过，避免字典类大文件耗时过长）
 MAX_CHUNKS_PER_FILE = 5000

@@ -21,7 +21,6 @@ from src.state import Document
 from src.retrieval.agentic_tools import AgenticRAGToolbox
 from src.retrieval.agent_router import BaseRouter
 
-logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("agentic_rag_agent")
 
 

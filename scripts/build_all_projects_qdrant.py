@@ -85,8 +85,14 @@ MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_BOOK_FILE_BYTES = 48 * 1024 * 1024
 # 同名文件只保留一份（见 collect_files）
 DEDUP_BY_BASENAME = os.getenv("DEDUP_BY_BASENAME", "1").lower() not in ("0", "false", "no")
-CHUNK_SIZE = 800
-CHUNK_OVERLAP = 100
+# 分块粒度：可用环境变量统一覆盖（全仓同名旋钮）。
+# ⚠️ 默认值 800/100 是**现有 proj_* 生产库的实际建库参数**，不要随意改：
+# 改了再重建会让同一 collection 内混入不同粒度的 chunk，影响召回一致性。
+# 注意运行时增量索引器 src/retrieval/qdrant_indexer.py 的默认是 500/50
+# （见 src/config.py:CHUNK_SIZE），两者历史上就不一致 —— 若要对生产库做
+# 增量重建，请显式设 CHUNK_SIZE=800 CHUNK_OVERLAP=100 保持一致。
+CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "800"))
+CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "100"))
 # === 速度档位（慢的主因曾是：micro=24 + sleep 0.5s/批 ≈ 纯休息占一半时间）===
 # 默认 balanced：接近早期「几十分钟级」；--gentle 才强节流
 # 环境变量仍可覆盖

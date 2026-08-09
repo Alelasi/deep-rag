@@ -740,9 +740,58 @@ def run_streamable_http(host: str = "0.0.0.0", port: int = 8080):
     app = Flask(__name__)
     server = MCPServer()
 
+    def _auth_error():
+        """鉴权失败的统一 JSON-RPC 错误响应（HTTP 401）。"""
+        return Response(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32001, "message": "Invalid or missing API key"},
+                },
+                ensure_ascii=False,
+            ),
+            content_type="application/json",
+            status=401,
+            headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "no-cache"},
+        )
+
+    def _check_auth():
+        """网络传输层鉴权：未配置 DEEP_RAG_API_KEY 则放行（开发模式）；
+        配置后必须提供 X-API-Key 或 Authorization: Bearer，否则返回 401 响应。"""
+        try:
+            from src.security import (
+                is_auth_enabled,
+                is_jwt_enabled,
+                verify_api_key,
+                verify_jwt,
+            )
+        except Exception:
+            return None
+        if not is_auth_enabled():
+            return None
+        token = request.headers.get("X-API-Key") or request.headers.get("Authorization")
+        if verify_api_key(token) or (is_jwt_enabled() and verify_jwt(token)):
+            return None
+        return _auth_error()
+
+    # 启动时明确提示安全默认值
+    try:
+        from src.security import is_auth_enabled as _is_auth_enabled
+        if not _is_auth_enabled():
+            log.warning(
+                "安全告警：MCP HTTP 传输未配置 API Key（DEEP_RAG_API_KEY），"
+                "不做任何鉴权。生产环境请设置该变量以启用强制鉴权。"
+            )
+    except Exception:
+        pass
+
     @app.route("/mcp", methods=["POST"])
     def handle_mcp():
         """处理MCP请求 — Streamable HTTP单端点"""
+        auth_err = _check_auth()
+        if auth_err is not None:
+            return auth_err
         try:
             req_data = request.get_json(force=True)
             response = server.handle_request(req_data)
@@ -773,6 +822,9 @@ def run_streamable_http(host: str = "0.0.0.0", port: int = 8080):
     @app.route("/mcp", methods=["GET"])
     def handle_sse():
         """SSE端点 — 用于Server向Client推送事件"""
+        auth_err = _check_auth()
+        if auth_err is not None:
+            return auth_err
         def event_stream():
             # 简化实现：发送心跳
             yield "event: ping\ndata: {}\n\n"
@@ -829,11 +881,18 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
-        stream=open("mcp_server.log", "a", encoding="utf-8") if args.transport == "stdio" else sys.stderr,
-    )
+    from src.logging_config import configure_logging
+
+    # 统一日志（幂等）；StreamHandler 默认写 stderr，不会污染 stdio 模式的 JSON-RPC stdout
+    configure_logging(logging.INFO)
+
+    if args.transport == "stdio":
+        # stdio 模式下保留落盘日志，便于事后排查（原行为）
+        _file_handler = logging.FileHandler("mcp_server.log", encoding="utf-8")
+        _file_handler.setFormatter(
+            logging.Formatter(fmt="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
+        )
+        logging.getLogger().addHandler(_file_handler)
 
     if args.transport == "http":
         run_streamable_http(host=args.host, port=args.port)

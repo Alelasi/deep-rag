@@ -2,6 +2,15 @@
 
 转发至 scripts.api，避免文档与测试 import 路径分裂。
 """
-from scripts.api import app
+import logging
+import os
+
+from src.logging_config import configure_logging
+
+# 入口处统一配置日志（幂等），必须在导入下游模块之前调用，
+# 这样下游模块内残留的 logging.basicConfig 会因 root 已有 handler 而自动失效。
+configure_logging(getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO))
+
+from scripts.api import app  # noqa: E402  (需在日志配置之后导入)
 
 __all__ = ["app"]

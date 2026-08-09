@@ -28,13 +28,12 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-# 配置日志
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
-    stream=sys.stderr,  # MCP Server的stdout用于JSON-RPC通信，日志输出到stderr
-)
-log = logging.getLogger("deeprag")
+from src.logging_config import configure_logging, get_logger  # noqa: E402
+
+# 统一日志配置（幂等）。configure_logging 使用 logging.StreamHandler()，
+# 默认输出到 stderr —— MCP Server 的 stdout 专用于 JSON-RPC 通信，不可污染。
+configure_logging(logging.INFO)
+log = get_logger("deeprag")
 
 
 def main():

@@ -14,6 +14,28 @@ RAG 评测系统 v3.0 - 企业级详细评分版
 作者：基于心理人际项目 + RAGAS 2026
 日期：2026-06-05
 """
+# ============================================================================
+#  [DEPRECATED / 已废弃]  — 2026-08-06 by W3-A
+# ----------------------------------------------------------------------------
+#  ⚠ 本文件已被新的评测套件取代，请勿在新流程中使用：
+#     - scripts/evaluation/build_qrels.py        （半自动标注 qrels 基准）
+#     - scripts/evaluation/run_retrieval_eval.py  （纯检索指标 recall/MRR/nDCG）
+#     - scripts/evaluation/verify_e2e.py          （真机端到端验收）
+#
+#  为什么没有直接删除：
+#     src/ui/evaluation_engine.py 通过 importlib.util.spec_from_file_location
+#     动态加载本文件并调用 evaluate_detailed()，属于「活引用」。直接删除会让
+#     UI 评测链路在运行时抛 ModuleNotFoundError。故保留文件、仅标记废弃。
+#
+#  已知缺陷（不要再修，应迁移到新脚本）：
+#     - load_test_cases() 内 `from rag_auto_eval_v2 import TEST_CASES`，而
+#       rag_auto_eval_v2 模块全仓不存在 → 调用即 ImportError。
+#     - call_rag_system() 为 mock 假实现，并非真实检索/生成路径。
+#     - 硬编码 Ollama localhost:11434，需本地 Ollama，环境依赖难满足。
+#
+#  迁移建议：UI 侧直接调用 src.evaluation.metrics 的纯函数 + 新评测脚本，
+#            然后删除本文件及其在 evaluation_engine.py 中的动态加载分支。
+# ============================================================================
 
 import json
 import time

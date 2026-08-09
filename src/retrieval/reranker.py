@@ -81,9 +81,50 @@ class Reranker:
                 )
                 self.mode = "none"
 
+    # ------------------------------------------------------------------ #
+    #  可观测性：让调用方知道降级有没有发生
+    # ------------------------------------------------------------------ #
+
+    #: 内部 mode -> 对外统一 mode 名
+    _MODE_ALIAS = {"api": "api", "cpu": "local", "local": "local", "none": "none"}
+
+    @property
+    def active_mode(self) -> str:
+        """当前实际生效的重排模式（只读）：'api' | 'local' | 'none'。
+
+        'none' 表示已降级为「不重排、原样截断」，调用方据此可判断
+        召回质量是否受影响。内部 self.mode 仍保留原始值（'cpu'）以兼容旧代码。
+        """
+        return self._MODE_ALIAS.get(self.mode, "none")
+
+    def get_mode(self) -> str:
+        """active_mode 的方法形式（便于 mock / 日志调用）。"""
+        return self.active_mode
+
     @staticmethod
     def _get_text(doc: dict) -> str:
         return doc.get("content") or doc.get("text") or ""
+
+    def _annotate(self, docs: list[dict], mode: str) -> list[dict]:
+        """在每个 doc 的 metadata 里标注 rerank_mode / rerank_score。
+
+        - 不改写调用方传入的 dict（浅拷贝后再写）
+        - 合并而非覆盖已有 metadata
+        - 不改变列表长度与顺序，因此不影响 rerank() 的返回类型契约
+        """
+        annotated = []
+        for doc in docs:
+            if not isinstance(doc, dict):
+                annotated.append(doc)
+                continue
+            new_doc = dict(doc)
+            metadata = dict(new_doc.get("metadata") or {})
+            metadata["rerank_mode"] = mode
+            if "rerank_score" in new_doc:
+                metadata["rerank_score"] = new_doc["rerank_score"]
+            new_doc["metadata"] = metadata
+            annotated.append(new_doc)
+        return annotated
 
     def rerank(
         self,
@@ -99,24 +140,30 @@ class Reranker:
             top_k: 返回的top文档数
 
         Returns:
-            重排后的文档列表，每个文档附加"rerank_score"字段
+            重排后的文档列表，每个文档附加"rerank_score"字段，
+            且 metadata 中标注 "rerank_mode"（api/local/none）与 "rerank_score"。
         """
         if not documents:
             return []
 
         if self.mode == "none":
             logger.warning("[Reranker] 降级模式，跳过重排序")
-            return documents[:top_k]
+            return self._annotate(documents[:top_k], "none")
 
         try:
             if self.mode == "api":
-                return self._rerank_api(query, documents, top_k)
+                return self._annotate(
+                    self._rerank_api(query, documents, top_k), "api"
+                )
             elif self.mode == "cpu":
-                return self._rerank_local(query, documents, top_k)
+                return self._annotate(
+                    self._rerank_local(query, documents, top_k), "local"
+                )
         except Exception as e:
             logger.error("[Reranker] 重排序失败，返回原始文档: %s", e, exc_info=True)
 
-        return documents[:top_k]
+        # 走到这里说明重排实际未生效（异常或 mode 未知）→ 标注为 none
+        return self._annotate(documents[:top_k], "none")
 
     def _rerank_api(
         self, query: str, documents: list[dict], top_k: int

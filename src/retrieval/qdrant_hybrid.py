@@ -1,60 +1,140 @@
 """Qdrant 混合检索器 — BM25(关键词) + Qdrant向量(语义) 融合
 
 替代 ChromaDB 版 HybridRetriever，解决 HNSW 重启损坏问题。
+
+v2.9 修复（W1-A）：
+1. **BM25 断链**：查询进程里的 indexer 从未跑过 index_directory()，
+   `indexer.get_bm25()` 恒返回 (None, [])，导致 _bm25_search 恒返回 []，
+   "混合检索"实际退化为纯向量。现支持由调用方注入已构建好的 BM25。
+2. **payload 丢弃**：RRF 层构造 Document 时用 metadata={"rrf_score": ...}
+   覆盖了上游 payload，现改为合并。
+3. RRF 逻辑抽到 src/retrieval/fusion.py（纯函数，可单测）。
+4. k / 权重改为从 src.config 读取。
 """
 import logging
+
 import jieba
+
+from src.retrieval.fusion import reciprocal_rank_fusion
 from src.retrieval.qdrant_indexer import QdrantIndexer
 from src.state import Document
 
 log = logging.getLogger(__name__)
 
+# config 不可用时的字面量兜底，避免整个检索模块崩掉
+_FALLBACK_RRF_K = 60
+_FALLBACK_BM25_WEIGHT = 0.4
+_FALLBACK_VECTOR_WEIGHT = 0.6
+
+
+def _cfg(name: str, fallback):
+    """从 src.config 读取配置项，不可用时回落字面量默认值。"""
+    try:
+        from src import config
+        return getattr(config, name, fallback)
+    except Exception:
+        return fallback
+
 
 class QdrantHybridRetriever:
     """BM25 + Qdrant 向量检索，Reciprocal Rank Fusion 合并"""
 
-    def __init__(self, indexer: QdrantIndexer):
+    def __init__(self, indexer: QdrantIndexer, bm25=None, bm25_docs=None):
+        """bm25/bm25_docs 为可选注入。
+
+        调用方（node_retrieve）已通过 get_cached_bm25 构建并缓存了 BM25，
+        注入可避免在每个查询进程重复 jieba 分词全库。
+        未注入时回落到 indexer.get_bm25()（索引进程内可用）。
+
+        Args:
+            indexer: QdrantIndexer 实例（向量检索 + BM25 回落来源）
+            bm25: 可选，两种形态皆可
+                - BM25Retriever 实例（src/retrieval/bm25_retriever.py，自带 search()）
+                - 裸 BM25Okapi（需同时传 bm25_docs），或 (BM25Okapi, docs) 二元组
+            bm25_docs: 当 bm25 为裸 BM25Okapi 时对应的文档列表
+        """
         self.indexer = indexer
+        self.bm25 = bm25
+        self.bm25_docs = bm25_docs
+        # 只在首次拿不到 BM25 时 debug 一次，避免每查询刷屏
+        self._bm25_missing_logged = False
 
     def search(self, query: str, top_k: int = 8,
-               bm25_weight: float = 0.4, vector_weight: float = 0.6) -> list[Document]:
+               bm25_weight: float | None = None,
+               vector_weight: float | None = None) -> list[Document]:
         """混合检索（兼容旧接口）"""
         return self.retrieve(query, top_k, bm25_weight, vector_weight)
 
     def retrieve(self, query: str, top_k: int = 8,
-                 bm25_weight: float = 0.4, vector_weight: float = 0.6) -> list[Document]:
+                 bm25_weight: float | None = None,
+                 vector_weight: float | None = None) -> list[Document]:
         """混合检索：BM25 + Qdrant 向量 + RRF 融合"""
+        # 默认值在调用期解析（而非 import 期），保证改 config 立即生效、也便于测试
+        if bm25_weight is None:
+            bm25_weight = _cfg("HYBRID_BM25_WEIGHT", _FALLBACK_BM25_WEIGHT)
+        if vector_weight is None:
+            vector_weight = _cfg("HYBRID_VECTOR_WEIGHT", _FALLBACK_VECTOR_WEIGHT)
+        k = _cfg("RRF_K", _FALLBACK_RRF_K)
+
         bm25_results = self._bm25_search(query, top_k=top_k * 2)
         vector_results = self._vector_search(query, top_k=top_k * 2)
 
-        # RRF 合并
-        k = 60
-        rrf_scores = {}
+        # 本次融合实际用上了哪几路 —— 一眼看出是否又退化成单路
+        fusion_paths = []
+        if bm25_results:
+            fusion_paths.append("bm25")
+        if vector_results:
+            fusion_paths.append("vector")
+        if len(fusion_paths) < 2:
+            log.info(
+                "混合检索仅命中 %s 路: bm25=%d篇, vector=%d篇",
+                fusion_paths or ["无"], len(bm25_results), len(vector_results),
+            )
 
-        for rank, doc in enumerate(bm25_results):
-            did = doc["doc_id"]
-            rrf_scores[did] = rrf_scores.get(did, 0) + bm25_weight / (k + rank + 1)
+        # RRF 合并（纯函数，见 src/retrieval/fusion.py）
+        fused = reciprocal_rank_fusion(
+            {"bm25": bm25_results, "vector": vector_results},
+            weights={"bm25": bm25_weight, "vector": vector_weight},
+            k=k,
+            id_key="doc_id",
+        )
 
-        for rank, doc in enumerate(vector_results):
-            did = doc["doc_id"]
-            rrf_scores[did] = rrf_scores.get(did, 0) + vector_weight / (k + rank + 1)
-
-        # 合并文档信息
+        # 合并文档信息（与旧实现一致：向量结果覆盖同 id 的 BM25 结果）
         all_docs = {}
         for doc in bm25_results + vector_results:
-            all_docs[doc["doc_id"]] = doc
+            did = doc.get("doc_id")
+            if did is not None:
+                all_docs[did] = doc
+        # BM25 分数单独留存，避免被 vector 覆盖后丢失
+        bm25_scores = {
+            doc["doc_id"]: doc["_bm25_score"]
+            for doc in bm25_results
+            if doc.get("doc_id") is not None and "_bm25_score" in doc
+        }
 
-        sorted_ids = sorted(rrf_scores.keys(), key=lambda x: -rrf_scores[x])
         results = []
-        for did in sorted_ids[: top_k * 3]:  # 多取再滤脏源
+        for did, rrf_score, matched in fused[: top_k * 3]:  # 多取再滤脏源
             if did in all_docs:
                 doc = all_docs[did]
+                # 合并上游 payload，不再覆盖（chunk_index/content_hash/
+                # file_page/heading_path 等字段得以保留到下游）
+                metadata = dict(doc.get("metadata") or {})
+                metadata["rrf_score"] = round(rrf_score, 6)
+                metadata["fusion_paths"] = list(fusion_paths)
+                metadata["matched_paths"] = sorted(matched)
+                if did in bm25_scores:
+                    metadata["bm25_score"] = bm25_scores[did]
+                if doc.get("_score") is not None:
+                    metadata["vector_score"] = doc["_score"]
+                if doc.get("_vector_distance") is not None:
+                    metadata["vector_distance"] = doc["_vector_distance"]
+
                 results.append(Document(
                     doc_id=did,
                     content=doc["content"],
                     source=doc.get("source", ""),
                     page=doc.get("page", 0),
-                    metadata={"rrf_score": round(rrf_scores[did], 6)},
+                    metadata=metadata,
                 ))
         try:
             from src.retrieval.source_filter import filter_docs, prefer_exact_type_stack
@@ -65,22 +145,109 @@ class QdrantHybridRetriever:
             results = results[:top_k]
         return results
 
+    def _resolve_bm25(self):
+        """解析可用的 BM25，优先级：注入值 > indexer.get_bm25()。
+
+        Returns:
+            ("retriever", BM25Retriever, None)  — 有自己的 search() 方法
+            ("raw", BM25Okapi, docs)            — 裸索引 + 文档列表
+            (None, None, None)                  — 都拿不到
+        """
+        candidate = self.bm25
+        if candidate is not None:
+            # 形态 1：(BM25Okapi, docs) 二元组
+            if isinstance(candidate, tuple) and len(candidate) == 2:
+                raw, docs = candidate
+                if raw is not None and docs:
+                    return "raw", raw, docs
+            # 形态 2：BM25Retriever 实例（自带 search()）
+            elif callable(getattr(candidate, "search", None)):
+                return "retriever", candidate, None
+            # 形态 3：裸 BM25Okapi + 单独传入的 bm25_docs
+            elif callable(getattr(candidate, "get_scores", None)):
+                docs = self.bm25_docs or getattr(candidate, "documents", None)
+                if docs:
+                    return "raw", candidate, docs
+
+        # 回落：索引进程内 indexer 跑过 index_directory() 时可用
+        try:
+            raw, docs = self.indexer.get_bm25()
+        except Exception as e:
+            log.debug("indexer.get_bm25() 不可用: %s", e)
+            raw, docs = None, None
+        if raw is not None and docs:
+            return "raw", raw, docs
+
+        return None, None, None
+
     def _bm25_search(self, query: str, top_k: int = 16) -> list[dict]:
-        """BM25 关键词检索"""
-        bm25, docs = self.indexer.get_bm25()
-        if not bm25 or not docs:
+        """BM25 关键词检索，返回 list[dict]，每项带 _bm25_score"""
+        kind, obj, docs = self._resolve_bm25()
+
+        if kind is None:
+            if not self._bm25_missing_logged:
+                self._bm25_missing_logged = True
+                log.debug(
+                    "BM25 不可用（未注入且 indexer.get_bm25() 为空，"
+                    "通常因为查询进程未跑过 index_directory）；"
+                    "本检索器将退化为纯向量单路。"
+                )
             return []
 
-        tokens = list(jieba.cut(query))
-        scores = bm25.get_scores(tokens)
+        if kind == "retriever":
+            # BM25Retriever.search() 返回的 doc 带归一化后的 "similarity"
+            try:
+                hits = obj.search(query, top_k=top_k) or []
+            except Exception as e:
+                log.warning("BM25Retriever.search 失败: %s", e)
+                return []
+            results = []
+            for hit in hits:
+                if not isinstance(hit, dict):
+                    continue
+                doc = dict(hit)
+                score = doc.get("_bm25_score", doc.get("similarity", 0.0))
+                try:
+                    doc["_bm25_score"] = float(score)
+                except (TypeError, ValueError):
+                    doc["_bm25_score"] = 0.0
+                results.append(doc)
+            return results
+
+        # kind == "raw"：裸 BM25Okapi + docs，走 jieba 分词 + get_scores
+        try:
+            tokens = list(jieba.cut(query))
+            scores = obj.get_scores(tokens)
+        except Exception as e:
+            log.warning("BM25 打分失败: %s", e)
+            return []
 
         indexed = sorted(enumerate(scores), key=lambda x: -x[1])[:top_k]
         results = []
         for idx, score in indexed:
-            if score > 0:
+            if score > 0 and idx < len(docs):
                 doc = docs[idx].copy()
                 doc["_bm25_score"] = float(score)
                 results.append(doc)
+
+        if not results and indexed:
+            # 小语料兜底：BM25 的 IDF = log((N-df+0.5)/(df+0.5))，当某词出现在
+            # **全部**文档里（df==N）时 IDF 为负，整篇得分可能全 <= 0。
+            # 实测 2 篇文档均含查询词时 scores=[-0.88, -0.73] → `score>0` 会把
+            # 两条全滤掉，混合检索静默退化为纯向量单路。
+            # 而 RRF 融合**只用名次、不用绝对分值**，负分并不代表"不相关"，
+            # 丢弃它们等于白白扔掉一路召回。故此处按相对名次回落。
+            for idx, score in indexed:
+                if idx < len(docs):
+                    doc = docs[idx].copy()
+                    doc["_bm25_score"] = float(score)
+                    results.append(doc)
+            if results:
+                log.debug(
+                    "BM25 全部得分非正（语料 %d 篇，查询词覆盖过广导致 IDF<=0），"
+                    "按相对名次回落 %d 条，避免退化为单路",
+                    len(docs), len(results),
+                )
         return results
 
     def _vector_search(self, query: str, top_k: int = 16) -> list[dict]:

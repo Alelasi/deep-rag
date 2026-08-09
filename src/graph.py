@@ -128,8 +128,10 @@ from src.pipeline.run import (
 )
 
 import logging
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-log = logging.getLogger("deeprag")
+from src.logging_config import get_logger
+
+# 库模块不配置 root logger，日志配置由入口（api.py / start_mcp_server.py / app.py）负责
+log = get_logger("deeprag")
 log.info(
     "[Graph] pipeline_nodes=%s self_rag_loop=%s max_regenerate=%s",
     _PIPELINE_NODE_MODE,
@@ -140,6 +142,9 @@ log.info(
 
 if __name__ == "__main__":
     import sys
+    from src.logging_config import configure_logging
+
+    configure_logging(logging.INFO)
     if len(sys.argv) < 3:
         print("Usage: python -m src.graph <docs_dir> <question>")
         print("  Indexes docs_dir and answers the question.")

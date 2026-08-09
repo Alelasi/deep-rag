@@ -120,9 +120,10 @@ EXCLUDE_PATH_SUBSTR = [
 SUPPORTED_EXTS = {".md", ".txt", ".py", ".json", ".yaml", ".yml", ".html", ".mdx"}
 # 单文件过大则跳过（防词典/全量 dump）
 MAX_FILE_BYTES = 2 * 1024 * 1024
-# 分块
-CHUNK_SIZE = 800
-CHUNK_OVERLAP = 100
+# 分块：可用环境变量统一覆盖（全仓同名旋钮）。
+# ⚠️ 默认 800/100 是现有 proj_* 生产库的实际建库参数，改动会造成同库内粒度不一致。
+CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "800"))
+CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "100"))
 BATCH = 64
 SLEEP_EVERY_BATCH = 0.15
 

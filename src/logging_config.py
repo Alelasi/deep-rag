@@ -38,14 +38,21 @@ def get_logger(name: str) -> logging.Logger:
 def configure_logging(level: int = logging.INFO) -> None:
     """幂等地配置根 logger 的 console 输出。
 
-    多次调用只会添加一次 console handler，并刷新日志级别。
-    通过模块级标记 + handler 上的私有标记双重保护，确保不重复加 handler。
+    首次调用添加一个 console handler（输出到 stderr）并设置日志级别；
+    后续重复调用直接返回，不会重复加 handler，也不会覆盖已生效的级别。
+    多个入口（api.py / start_mcp_server.py / CLI __main__）均可安全调用。
+
+    如需强制刷新级别，请直接使用 ``logging.getLogger().setLevel(...)``。
     """
     global _CONFIGURED
 
+    # 模块级标记：重复调用直接返回
+    if _CONFIGURED:
+        return
+
     root = logging.getLogger()
 
-    # 若已存在我们注入的 console handler，则视为已配置，仅更新级别后返回
+    # 第二层保护：若已存在我们注入的 console handler（如模块被重复加载），则不再新增
     existing = [h for h in root.handlers if getattr(h, _CONSOLE_MARK, False)]
     if not existing:
         try:

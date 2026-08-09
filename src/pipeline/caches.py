@@ -136,6 +136,39 @@ def get_agentic_retriever(collection_name: str):
     return retriever
 
 
+def _peek_cached_bm25(collection_name: str):
+    """只读取"已缓存"的 BM25（内存 → 磁盘），绝不触发重建。
+
+    v2.9：enhanced 路径下的 QdrantHybridRetriever 原本不带 bm25，而查询进程的
+    indexer 从未跑过 index_directory()，导致 BM25 路恒空、混合检索退化成纯向量。
+    这里复用 node_retrieve 已经构建/持久化的 BM25 缓存；拿不到就返回 None
+    （行为与修复前完全一致），不在此处重建（重建需全库文档，代价高）。
+    """
+    try:
+        import time as _time
+
+        from src.retrieval import cache as _cache
+
+        with _cache._cache_lock:
+            entry = _cache._bm25_cache.get(collection_name)
+        if entry:
+            bm25, ts = entry
+            if _time.time() - ts < _cache._CACHE_TTL:
+                return bm25
+
+        cache_path = _cache._bm25_cache_path(collection_name)
+        if cache_path.exists():
+            import pickle
+
+            with open(cache_path, "rb") as f:
+                data = pickle.load(f)
+            if _time.time() - data["timestamp"] < _cache._CACHE_TTL * _cache._DISK_TTL_MULTIPLIER:
+                return data["bm25"]
+    except Exception as e:  # noqa: BLE001 — 纯优化路径，失败即回落纯向量
+        log.debug("[Enhanced Retriever] BM25 缓存探测失败: %s", e)
+    return None
+
+
 class _QdrantUnifiedAdapter:
     """把 QdrantHybridRetriever 适配成 EnhancedKnowledgeRetrieval 需要的 search() 接口。
 
@@ -146,7 +179,27 @@ class _QdrantUnifiedAdapter:
         self.hybrid = hybrid_retriever
         self.collection_name = collection_name
 
+    def _ensure_bm25(self) -> None:
+        """惰性补挂 BM25：本适配器被长期缓存，创建时 BM25 可能还没建好。
+
+        QdrantHybridRetriever._resolve_bm25() 每次检索都读 self.bm25，
+        因此这里补挂后续检索即可生效。
+        """
+        try:
+            if getattr(self.hybrid, "bm25", None) is not None:
+                return
+            bm25 = _peek_cached_bm25(self.collection_name)
+            if bm25 is not None:
+                self.hybrid.bm25 = bm25
+                log.info(
+                    "[Enhanced Retriever] BM25 已惰性补挂 (%s)，恢复 BM25+Vector 双路",
+                    self.collection_name,
+                )
+        except Exception as e:  # noqa: BLE001
+            log.debug("[Enhanced Retriever] BM25 惰性补挂失败: %s", e)
+
     def search(self, query: str, top_k: int = 5, mode: str = "smart") -> dict:
+        self._ensure_bm25()
         docs = self.hybrid.retrieve(query, top_k=top_k) or []
         results = []
         for d in docs:
@@ -205,9 +258,15 @@ def get_enhanced_retriever(collection_name: str):
     # 创建基础检索器：优先 Qdrant，禁止在 Qdrant 模式下硬连 Chroma
     if USE_QDRANT:
         indexer = get_indexer(collection_name)
-        hybrid = QdrantHybridRetriever(indexer)
+        # v2.9: 同 node_retrieve 的断链修复 —— 不注入 bm25 会退化成纯向量单路
+        _bm25 = _peek_cached_bm25(collection_name)
+        hybrid = QdrantHybridRetriever(indexer, bm25=_bm25)
         base_retriever = _QdrantUnifiedAdapter(hybrid, collection_name)
-        log.info(f"[Enhanced Retriever] base=QdrantHybrid for {collection_name}")
+        log.info(
+            "[Enhanced Retriever] base=QdrantHybrid for %s (bm25=%s)",
+            collection_name,
+            "injected" if _bm25 is not None else "pending(lazy)",
+        )
     else:
         from src.retrieval.unified_retriever import UnifiedRetriever
         from src.config import EMBEDDING_MODEL, DEVICE

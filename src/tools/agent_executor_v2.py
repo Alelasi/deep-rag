@@ -332,8 +332,9 @@ class AgentExecutorV2:
                             data = json.loads(final_answer)
                             if 'final_answer' in data:
                                 final_answer = data['final_answer']
-                        except:
-                            pass
+                        except Exception as e:
+                            # 模型未返回合法 JSON 包裹体属正常情况，沿用原始字符串即可
+                            logger.debug(f"final_answer JSON 解包失败，按纯文本处理: {e}")
 
                     if verbose:
                         logger.info(f"✅ 完成: {final_answer}")
