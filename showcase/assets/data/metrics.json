@@ -3,27 +3,32 @@
     "name": "DeepRAG",
     "version": "v2.9.x",
     "package_version": "0.2.9",
-    "tagline": "企业级 Agentic RAG 技术文档问答系统",
-    "description": "基于 LangGraph 的自纠错 RAG：混合检索 + Corrective RAG + 可选 Self-RAG 闭环"
+    "tagline": "Agentic RAG 技术文档问答系统",
+    "description": "基于 LangGraph 的自纠错 RAG：混合检索 + Corrective RAG + 可选 Self-RAG 闭环（默认关）",
+    "positioning": "个人项目 / 本科毕业设计展示 —— 无真实用户、未上生产"
   },
-  "retrieval_accuracy": {
-    "source": "README.md - 两阶段检索效果对比",
+  "evaluation_results": {
+    "source": "evaluation/reports/e2e_20_20260722_qdrant_up.json · multidim_latest.json · docs/审计真相表_P0.md",
+    "note": "全部为离线启发式口径（关键词命中），非官方 RAGAS 云分数、非生产 SLA。说数字前必须说题集规模与口径。",
     "data": [
-      {"stage": "纯向量检索", "accuracy": 78, "color": "#6366f1"},
-      {"stage": "混合检索 (BM25+Vector+RRF)", "accuracy": 88, "color": "#8b5cf6"},
-      {"stage": "混合检索 + Reranker", "accuracy": 92, "color": "#ec4899"}
+      {"name": "e2e_20 主路径回归", "accuracy": 95.0, "color": "#6366f1", "detail": "20 题 · 离线启发式"},
+      {"name": "多学科自建题集", "accuracy": 97.4, "color": "#8b5cf6", "detail": "39 题 · 综合分 7.16/10"},
+      {"name": "意图专项 L1", "accuracy": 72.0, "color": "#ec4899", "detail": "150 题 · 仅意图分类"}
     ]
   },
-  "hallucination": {
-    "source": "README.md - Self-RAG 自我反思",
-    "hallucination_rate": 8,
-    "detection_accuracy": 92,
-    "correction_success_rate": 82,
-    "total_evaluated": 150
+  "hallucination_control": {
+    "source": "src/graph.py · docs/审计真相表_P0.md",
+    "mechanisms": [
+      "无证据拒答（检索不到就不答）",
+      "mock Web 结果不入生成证据",
+      "生成后事实校验（fact_check 节点）",
+      "Self-RAG 再生成开关（ENABLE_SELF_RAG_LOOP，默认关）"
+    ],
+    "note": "本项目不宣称「幻觉率 X%」——幻觉不能归零，只能管理；拒答率本身就是一个产品指标。"
   },
   "ragas_scores": {
-    "source": "evaluation_reports/ragas_report_20260521_140012.md",
-    "note": "5题样例，离线启发式评估（非官方ragas包），Answer Relevancy=0因英文split中文失效已修复为jieba/bigram",
+    "source": "evaluation_reports/ragas_report_20260521_140012.json",
+    "note": "⚠️ 仅 5 题样例，且 Answer Relevancy 因英文分词对中文失效被判 0（后已改 jieba/bigram）。这不是官方 RAGAS 云分数，样本过小，仅作历史存档展示。",
     "data": [
       {"metric": "Context Recall", "score": 0.900},
       {"metric": "Faithfulness", "score": 0.904},
@@ -34,23 +39,35 @@
   "evaluation_assets": {
     "source": "docs/审计真相表_P0.md",
     "data": [
-      {"name": "Golden 主测试集", "count": 60, "purpose": "主 golden 测试"},
-      {"name": "意图专项评测", "count": 150, "purpose": "L1≈72%，仅意图"},
-      {"name": "E2E 回归测试", "count": 20, "purpose": "主路径 src.graph 回归"},
-      {"name": "RAGAS 样例", "count": 5, "purpose": "历史启发式报告"}
+      {"name": "Golden 主测试集", "count": 60, "purpose": "主 golden 测试（在仓，最近一次未跑满量）"},
+      {"name": "意图专项评测", "count": 150, "purpose": "L1≈72%，仅意图分类"},
+      {"name": "多学科细分支", "count": 39, "purpose": "通过率 97.4%，综合分 7.16/10"},
+      {"name": "E2E 回归测试", "count": 20, "purpose": "主路径 src.graph 回归，accuracy 0.95"},
+      {"name": "RAGAS 样例", "count": 5, "purpose": "历史启发式报告（样本过小，仅存档）"}
+    ]
+  },
+  "engineering_scale": {
+    "source": "2026-09-30 `find + wc -l` 实测；测试计数 2026-09-24 复核",
+    "note": "README 曾自报 60 文件 / 1.7 万行，实测为 119 文件 / 30,812 行——本页用实测值。测试数为 45 个文件 / 440 个 test 函数（文件数须递归数去数，否则会漏掉 tests/unit/ 下那 1 个）。",
+    "data": [
+      {"name": "src 代码行数", "value": 30063, "unit": "行"},
+      {"name": "测试函数", "value": 440, "unit": "个"},
+      {"name": "运行时业务路由", "value": 14, "unit": "条"},
+      {"name": "LangGraph 节点", "value": 9, "unit": "个"}
     ]
   },
   "version_evolution": {
-    "source": "README.md - 版本演进",
+    "source": "README.md - 版本演进（里程碑口径，不附准确率曲线）",
+    "note": "早期版本的准确率数字口径不一，已全部废弃——本页只列里程碑，不画准确率曲线。",
     "data": [
-      {"version": "v0.1", "date": "2025.11", "accuracy": 60, "description": "简单RAG（111行）"},
-      {"version": "v1.0", "date": "2025.12", "accuracy": 75, "description": "Corrective RAG（300行）"},
-      {"version": "v2.0", "date": "2026.02", "accuracy": 82, "description": "Self-RAG（500行）"},
-      {"version": "v2.1", "date": "2026.03", "accuracy": 88, "description": "混合检索（800行）"},
-      {"version": "v2.2", "date": "2026.06", "accuracy": 95, "description": "增强检索（1867行）"},
-      {"version": "v2.3", "date": "2026.06", "accuracy": 95, "description": "LLMOps工程化（810行）"},
-      {"version": "v2.4-v2.8", "date": "2026.06-07", "accuracy": 95, "description": "ReAct Agent + 多模型路由 + Reranker API + Ollama 优化"},
-      {"version": "v2.9.x", "date": "2026.07", "accuracy": 95, "description": "GitHub 上线 + CI/CD + 展示网站 + Railway 部署配置 ⭐"}
+      {"version": "v0.1", "date": "2025.11", "milestone": "简单 RAG（111 行）"},
+      {"version": "v1.0", "date": "2025.12", "milestone": "Corrective RAG（300 行）"},
+      {"version": "v2.0", "date": "2026.02", "milestone": "Self-RAG 反思（500 行）"},
+      {"version": "v2.1", "date": "2026.03", "milestone": "混合检索 BM25+向量+RRF（800 行）"},
+      {"version": "v2.2", "date": "2026.06", "milestone": "增强检索 + 多层评测体系"},
+      {"version": "v2.3", "date": "2026.06", "milestone": "LLMOps 工程化（CI / Docker / k8s）"},
+      {"version": "v2.4-v2.8", "date": "2026.06-07", "milestone": "ReAct Agent + 多模型路由 + Reranker API + Ollama 优化"},
+      {"version": "v2.9.x", "date": "2026.07", "milestone": "GitHub 上线 + CI/CD + 展示网站 + Railway 部署配置 ⭐"}
     ]
   }
 }

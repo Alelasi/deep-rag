@@ -6,7 +6,7 @@
 
 ```
 showcase/
-├── index.html          # 单页入口（6 区块）
+├── index.html          # 单页入口（7 区块：Hero / 背景 / Pipeline / 路由 / 技术栈 / 性能 / 边界）
 ├── assets/
 │   ├── css/style.css   # 深色科技风主题
 │   ├── js/

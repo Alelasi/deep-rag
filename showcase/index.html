@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DeepRAG - 企业级 Agentic RAG 技术文档问答系统</title>
+  <title>DeepRAG - Agentic RAG 技术文档问答系统</title>
   <meta name="description" content="基于 LangGraph 的自纠错 RAG 系统：混合检索 + Corrective RAG + Self-RAG 闭环 + 离线启发式评测">
 
   <!-- Favicon (SVG emoji inline) -->
@@ -11,35 +11,40 @@
 
   <!-- Open Graph / Twitter Card -->
   <meta property="og:type" content="website">
-  <meta property="og:title" content="DeepRAG - 企业级 Agentic RAG 技术文档问答系统">
+  <meta property="og:title" content="DeepRAG - Agentic RAG 技术文档问答系统">
   <meta property="og:description" content="基于 LangGraph 的自纠错 RAG 系统：混合检索 + Corrective RAG + Self-RAG 闭环">
   <meta property="og:url" content="https://alelasi.github.io/deep-rag/">
   <meta property="og:site_name" content="DeepRAG">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="DeepRAG - 企业级 Agentic RAG 系统">
+  <meta name="twitter:title" content="DeepRAG - Agentic RAG 系统">
   <meta name="twitter:description" content="LangGraph + Corrective RAG + Self-RAG + 混合检索 + 离线评测">
 
   <link rel="preconnect" href="https://fonts.loli.net" crossorigin>
   <link href="https://fonts.loli.net/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/css/style.css?v=2902">
-  <!-- Mermaid.js -->
-  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
-  <!-- D3.js v7 -->
-  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
-  <!-- Chart.js -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+
+  <!--
+    第三方库一律 defer：
+    同步 <script src> 会阻塞 HTML 解析——CDN 拉不下来时整页白屏（国内访问 jsdelivr 常慢/不通）。
+    加 defer 后即使 CDN 超时，页面主体与「诚实边界」区块仍能正常显示，只是图表降级不渲染。
+    执行顺序由 defer 保证：mermaid → d3 → chart → 本地脚本。
+  -->
+  <script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
 </head>
 <body>
 
 <!-- 导航栏 -->
 <nav class="navbar">
-  <a href="#hero" class="logo">DeepRAG</a>
+  <a href="#hero" class="logo"><svg viewBox="0 0 48 48" width="20" height="20" style="vertical-align:-4px;margin-right:7px" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="12" r="5"/><circle cx="38" cy="12" r="5"/><circle cx="24" cy="38" r="5"/><path d="M13.5 15.5 20.5 34M34.5 15.5 27.5 34M15 12h18"/></svg>DeepRAG</a>
   <div class="nav-links">
     <a href="#background">背景</a>
     <a href="#pipeline">Pipeline</a>
     <a href="#routing">路由</a>
     <a href="#tech">技术栈</a>
     <a href="#metrics">数据</a>
+    <a href="#boundary">边界</a>
     <a href="#" class="cta-btn demo-coming" title="Railway 部署后启用">Demo (即将上线)</a>
     <a href="https://github.com/Alelasi/deep-rag" target="_blank" class="cta-btn">GitHub</a>
   </div>
@@ -49,7 +54,7 @@
 <section id="hero" class="hero">
   <div class="badge">v2.9.x · LangGraph · 7层自纠错 Pipeline</div>
   <h1>DeepRAG<br><span class="highlight">Agentic RAG</span> 问答系统</h1>
-  <p class="tagline">企业级技术文档智能助手 — 混合检索 + Corrective RAG + 可选 Self-RAG 闭环</p>
+  <p class="tagline">技术文档智能助手 — 混合检索 + Corrective RAG + 可选 Self-RAG 闭环（默认关）</p>
   <div class="typewriter"></div>
   <div class="cta-group">
     <a href="https://github.com/Alelasi/deep-rag" target="_blank" class="cta-primary">
@@ -238,8 +243,8 @@
 
   <div class="charts-grid">
     <div class="chart-card">
-      <h3>检索准确率提升</h3>
-      <div class="chart-source">来源: README.md - 两阶段检索效果对比</div>
+      <h3>评测通过率（按题集分列）</h3>
+      <div class="chart-source">来源: evaluation/reports/ · 全部为离线启发式口径，非官方 RAGAS、非生产 SLA</div>
       <canvas id="chart-retrieval"></canvas>
     </div>
     <div class="chart-card">
@@ -248,8 +253,8 @@
       <canvas id="chart-vectordb"></canvas>
     </div>
     <div class="chart-card">
-      <h3>版本演进与准确率</h3>
-      <div class="chart-source">来源: README.md - 7个月持续迭代</div>
+      <h3>工程规模（实测）</h3>
+      <div class="chart-source">来源: 2026-09-02 <code>find + wc -l</code> 实测（对齐审计真相表）</div>
       <canvas id="chart-version"></canvas>
     </div>
     <div class="chart-card">
@@ -277,8 +282,8 @@
         <div style="font-size: 0.85rem; color: var(--text-secondary);">E2E 回归测试</div>
       </div>
       <div style="text-align: center; padding: 1rem; background: var(--bg-secondary); border-radius: 8px;">
-        <div style="font-size: 2rem; font-weight: 800; color: var(--accent-green);">92%</div>
-        <div style="font-size: 0.85rem; color: var(--text-secondary);">幻觉检测准确率</div>
+        <div style="font-size: 2rem; font-weight: 800; color: var(--accent-green);">1.2s</div>
+        <div style="font-size: 0.85rem; color: var(--text-secondary);">端到端延迟中位数<br><span style="font-size: 0.72rem; opacity: 0.75;">本地 7B 离线链路 · 双峰分布：中位数 1.2s / 慢题 60–122s（20 题实测）</span></div>
       </div>
     </div>
   </div>
@@ -286,9 +291,47 @@
   <!-- 版本演进时间线 -->
   <div style="margin-top: 2rem; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.75rem;">
     <h3 style="font-size: 1rem; margin-bottom: 0.25rem;">版本演进</h3>
-    <div class="chart-source" style="margin-bottom: 1.5rem;">来源: README.md - 7个月持续迭代</div>
+    <div class="chart-source" style="margin-bottom: 1.5rem;">来源: README.md - 7个月持续迭代 · <strong>只列里程碑，不附准确率曲线</strong>（早期版本数字口径不一，已废弃）</div>
     <div class="version-timeline" id="version-timeline"></div>
   </div>
+</section>
+
+<!-- 诚实边界（对齐 docs/审计真相表_P0.md） -->
+<section id="boundary" class="section fade-in">
+  <div class="section-header">
+    <div class="section-label">Boundary</div>
+    <h2>诚实边界</h2>
+    <p>这个项目做到了什么、没做到什么——写清楚比写漂亮更重要</p>
+  </div>
+
+  <div class="comparison-box">
+    <div class="col good">
+      <h4>✅ 真实做到的</h4>
+      <pre>· LangGraph 九节点状态机 + Corrective RAG 主路径
+· 混合检索：BM25 + 向量 + RRF 融合
+· 中文分词改用 jieba/bigram（英文分词器对中文失效已修复）
+· 三种索引模式：skip / incremental（md5 指纹）/ force
+· 无证据拒答 · 生成后事实校验 · 冲突检测
+· FastAPI 14 条运行时路由 + Streamlit 运维台
+· CI（GitHub Actions）+ Docker/compose + k8s 配置
+· 可一键跑通的演示探针（8/8 实测通过）</pre>
+    </div>
+    <div class="col bad">
+      <h4>❌ 没做到的（主动说明）</h4>
+      <pre>· 个人项目 / 毕设展示，无真实用户、未上生产
+· 端到端延迟是双峰：中位数 1.2s，慢题 60–122s——瓶颈在本地推理与重排
+· RedisBackend 是预留 stub，调用抛 NotImplementedError
+· LanceDB / pgvector 是预留后端，未实测
+· Multi-Agent coordination 有设计+单测，未挂主链路
+· 440 个测试函数（45 个文件），部分依赖外部服务（Qdrant / LLM），离线跑不完
+· golden 60 题集在仓，最近一次未跑满量
+· 评测是自建题集 + 离线启发式，不是生产 SLA</pre>
+    </div>
+  </div>
+
+  <p style="margin-top: 1.25rem; font-size: 0.85rem; color: var(--text-secondary); text-align: center;">
+    数字口径以仓库 <a href="https://github.com/Alelasi/deep-rag/blob/main/docs/审计真相表_P0.md" target="_blank" style="color: var(--accent-blue);">审计真相表_P0.md</a> 为准 —— 代码、文档、评测三方说同一种真话。
+  </p>
 </section>
 
 <!-- Footer -->
@@ -302,12 +345,12 @@
   <p class="footer-text">DeepRAG v2.9.x · 包版本 0.2.9 · MIT License · 本科毕业设计 / 求职展示项目</p>
 </footer>
 
-<!-- 脚本 -->
-<script src="assets/js/main.js?v=2902"></script>
-<script src="assets/js/pipeline.js?v=2902"></script>
-<script src="assets/js/routing.js?v=2902"></script>
-<script src="assets/js/charts.js?v=2902"></script>
-<script>
+<!-- 脚本（defer 保持顺序：main → pipeline → routing → charts → 内联时间线） -->
+<script defer src="assets/js/main.js?v=2902"></script>
+<script defer src="assets/js/pipeline.js?v=2902"></script>
+<script defer src="assets/js/routing.js?v=2902"></script>
+<script defer src="assets/js/charts.js?v=2902"></script>
+<script defer>
   // 动态渲染版本时间线
   document.addEventListener('DOMContentLoaded', () => {
     fetch('assets/data/metrics.json', {cache: 'no-cache'})
@@ -321,8 +364,7 @@
               <span class="version-tag">${v.version}</span>
               <span class="version-date">${v.date}</span>
             </div>
-            <div class="version-desc">${v.description}</div>
-            <span class="version-accuracy">${v.accuracy}% 准确率</span>
+            <div class="version-desc">${v.milestone}</div>
           </div>
         `).join('');
       })

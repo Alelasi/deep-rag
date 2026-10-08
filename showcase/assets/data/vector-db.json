@@ -1,6 +1,6 @@
 {
   "source": "docs/向量数据库性能对比报告.md",
-  "test_conditions": "1000条文档，384维向量，Windows 11, Python 3.13",
+  "test_conditions": "1000 条随机文本 + **384 维随机向量**（合成基准，非本项目 embedding 维度——项目实际用 768 维 bge-base-zh / 512 维 bge-small-zh）。Windows 11, Python 3.13。仅测索引速度/检索延迟/内存，未测并发与分布式。",
   "databases": [
     {
       "name": "FAISS",
@@ -31,21 +31,22 @@
     },
     {
       "name": "Qdrant",
-      "index_speed": 2035,
+      "index_speed": null,
       "search_speed": null,
       "memory": null,
-      "rating": 5,
+      "rating": null,
       "use_case": "生产级（稠密+稀疏）",
-      "note": "Rust高性能，混合检索，分布式支持（README标注，未参与本轮基准测试）"
+      "note": "Rust高性能，混合检索，分布式支持（**未实测**：来源文档只测了 FAISS/LanceDB/ChromaDB 三家；本行无速度数据，不参与图表）"
     },
     {
       "name": "pgvector",
-      "index_speed": 354,
+      "index_speed": null,
       "search_speed": null,
       "memory": null,
-      "rating": 3,
+      "rating": null,
       "use_case": "PostgreSQL集成",
-      "note": "ACID事务，SQL查询（README标注）"
+      "note": "ACID事务，SQL查询（**未实测**：来源文档只测了 FAISS/LanceDB/ChromaDB 三家；本行无速度数据，不参与图表）"
     }
-  ]
+  ],
+  "note": "⚠️ 本文件只包含**实测过的 3 个库**（FAISS / LanceDB / ChromaDB）。Qdrant 与 pgvector 的来源文档明确写「未测试」，故其 index_speed 置为 null —— 它们仍列在下方供参考，但**不参与柱状图**（图表过滤 index_speed > 0）。（2026-09-23 更正：此前这两个值取自一份已废弃的 README 表格，与 source 文档不符。）"
 }

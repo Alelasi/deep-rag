@@ -13,24 +13,30 @@ document.addEventListener('DOMContentLoaded', () => {
     fetch('assets/data/metrics.json', {cache: 'no-cache'}).then(r => r.json()),
     fetch('assets/data/vector-db.json', {cache: 'no-cache'}).then(r => r.json())
   ]).then(([metrics, vectorDb]) => {
-    renderRetrievalChart(metrics);
-    renderVectorDbChart(vectorDb);
-    renderVersionChart(metrics);
-    renderRagasChart(metrics);
+    // 逐个渲染并各自兜底：任一图表缺字段只跳过该图，不影响其余图表
+    // （教训：改 metrics.json 键名必须同步改本文件，否则会静默少一张图）
+    [
+      ['评测通过率', () => renderEvalChart(metrics)],
+      ['向量数据库', () => renderVectorDbChart(vectorDb)],
+      ['工程规模', () => renderScaleChart(metrics)],
+      ['RAGAS 样例', () => renderRagasChart(metrics)]
+    ].forEach(([name, fn]) => {
+      try { fn(); } catch (e) { console.error(`[charts] 「${name}」渲染失败（多为数据缺字段）:`, e); }
+    });
   }).catch(err => console.error('数据加载失败:', err));
 
-  // === 图1: 检索准确率提升 ===
-  function renderRetrievalChart(metrics) {
+  // === 图1: 评测通过率（离线启发式口径，按题集分列）===
+  function renderEvalChart(metrics) {
     const ctx = document.getElementById('chart-retrieval');
     if (!ctx) return;
-    const data = metrics.retrieval_accuracy.data;
+    const data = metrics.evaluation_results.data;
 
     new Chart(ctx, {
       type: 'bar',
       data: {
-        labels: data.map(d => d.stage),
+        labels: data.map(d => d.name),
         datasets: [{
-          label: 'Top-5 准确率 (%)',
+          label: '通过率 (%)',
           data: data.map(d => d.accuracy),
           backgroundColor: data.map(d => d.color + '80'),
           borderColor: data.map(d => d.color),
@@ -51,7 +57,8 @@ document.addEventListener('DOMContentLoaded', () => {
             titleColor: '#e4e4ef',
             bodyColor: '#a0a0b8',
             callbacks: {
-              label: ctx => `准确率: ${ctx.parsed.y}%`
+              // 口径随数字一起展示：先看题集规模，再看比率
+              label: ctx => [`通过率: ${ctx.parsed.y}%`, data[ctx.dataIndex].detail]
             }
           }
         },
@@ -125,33 +132,29 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // === 图3: 版本演进准确率 ===
-  function renderVersionChart(metrics) {
+  // === 图3: 工程规模（2026-09-02 实测值）===
+  // 说明：原「版本演进准确率曲线」已移除——早期版本的准确率数字口径不一、已被废弃，
+  //       继续画曲线等于对外宣称不可追溯的数字。改用可实测的工程规模。
+  function renderScaleChart(metrics) {
     const ctx = document.getElementById('chart-version');
     if (!ctx) return;
-    const data = metrics.version_evolution.data;
+    const data = metrics.engineering_scale.data;
 
     new Chart(ctx, {
-      type: 'line',
+      type: 'bar',
       data: {
-        labels: data.map(d => d.version),
+        labels: data.map(d => d.name),
         datasets: [{
-          label: '准确率 (%)',
-          data: data.map(d => d.accuracy),
-          borderColor: '#6366f1',
-          backgroundColor: 'rgba(99, 102, 241, 0.1)',
-          borderWidth: 3,
-          fill: true,
-          tension: 0.3,
-          stepped: true,
-          pointBackgroundColor: '#8b5cf6',
-          pointBorderColor: '#e4e4ef',
-          pointBorderWidth: 2,
-          pointRadius: 6,
-          pointHoverRadius: 8
+          label: '数量',
+          data: data.map(d => d.value),
+          backgroundColor: ['#6366f180', '#8b5cf680', '#06b6d480', '#10b98180'],
+          borderColor: ['#6366f1', '#8b5cf6', '#06b6d4', '#10b981'],
+          borderWidth: 2,
+          borderRadius: 8
         }]
       },
       options: {
+        indexAxis: 'y',
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
@@ -160,21 +163,20 @@ document.addEventListener('DOMContentLoaded', () => {
             backgroundColor: '#1a1a24',
             borderColor: '#3a3a4e',
             borderWidth: 1,
+            titleColor: '#e4e4ef',
+            bodyColor: '#a0a0b8',
             callbacks: {
-              title: ctx => data[ctx[0].dataIndex].version + ' (' + data[ctx[0].dataIndex].date + ')',
-              label: ctx => `准确率: ${ctx.parsed.y}%`,
-              afterLabel: ctx => data[ctx.dataIndex].description
+              label: ctx => `${ctx.parsed.x.toLocaleString()} ${data[ctx.dataIndex].unit}`
             }
           }
         },
         scales: {
-          y: {
-            beginAtZero: true,
-            max: 100,
-            grid: { color: '#2a2a3a' },
-            ticks: { callback: v => v + '%' }
-          },
           x: {
+            type: 'logarithmic',
+            grid: { color: '#2a2a3a' },
+            ticks: { callback: v => v >= 1000 ? (v / 1000) + 'K' : v }
+          },
+          y: {
             grid: { display: false }
           }
         }

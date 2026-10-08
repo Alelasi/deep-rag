@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 232 48" width="232" height="48" role="img" aria-label="DeepRAG">
+  <!-- 图形标：三节点知识图谱（检索-融合-生成） -->
+  <g fill="none" stroke="#4f7cff" stroke-width="2" stroke-linecap="round">
+    <circle cx="10" cy="12" r="5"/>
+    <circle cx="38" cy="12" r="5"/>
+    <circle cx="24" cy="38" r="5"/>
+    <path d="M13.5 15.5 20.5 34"/>
+    <path d="M34.5 15.5 27.5 34"/>
+    <path d="M15 12h18"/>
+  </g>
+  <!-- 字标 -->
+  <text x="56" y="33" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="26" font-weight="700" fill="#4f7cff" letter-spacing="0.5">DeepRAG</text>
+</svg>
