@@ -66,9 +66,10 @@ services:
       - "6333:6333"
       - "6334:6334"
     volumes:
-      # Bind-mount the REAL qdrant_data so existing 7.3GB collections load.
+      # Bind-mount 本地 qdrant_data：默认挂 compose 文件同级 ./qdrant_data；
+      # 已有现成集合时用环境变量指向真实目录（如 QDRANT_DATA=D:/xxx/qdrant_data）
       # (originally a named volume "qdrant_storage" which would start EMPTY and miss the corpus)
-      - "D:/文档/ai提问相关/哲思灵智/qdrant_data:/qdrant/storage"
+      - "${QDRANT_DATA:-./qdrant_data}:/qdrant/storage"
     environment:
       - QDRANT__SERVICE__GRPC_PORT=6334
     restart: unless-stopped

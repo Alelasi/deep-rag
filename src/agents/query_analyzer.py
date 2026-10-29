@@ -1,4 +1,21 @@
-"""Query分析Agent — 判断问题类型+查询改写（v2.6：增加HyDE/Multi-Query, v2.8.3：增加RAG路由判断, v2.9：Prompt模板化）"""
+"""Query分析Agent — 判断问题类型+查询改写（v2.6：增加HyDE/Multi-Query, v2.8.3：增加RAG路由判断, v2.9：Prompt模板化）
+
+本模块是检索链路的**第一个节点**，产出四样下游要用的东西：
+    question_type    factual / reasoning / comparison / open_ended，影响生成策略
+    rewritten_query  去掉口语化表达后的检索词
+    search_queries   拆成 1-3 个不同角度的子查询（Multi-Query，提升召回）
+    hyde_answer      假设性答案。HyDE 的思路是：与其拿"用户的问题"去检索，
+                     不如先编一个"可能的样子"，再拿它检索——因为真实文档的
+                     措辞更接近答案而非问题，这样语义匹配命中率更高。
+
+本模块还额外承担"要不要走 RAG"的路由判断（needs_rag / is_realtime_query /
+is_unanswerable_query）以及对应拒答文案的生成（make_refuse_answer）。
+把闸门判断放在这里而不是 pipeline 里，是因为它和"理解问题"本来就是一件事。
+
+Prompt 优先从 PromptManager 加载（v2.9），失败才降级到本文件内的硬编码副本。
+因此下面那份 _FALLBACK_SYSTEM_PROMPT **必须与 PromptManager 里的保持同步**——
+两边漂移后，"线上到底走的是哪一份"会变得不可预期。
+"""
 from src.config import get_llm
 from langchain_core.messages import HumanMessage, SystemMessage
 import json
@@ -191,7 +208,7 @@ _COMMON_KNOWLEDGE_PATTERNS = [
     r"中国的首都", r"北京是.*首都", r"美国的首都",
     r"太阳从.*升起", r"太阳从.*落下",
     r"一年有.*天", r"一天有.*小时", r"一小时有.*分",
-    r"水的化学式", r"H2O", r"二氧化碳.*化学式",
+    r"水的化学式", r"^H2O", r"二氧化碳.*化学式",
     r"什么是.*引力", r"牛顿.*苹果",
     r"地球.*太阳", r"月亮.*地球",
     r"光速.*多少", r"光速.*公里",
@@ -213,7 +230,7 @@ _COMMON_RE = [re.compile(p, re.IGNORECASE) for p in _COMMON_KNOWLEDGE_PATTERNS]
 
 # 明显不可答 / 应拒识：荒诞时空、虚构细节、显式「知识库有没有」类探测
 _UNANSWERABLE_PATTERNS = [
-    r"火星",
+    r"火星.*[市区地址门牌城市]",
     r"不存在的",
     r"门牌号",
     r"宇宙总部",

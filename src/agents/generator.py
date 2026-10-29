@@ -51,6 +51,7 @@ MBTI 功能堆栈规则（必须遵守）：
 - 不得把「荣格八维原则/抽象讨论」误写成某类型的功能堆栈
 
 规则：只基于文档与给定对话上下文回答，不使用外部知识。答案精炼。
+拒答规则（必须遵守）：如果文档与上下文中没有回答该问题所需的信息，【直接回答】写"知识库中未找到可靠依据，无法基于证据回答该问题。"，不要编造答案、不要用外部知识补全。
 """
 
 try:
@@ -234,7 +235,7 @@ def generate_answer(
     if not relevant_docs:
         logger.warning("[Generator] 无可检索文档，返回空答案")
         return {
-            "answer": "根据现有知识库资料，未找到与此问题相关的信息。",
+            "answer": "知识库中未找到可靠依据，无法基于证据回答该问题。",
             "citations": [],
         }
 
@@ -343,6 +344,22 @@ def generate_answer(
     # v2.8.1: 带重试的LLM调用（禁用思考模式，num_predict=300）
     @retry_with_backoff(max_retries=3, base_delay=1.5)
     def _invoke_llm():
+        """调用 LLM 生成答案，并把各种"没生成出内容"的情况统一成可读文案。
+
+        做成闭包是为了直接捕获外层拼好的 system_content / prompt / messages，
+        不必再传一遍这几段大字符串。外层套 3 次指数退避重试。
+
+        两个后端分支：
+            ollama  —— 走原生 API（ollama_helper），因为要支持 think 开关；
+            others  —— 走 langchain 的 llm.invoke。
+
+        这里处理的是一个很实际的坑：**思考模式（qwen3 等）下 content 可能为空**，
+        推理内容全在 thinking 字段里。此时若直接返回空串，上层会判成"生成失败"
+        白跑一轮。所以取 thinking 的**最后 3 行**兜底——推理的末尾通常就是结论。
+
+        任何"内容为空/过短（<5 字符）"都返回明确的占位文案而非空串：
+        空串会让调用方分不清"模型没答"和"程序出错"。
+        """
         from src.config import LLM_BACKEND, LLM_MODEL
         if LLM_BACKEND == "ollama":
             # v2.8.2: 使用原生API，think模式由全局开关控制
@@ -415,7 +432,7 @@ def generate_answer_offline(question: str, relevant_docs: list[GradedDocument]) 
     logger.info(f"[Generator] 离线生成 (docs={len(relevant_docs or [])})")
     relevant_docs = _clean_docs(relevant_docs)
     if not relevant_docs:
-        return {"answer": "未找到相关信息。", "citations": []}
+        return {"answer": "知识库中未找到可靠依据，无法基于证据回答该问题。", "citations": []}
 
     try:
         import jieba
@@ -493,7 +510,7 @@ def generate_answer_stream(
 ) -> Generator[str, None, None]:
     """流式生成带引用的回答（generator）；支持多轮 prior_context"""
     if not relevant_docs:
-        yield "根据现有知识库资料，未找到与此问题相关的信息。"
+        yield "知识库中未找到可靠依据，无法基于证据回答该问题。"
         return
     llm = get_llm(temperature=get_temperature("generation"))
     if llm is None:
@@ -506,6 +523,17 @@ def generate_answer_stream(
     relevant_docs = _clean_docs(relevant_docs)
     # W2-B: 流式路径同样用 [n] 编号头，保证前端拿到的标记与非流式一致（保留原有相关度提示）
     def _stream_body(doc: dict, _idx: int) -> str:
+        """流式路径的单篇文档格式化回调（交给 format_context_with_markers 调用）。
+
+        与非流式路径的差别：这里在正文前多写一行「相关度: xx%」。
+        因为流式输出时用户看不到完整的引用列表，把相关度直接标在片段头上，
+        能让人当场判断这段证据值多少分量。
+
+        _idx 参数在当前实现里**并未使用**，保留是为了匹配回调签名
+        （调用方按 (doc, index) 两个参数传）。要去掉的话需同步改调用处的约定。
+
+        content/text 互为兜底：不同检索后端填的字段名不统一。
+        """
         content = _safe_doc_get(doc, "content", _safe_doc_get(doc, "text", ""))
         return f"相关度: {_safe_doc_get(doc, 'relevance_score', 0):.0%}\n{content}"
 

@@ -6,7 +6,41 @@ DeepRAG 编排入口（从 god-module src/graph.py 抽出）
 
 注意：function_calling_query 对 query 的回退已在 function_calling.py 内惰性导入，
 避免与本项目产生循环依赖。
+
+────────────────────────────────────────────────────────────────────
+查询的「前置闸门」顺序（query 与 stream_query 必须保持一致）
+────────────────────────────────────────────────────────────────────
+用户问题进来后并不是直接检索，而是先过四道闸门。顺序是刻意排的，
+调换会导致成本/安全性问题：
+
+    1. 多轮上下文拼装   有 dialog_turns 且未传 prior_context 时，由轮次生成
+                        prior_context + 一致性提示（防止多轮里改口）
+    2. 库路由            _auto_route_collection：按问题自动选知识库
+    3. 时效闸门          is_realtime_query 命中 → 强制走 Web，**禁止**本地库
+                        （v2.9.2 加的。此前「今日新闻」这类问题会命中工作日志，
+                         属于典型的时间敏感问题被本地静态库污染的案例）
+    4. 拒识/跳过闸门     needs_rag 判定不需要检索时再分两路：
+                          · 「不可答」前缀 → 直接拒答，禁止 LLM 硬编（防幻觉）
+                          · 其余（闲聊/常识）→ 跳过 RAG，直接 LLM 回答
+
+四道闸门全部未命中，才进入真正的检索-生成链路。
+
+────────────────────────────────────────────────────────────────────
+返回契约（dict）
+────────────────────────────────────────────────────────────────────
+无论走哪条分支，返回的 dict 都保证包含下列键，调用方（app.py / API / 评测
+脚本）依赖这个契约做统一渲染，因此**新增分支必须补齐同样的键**：
+
+    question / collection_name / answer / citations / retrieved_docs
+    graded_docs / relevant_count / history / current_step
+    hallucination_score / fact_check_passed / unsupported_claims
+    conflicts / web_results / retry_count / need_human_review / errors
+
+其中两个键的语义容易混：
+    · hallucination_score —— 幻觉分，**越低越好**；拒答分支天然置 0.0
+    · fact_check_passed  —— 事实校验是否通过，布尔值，与上面不是同一个维度
 """
+
 import logging
 from typing import Optional
 
@@ -59,6 +93,9 @@ def query(question: str, collection_name: str = "default",
             prior_context = ""
     prior_context = (prior_context or "").strip()
 
+    # 库路由：允许调用方显式指定 collection_name；指定了就尊重，没指定则自动判断。
+    # route_notes 是路由过程的"行车记录"——会一路追加进 history 最终返回给前端，
+    # 出问题时看 history 就能知道答案经过了哪些库、触发了哪些闸门。
     route_notes: list = []
     collection_name, route_notes = _auto_route_collection(question, collection_name)
     if prior_context:
@@ -125,14 +162,21 @@ def query(question: str, collection_name: str = "default",
             "routed_collection": collection_name,
         }
 
-    # 如果指定了mode，临时覆盖配置
+    # 如果指定了mode，临时覆盖配置：mode 参数 > 配置项 RETRIEVAL_MODE > 兜底 enhanced
+    # 注意 RETRIEVAL_MODE 可能是枚举，所以用 getattr 取 .value 而不是直接当字符串用
     actual_mode = mode or getattr(RETRIEVAL_MODE, 'value', 'enhanced')
 
     # === Function Calling 模式（v2.9新增）===
+    # 由 LLM 自己决定调哪个工具，不预设检索链路；迭代上限复用 max_retries
     if actual_mode == "function_calling":
         return function_calling_query(question, collection_name, max_iterations=max_retries)
 
     # === Agentic ReAct 模式（v2.4新增）===
+    # 与上面两条（Function Calling / 下面的 Pipeline）的根本差别：
+    # 这是「边想边做」的循环，检索轮次由模型自己在 loop 里决定，而不是固定一遍。
+    # 因此这里的 initial_state 比 Pipeline 版多四个 ReAct 专属字段：
+    #     next_action / agent_reason / retrieval_round / used_tools
+    # 下面的 Pipeline 版刻意**不**带这四个字段，别顺手抄过去。
     if actual_mode == "agentic_react":
         app = create_agentic_app()
         config = {"configurable": {"thread_id": f"react-{hash(question) % 10000}"}}
@@ -182,9 +226,18 @@ def query(question: str, collection_name: str = "default",
         return _ensure_answer_or_refuse(question, out)
 
     # === 原有Pipeline模式 ===
+    # 默认路径：LangGraph 九节点状态机（分析 → 检索 → 评分 → CRAG 纠错 → 生成 → 校验）。
     app = create_app()
+    # thread_id 用问题哈希取模，让同一问题的并发/重复调用落到同一 checkpoint 上。
+    # 这是有意的有损映射：哈希空间只有 1 万，理论上不同问题可能撞上同一 thread_id。
+    # 当前场景可接受（单机、短会话），但要做多用户隔离时必须换成真正的会话 ID。
     config = {"configurable": {"thread_id": f"rag-{hash(question) % 10000}"}}
 
+    # 初始 state：LangGraph 要求首轮把所有字段显式声明出来，
+    # 否则节点里读未声明字段会 KeyError。这里字段清单必须与 src/state.py 的
+    # 状态定义保持同步——加字段时两处都要改。
+    # （注：本字典与上面 ReAct 分支的 initial_state 有大段重复，仅差 ReAct 的四个
+    #   专属字段。暂时保留重复是为了让两条链路的字段差异一眼可见，便于对照排查。）
     initial_state = {
         "question": question,
         "collection_name": collection_name,
@@ -212,15 +265,22 @@ def query(question: str, collection_name: str = "default",
         "history": list(route_notes),
     }
 
+    # 用 stream 而不是 invoke：节点内部有流式回调，invoke 会吞掉中间事件的顺序。
+    # 这里不消费事件（pass 掉），跑完后统一用 get_state 取最终 state——
+    # 好处是拿到的是 checkpointer 里累积的完整结果，不用自己从事件流里重放拼装。
     for event in app.stream(initial_state, config=config):
         pass  # 静默执行
 
     state = app.get_state(config)
     out = dict(state.values or {})
+    # 回填 collection_name / routed_collection：图内部的 state 不负责记录路由结果，
+    # 由入口层统一补上，保证返回契约里的这两个键在任何分支下都存在。
     out["collection_name"] = collection_name
     out["routed_collection"] = collection_name
     if route_notes:
         out["history"] = route_notes + list(out.get("history") or [])
+    # 最后两道「兜底闸门」：领域不匹配检查 → 保证有答案或明确拒答。
+    # 放在这里而不是图内部，是为了让所有模式（含 ReAct / Function Calling）共用同一套出口。
     out = _guard_domain_mismatch(question, out)
     return _ensure_answer_or_refuse(question, out)
 
@@ -230,13 +290,25 @@ def stream_query(question: str, collection_name: str = "default",
                  prior_context: str = "", dialog_turns: list = None):
     """流式执行RAG查询，生成阶段逐token yield
 
+    与同步版 query() 的关系：
+        两者**不共享代码**，是各自独立实现的两条链路（同步走 LangGraph 状态机，
+        流式走手写的顺序流程）。因此任何闸门/口径的改动都必须**两边同时改**，
+        否则会出现「同一个问题，网页流式和 API 同步返回不同结论」的诡异现象。
+
     Yields:
         dict: {"type": "token", "content": "..."} — 生成token
               {"type": "metadata", "state": {...}} — 最终完整状态
+        metadata 一定在最后一条，且只发一次；调用方可以据此判断流结束。
     """
     import time as _t
     import os as _os
     def _stage(m):
+        """把阶段名追加写入 logs/stage_trace.log，用于定位流式请求卡在哪一步。
+
+        为什么要这个：流式链路一旦卡住，前端只表现为"不出字"，看不出卡在检索还是
+        生成。写阶段日志后，看最后一行就能定位。任何异常都吞掉——埋点绝不能
+        反过来把主流程搞挂。
+        """
         try:
             _os.makedirs("logs", exist_ok=True)
             with open("logs/stage_trace.log", "a", encoding="utf-8") as _f:
@@ -361,11 +433,17 @@ def stream_query(question: str, collection_name: str = "default",
     rewritten_query = analyze_result["rewritten_query"] or question
 
     # 2. 检索
+    # 两条检索后端由 actual_mode 决定：
+    #   enhanced → 走 get_enhanced_retriever（多路召回，返回结构含 'results'）
+    #   其他     → 走 indexer + 单路检索器（USE_QDRANT 决定 Qdrant 还是本地 Hybrid）
+    # 两边的返回结构不同，所以才要在 enhanced 分支里手工做一次字段归一化。
     query_to_retrieve = rewritten_query
     _stage("RETRIEVE_START")
     if actual_mode == "enhanced":
         retriever = get_enhanced_retriever(collection_name)
         retrieve_result = retriever.retrieve(query_to_retrieve, top_k=8, mode="enhanced")
+        # 归一化：把各后端的字段名统一成下游（评分/生成/引用）认的这一套。
+        # content 与 text 互为兜底，是因为不同后端只管填其中一个。
         docs = [
             {
                 "text": doc.get("text", ""),
@@ -398,7 +476,8 @@ def stream_query(question: str, collection_name: str = "default",
     # 4. 如果无相关文档，尝试web兜底
     web_results = []
     if relevant_count == 0 and max_retries > 0:
-        web_results = web_search_fallback(question)
+        from src.pipeline_routing import filter_real_web_results
+        web_results = filter_real_web_results(web_search_fallback(question))
         for wr in web_results:
             source_docs.append({**wr, "grade": "relevant", "relevance_score": 0.5, "reasoning": "web"})
 
@@ -443,18 +522,29 @@ def stream_query(question: str, collection_name: str = "default",
     _stage("CONFLICTS_DONE")
 
     # 8. 提取引用
+    # 判定口径是「溯源字符串真的出现在答案里」才认这条引用：
+    #   · source 出现在答案中（模型照抄了来源名），或
+    #   · 答案里写了「第N块」（模型按块号指路）
+    # 这是**刻意保守**的做法——宁可少给引用，也不给没被答案实际用到的来源，
+    # 避免出现"列了 5 个引用但其实只用了 1 个"的虚假溯源。
     citations = []
     for doc in source_docs:
         source = doc.get("source", "")
         page = doc.get("page", 0)
         if source and (source in answer or f"第{page}块" in answer):
             citations.append({
+                # 引用正文截断到 200 字符：前端只用于展示片段，全文由 retrieved_docs 承载
                 "text": doc.get("content", "")[:200],
                 "source": source,
                 "page": page,
             })
 
     # 9. 构造完整 state
+    # 流式链路的最终 state 是**手工拼**出来的（不像同步链路能从 checkpointer 取），
+    # 所以字段最容易和同步版跑偏。改动这里时对照 query() 的返回值一起改。
+    # 注意 retrieved_docs 放的是归一化后的 docs（未筛选），graded_docs 才是评分结果，
+    # 下游要算"召回了几条"用前者、算"有几条能用"用后者，别混。
+    # irrelevant_count 与 relevant_count 都从 graded 现算，不缓存中间值。
     final_state = {
         "question": question,
         "collection_name": collection_name,
@@ -521,6 +611,9 @@ def batch_query(questions: list[str], collection_name: str = "default",
                           max_retries=max_retries, mode=mode)
             results.append(result)
         except Exception as e:
+            # 单题失败不中断整批：塞一条占位结果继续跑，保证返回列表长度与输入等长。
+            # 调用方（评测脚本）靠 len(results) == len(questions) 做对位，
+            # 所以这里**必须** append 而不是 continue。
             log.error(f"[BatchQuery] Question #{i} failed: {e}")
             results.append({
                 "question": question,
@@ -788,7 +881,8 @@ def precision_query(question: str, collection_name: str = "default",
     # 4. 无文档时Web兜底
     web_results = []
     if relevant_count == 0:
-        web_results = web_search_fallback(question)
+        from src.pipeline_routing import filter_real_web_results
+        web_results = filter_real_web_results(web_search_fallback(question))
         for wr in web_results:
             source_docs.append({**wr, "grade": "relevant", "relevance_score": 0.5, "reasoning": "web"})
 

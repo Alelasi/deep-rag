@@ -261,6 +261,13 @@ class ToolExecutor:
     """工具执行器 — 调用DeepRAG的实际功能"""
 
     def __init__(self):
+        """初始化执行器（此刻不加载任何东西）。
+
+        _initialized 是延迟初始化的标志位：真正的 sys.path 修补推迟到
+        _ensure_init() 里做。原因是本模块会被 MCP 宿主以多种方式加载，
+        导入期就改 sys.path 容易和宿主自身的路径设置打架，
+        而且路径没配好时也不该在 import 阶段就炸。
+        """
         self._initialized = False
 
     def _ensure_init(self):
@@ -477,7 +484,7 @@ class PromptProvider:
 
 ## 引用规范
 - 每个关键事实后标注来源：[来源: 文档名, 第X块]
-- 如果文档中没有相关信息，明确说明"文档中未找到相关信息"
+- 如果文档中没有相关信息，【直接回答】写「知识库中未找到可靠依据，无法基于证据回答该问题。」，不要编造答案
 
 ## 参考文档
 {context}
@@ -536,6 +543,15 @@ class MCPServer:
     """
 
     def __init__(self):
+        """装配三个能力提供者，一一对应 MCP 的三类能力。
+
+            ToolExecutor     —— Tools：有副作用的操作（向量检索、Web 搜索）
+            ResourceProvider —— Resources：只读数据（知识库文档、配置信息）
+            PromptProvider   —— Prompts：提示词模板（RAG 问答模板）
+
+        三者在构造时创建，但内部均为惰性初始化，所以这一步本身几乎零开销——
+        可以放心在启动时 new 一个 MCPServer 而不必担心它立刻去连数据库。
+        """
         self.tool_executor = ToolExecutor()
         self.resource_provider = ResourceProvider()
         self.prompt_provider = PromptProvider()
@@ -826,6 +842,16 @@ def run_streamable_http(host: str = "0.0.0.0", port: int = 8080):
         if auth_err is not None:
             return auth_err
         def event_stream():
+            """SSE 事件流生成器（GET /mcp）。
+
+            ⚠️ 当前只是**能连通的最小实现**：只发一条心跳就结束，不推送真实事件。
+            它的作用是让客户端（和健康检查）确认 SSE 通道打得通，
+            真正的双向通信走 POST /mcp。
+
+            要做成完整的服务端推送，需要把它改成长期驻留的生成器并接事件队列——
+            现在这个写法 yield 一次连接就关了，客户端会立刻收到流结束。
+            这是有意的现状，不是 bug，但也别把它当成可用的推送通道。
+            """
             # 简化实现：发送心跳
             yield "event: ping\ndata: {}\n\n"
 

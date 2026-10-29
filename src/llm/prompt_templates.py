@@ -241,7 +241,7 @@ class PromptTemplates:
         builder.context(f"参考文档：\n{context}")
         builder.format(f"{style_text}\n\n每个关键事实标注来源：[来源: 文档名, 第X块]")
         builder.constraint("只基于文档内容回答，不要编造")
-        builder.constraint("如果文档中没有相关信息，明确说明")
+        builder.constraint("如果文档中没有相关信息，【直接回答】写「知识库中未找到可靠依据，无法基于证据回答该问题。」，不要编造答案")
         builder.constraint("引用格式：[来源: 文件名]")
         builder.example(
             "什么是向量检索？",
