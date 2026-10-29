@@ -2,6 +2,35 @@
 
 All notable changes to DeepRAG will be documented in this file.
 
+## [Unreleased] — 2026-10-29
+
+### Fixed — 拒答链路与部署路径修复（commit 256b7e4）
+
+- **docker-compose**：Qdrant 卷的硬编码本机绝对路径改为 `${QDRANT_DATA:-./qdrant_data}`——消除个人目录暴露、离开本机即可用；现有 7.3GB 集合用环境变量 `QDRANT_DATA=<真实目录>` 挂载（P0）
+- **拒答提示词**：`generator` fallback / `prompt_templates` / `mcp_server` 四处生成提示词补「无答案就说不知道」指令，生成层不再零拒答能力；散落的拒答文案统一为「知识库中未找到可靠依据，无法基于证据回答该问题。」（评测器 `refuse_words` 可识别，消除文案不一致导致的评测误判）
+- **Web 兜底注入**：`run.py` 流式与精准双链路加 `filter_real_web_results`——mock/假 Web 结果不再直接 `grade="relevant"` 入证据（P1，与 realtime 路径既有做法对齐）
+- **拒识正则过宽**：「火星」裸匹配改为限定居住/地址类表述（「火星的大气成分」不再被误拒答）；「H2O」加行首锚（「LangChain 里 H2O 函数」不再被跳过检索）
+- 验证：`test_refuse_guard` / `test_graph_nodes` / `test_agent_router` / `test_web_fallback_free` 共 32 passed, 3 skipped；拒答 canonical 文案被 `ragas_evaluator` refuse_words 识别
+- 驱动依据：`evaluation_reports/{审计复现,工程测评,拒答压力测试}_2026-10-29.md`（未跟踪）
+- 同时带入工作区已有的模块 docstring 文档更新（run.py / query_analyzer / generator / mcp_server）
+
+## [Unreleased] — 2026-09-30
+
+### Added
+- `evaluation/adversarial_cases.json` —— **对抗题集**（12 条 / 12 子类，补评测四类题型的最后一类）
+- `scripts/check_eval_gate.py` —— **评测门禁**（读回归报告 → 比阈值 → 退出码，可接 CI）
+- `scripts/rerank_ab_test.py` —— **重排 A/B 对照**（同题跑两遍比命中率与延迟；含环境自检）
+- `requirements.lock.txt` —— **依赖锁**（169 包，由 `.venv` 导出）
+
+### Changed
+- `docs/DeepRAG面试完整讲解稿.md` —— 清除 6 处废弃口径（含一整段成本话术）
+- `docs/演示脚本_deep-rag_3分钟版.md` —— 加过期横幅，指向现行版
+- `docs/index.md` ＋ `README.md` —— 补历史文档口径提示与行数实测日期
+- `evaluation/README.md` —— 补题集清单、目录分工、两个工具脚本说明
+
+### Notes
+- ⚠️ 5 个测试文件会发外部请求（DDGS）：`test_agentic_tools` / `test_intent_comparison` / `test_lm_studio_models` / `test_v2_4_react` / `test_web_fallback` —— 批量跑测试建议先排除。详见 `docs/工作日志_20260930_口径复扫与对抗题集.md`
+
 ## [0.2.9] - 2026-07-26
 
 ### Added
