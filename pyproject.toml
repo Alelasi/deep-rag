@@ -86,6 +86,11 @@ markers = [
     "L2: 集成测试（需要外部服务）",
     "L3: 端到端测试（完整RAG管道）",
     "L4: 性能基准",
+    # 以下两个原先只在 tests/test_streamlit_ui.py 里用，未注册 → 每次收集都刷
+    # PytestUnknownMarkWarning。注册后告警消失（纯元数据，不影响任何执行行为）。
+    "ui: 需要前端/浏览器交互的测试",
+    "slow: 运行较慢的测试",
+    "requires_internet: 测试体直接调用外网（ddgs/duckduckgo/requests/ollama HTTP 等），离线跑用 -m 'not requires_internet' 排除",
 ]
 
 [tool.black]

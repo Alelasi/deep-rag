@@ -29,6 +29,52 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "L2: 集成测试（需要外部服务）")
     config.addinivalue_line("markers", "L3: 端到端测试（完整RAG管道）")
     config.addinivalue_line("markers", "L4: 性能基准（响应时间/吞吐量/召回率）")
+    config.addinivalue_line("markers", "requires_internet: 测试体直接发 HTTP 请求，离线跑用 -m 'not requires_internet' 排除")
+    config.addinivalue_line("markers", "socket_enabled: 显式放行该测试联网（pytest-socket 哨兵）")
+
+
+# ── L1 禁网哨兵（2026-11-22，pytest-socket 仲裁后固化）────────────────────────
+# 仲裁结论：禁网（放行 localhost）跑 L1 = 325 passed，零 SocketBlocked，
+# 证明 L1 当前是真正的离线绿。此哨兵把该性质永久化：任何新增 L1 测试若偷连外网，
+# 立即失败而不是混进绿层。CC 点名的"漏标 7+"模块全是 L2/L3，不在 L1 集，无需入表。
+# 软导入：CI 未装 pytest-socket 时静默禁用哨兵，不影响 CI 运行。
+try:
+    import pytest_socket as _socket_guard
+except ImportError:
+    _socket_guard = None
+
+
+def pytest_runtest_setup(item):
+    """L1 测试默认禁外网（放行 localhost），防止偷联网制造假绿。"""
+    if _socket_guard is None:
+        return
+    # 显式标 requires_internet / socket_enabled 的测试留网；只管 L1 层
+    if item.get_closest_marker("requires_internet") or item.get_closest_marker("socket_enabled"):
+        return
+    if item.get_closest_marker("L1") is None:
+        return
+    _socket_guard.socket_allow_hosts(["localhost", "127.0.0.1", "::1"])
+    _socket_guard.disable_socket()
+
+
+def pytest_runtest_teardown(item):
+    """恢复 socket，避免影响后续测试与外部服务。"""
+    if _socket_guard is not None:
+        _socket_guard.enable_socket()
+
+
+# 真发外网 HTTP 的测试模块（经 grep 逐个核实，只列真调用，不列 mock/注释/import 检查）：
+# - test_lm_studio_models: httpx.post/get -> localhost:11434 (L42/L99)
+# - test_intent_comparison: httpx.get -> localhost:11434 (L268)
+INTERNET_DEPENDENT = {
+    "test_lm_studio_models",
+    "test_intent_comparison",
+}
+
+# 演示模拟套件：数字全为硬编码假设、mock 函数从不调用，文件头 2026-10-01 已自述
+# 「不是真实评测」。它不该混入 pytest 绿层凑 passed 数，收集阶段显式跳过。
+# 保留文件（警示说明有回归价值），只解除其测试身份。
+DEMO_FAKE_GREEN = {"test_quick_validation"}
 
 
 def chroma_reachable() -> bool:
@@ -84,6 +130,13 @@ def pytest_collection_modifyitems(config, items):
     chroma_up = chroma_reachable()
     for item in items:
         module_name = item.module.__name__.split(".")[-1]
+        # 演示模拟套件（数字硬编码）不计入绿层，显式跳过
+        if module_name in DEMO_FAKE_GREEN:
+            item.add_marker(pytest.mark.skip(reason="演示模拟套件，数字为硬编码假设，不计入测试绿层"))
+            continue
+        # 真外网测试统一打 requires_internet 标记，便于 -m 'not requires_internet' 确定性排除
+        if module_name in INTERNET_DEPENDENT:
+            item.add_marker(pytest.mark.requires_internet)
         if module_name in external_markers:
             if module_name in CHROMA_DEPENDENT:
                 # Chroma 依赖：CI 或 本地无 Chroma 服务时跳过

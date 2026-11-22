@@ -5,6 +5,10 @@ from unittest.mock import patch
 
 import pytest
 
+# L1 禁网哨兵放行：FastAPI TestClient 走 httpx ASGI 内存传输，需创建 socket 对象，
+# 但全部 RAG 已 mock、不连任何外网。显式放行避免哨兵误伤（见 conftest pytest_runtest_setup）。
+pytestmark = [pytest.mark.L1, pytest.mark.socket_enabled]
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 

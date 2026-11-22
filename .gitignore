@@ -27,6 +27,7 @@ qdrant_storage/
 storage/
 lancedb_core/
 faiss_hotcache.*
+*.pkl
 *.db
 *.sqlite3
 test_database.db
@@ -48,6 +49,7 @@ rag_evaluation_template.xlsx
 投递清单*
 *credentials*
 *secrets*
+*_cloud_key*
 
 # 根目录过程文档（保留 README/CONTRIBUTING/SECURITY/LICENSE/CHANGELOG）
 /*.md
@@ -60,3 +62,32 @@ rag_evaluation_template.xlsx
 /bin/
 /logs/
 /qdrant_smoketest/
+
+# 评测运行的中间产物（2026-09-23 加）
+# `run_multidim_eval.py` 跑评测时会写 `<out>.partial.json` 作为进度检查点；
+# 它曾被提交，成为公开仓库里最大的文件（358 KB），且是**未跑完**的状态
+# （133/197），正文里还带 118 处自生成来源标记（【来源：免费联网…】）。
+# 属运行产物，不入库。
+*.partial.json
+# 冒烟测试的 stdout 落盘（0 字节，历史遗留）
+test_rag_stdout.txt
+
+# 归档旧报告（2026-09-22 加）
+# 这些是 2026-06 的自我评估报告，含**已被废弃的数字**
+# （95% 准确率 / 99.5% 可用性 / 成本 -64% / ColBERT 等）。
+# 它们此前在**根目录**，被上面的 `/*.md` 规则顺带排除、从未公开；
+# 2026-09-22 根目录整理时移入 `docs/`——而 `docs/` 下的 md **不被 `/*.md` 覆盖**，
+# 若不管就会在下次 `git add -A` 时**变成公开文件**（面试官翻到会看到旧虚高数字）。
+# 故在此显式排除：留在本地做演进档案，不进公开仓库。
+docs/归档_2026-06_旧报告/
+
+# Claude Code 并行会话工作树（官方 --worktree 隔离目录；2026-10-02 加，勿入库）
+.claude/worktrees/
+
+# 私人会话提炼（含金融台账/求职计划/内部路径，2026-11-22 加）
+# 这些文件此前已被追踪、公开在仓库文件树里；用 git rm --cached 从版本库移除后，
+# 此规则防止 git add -A 再次把它们带进去。本地保留做档案。
+docs/session-digests/
+# 重构项目的中间产物（审查分包/诊断日志/结构图/审计记录，脚本可再生，不入库）
+docs/review_packages/
+docs/DIAGNOSTIC_LOGS_2026-11-22.md

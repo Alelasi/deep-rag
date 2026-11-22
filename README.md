@@ -1,38 +1,59 @@
-> **Agent工程实践四部曲** | intent-eval-agent（百度实习延伸） · deep-rag（自纠错RAG，本项目） · job-agent（求职匹配） · self-healing-pipeline（CI/CD自愈）
+# DeepRAG：Agentic RAG 技术文档问答系统
 
-# DeepRAG - 企业级 Agentic RAG 技术文档问答系统
+**给谁用**：需要查 LangChain / LangGraph 文档的开发者（我自己就是第一个用户）
+**解决什么**：官方文档分散在 4 个站点、版本迭代快，查一个问题平均要花 **10–30 分钟**，且答案不一定有依据
+**怎么做**：Agentic RAG，按问题类型自动选检索策略；检索不到时**主动说"不知道"**，而不是编一个
+
+| 口径 | 值 | 说明 |
+|---|---|---|
+| 端到端主路径回归 | **20 题 · 单次最好 0.95（2026-07-22，19/20）· 最近重跑 12/20（2026-10-04）** | 需向量库在跑  [¹] |
+| 多学科自建题集 | **39 题 · 97.4%**（单次结果，无复现支撑） | 题集非默认  [²] |
+| 意图专项 | **150 题 · L1≈72%** | 另有更高结果  [³] |
+| 端到端延迟 | **中位数 1.2s / 慢题 60–122s** | 双峰，非单一值 [⁴] |
+
+<sub>
+ **¹** `python evaluation/run_e2e_20.py` **需先启动向量库并建好索引**；裸跑（无库）实测 **1/20**（2026-09-23 本机确认）。<br>
+ **²** 出自 `evaluation/reports/multidim_20260718_B_97pct.md`；题集是 `multidim_cases_psych_heavy_backup.json`（39 条），而脚本**当前默认**跑的是 `multidim_cases.json`（**197 条**），照默认跑得不到这个数。<br>
+ **³** 仅为意图分类，**不是**系统准确率。同题集另有 77.3% / **78.7%** 两份结果（后者对应 `use_llm=True`，即当前默认），**哪个权威待重跑确认**，见 `docs/审计真相表_P0.md` 复核段。<br>
+ **⁴** 原始数据 `evaluation/reports/e2e_20_20260722_qdrant_up.json`（20 题）：10 题 1–2.2s，8 题 60–122s，1 题 0s（拒答）。此前只写「86s」，那是**某个慢题的单个样本**，既非中位数也非最慢。
+</sub>
+> **这个项目想验证的差异，不在"用了什么技术"，而在"数字敢不敢被复现"。**
+> 所有对外指标都绑定可复现命令；无复测支撑的历史数字（`95% 准确率` / `99.5% 可用性` /
+> `成本 -64%` / `幻觉率 5%`）已从本仓库**清除**，原因与过程见 [审计真相表_P0](docs/审计真相表_P0.md)。
+>
+> ⚠️ **`docs/` 下的历史技术文档**（多为 2026-06 前后所写）**保留原貌、未逐篇改**，
+> 其中出现的指标数字（如 `85%` / `92%` / `66 倍`）**属当时的旧口径，不代表当前状态**。
+> **当前可用口径只认一处**：[审计真相表_P0](docs/审计真相表_P0.md)。
+> 四指标评测是**离线启发式**（中文 jieba/bigram），**不是**官方 `ragas` 包。
+
+**定位**：个人项目 / 求职作品 · 能力版本 **v2.9.x** / 包版本 **0.2.9**
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Package](https://img.shields.io/badge/package-0.2.9-blue.svg)](pyproject.toml)
-[![Capability](https://img.shields.io/badge/capability-v2.9.x-lightgrey.svg)](docs/审计真相表_P0.md)
 [![CI](https://github.com/Alelasi/deep-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/Alelasi/deep-rag/actions/workflows/ci.yml)
-[![Pages](https://github.com/Alelasi/deep-rag/actions/workflows/pages.yml/badge.svg)](https://alelasi.github.io/deep-rag/)
 
-> 基于 LangGraph 的 Agentic RAG 系统：混合检索 + Corrective RAG + **可选** Self-RAG 闭环 + 离线启发式评测。
-
-**项目定位**：本科毕业设计 | 求职展示 | 能力版本 **v2.9.x** / 包版本 **0.2.9**  
-**诚实约定**：指标与入口以 [审计真相表_P0](docs/审计真相表_P0.md) 为准；未复测数字不写死为生产 SLA。
+> **个人项目（2026.06 起，1 人，AI 编程工具辅助实现）**：知识库问答（Agentic RAG）。
+> 指标口径以 `docs/审计真相表_P0.md` 与实测报告为准，本 README 只声明本项目自身的状态。
 
 ---
 
-## 🎯 项目背景
+##  项目背景
 
 ### 真实场景：学习 LangChain 的痛点
 
 **问题来源**：
-在学习 LangChain/LangGraph 期间，发现官方文档分散在多个站点（Python 文档、JS 文档、API Reference、GitHub），版本更新快（0.1 → 0.2 → 0.3），同学经常遇到以下问题：
+在学习 LangChain/LangGraph 期间，发现官方文档分散在多个站点（Python 文档、JS 文档、API Reference、GitHub），版本更新快（0.1→0.2→0.3），同学经常遇到以下问题：
 
 **核心痛点**：
-- 📚 **查找困难**：同一个概念在 4-5 个页面分散，需要人工整合
-- ⏰ **耗时严重**：查一个问题平均花费 10-30 分钟（打开多个标签页、比对版本差异）
-- 🔄 **重复劳动**：同一类问题反复查（如"如何配置 API Key"、"LCEL 语法怎么写"）
-- 📉 **学习效率低**：花大量时间查文档，真正写代码时间不到 50%
+-  **查找困难**：同一个概念在 4-5 个页面分散，需要人工整合
+-  **耗时严重**：查一个问题平均花费 10-30 分钟（打开多个标签页、比对版本差异）
+-  **重复劳动**：同一类问题反复查（如"如何配置 API Key"、"LCEL 语法怎么写"）
+-  **学习效率低**：花大量时间查文档，真正写代码时间不到 50%
 
 **实际效果**（学习场景，非生产 SLA）：
-- 🚀 目标响应：端到端秒级（取决于本地 Ollama / API）
-- 🎯 评测：主 golden **60** 条；意图专项集 150 条（L1≈**72%**，非系统 95%）
-- 💡 演示知识：`data/sample_docs/` + 可自建索引
+-  响应：**实测中位数 1.2s**，慢题（需完整 LLM 链路）60–122s，「秒级」是早期设想，已删
+-  评测：主 golden **60** 条；意图专项集 150 条（L1≈**72%**，非系统 95%）
+-  演示知识：`data/sample_docs/` + 可自建索引
 
 ---
 
@@ -40,12 +61,9 @@
 
 **本项目定位**：毕业设计作品，用于技术学习和求职展示
 
-**潜在企业应用价值**（理论推算）：
-- 🎯 **适用场景**：AI 开发团队的技术文档问答系统
-- ⚡ **性能优势**：响应时间 <2 秒（比人工查找快 95%+）
-- 💡 **技术特点**：混合检索 + Self-RAG 自我纠错 + 动态工具路由
+**技术特点**：混合检索 + Self-RAG 自我纠错 + 动态工具路由。不做速度声明，实测中位数 1.2s、慢题 60–122s（本地 7B），本项目价值在「有依据 / 会拒答」，不在快。
 
-**注**：以上为技术可行性分析，非真实部署数据。
+> 早期版本此处有一段关于企业应用的理论推算，含未复测的推测性表述，已按本仓库诚实约定移除。真实性能口径见下方「性能与评测口径」与「Known Limitations」。
 
 ---
 
@@ -55,23 +73,23 @@
 
 **核心能力**：
 1. **动态工具路由**：Agent 自动选择最佳检索策略
-   - 📄 本地文档查询 → Vector Search Tool
-   - 🔍 实时信息查询 → GitHub API Tool
-   - 🌐 外部资源查询 → Web Search Tool
+   -  本地文档查询：Vector Search Tool
+   -  实时信息查询：GitHub API Tool
+   -  外部资源查询：Web Search Tool
 
-2. **混合检索**：向量检索（语义理解）+ BM25（关键词匹配）+ RRF  
+2. **混合检索**：向量检索（语义理解）+ BM25（关键词匹配）+ RRF
    - 主实现：`src/retrieval/hybrid.py` 的 `HybridRetriever(indexer)`
 
-3. **Self-RAG 事实校验（默认 fast）**  
-   - 默认 `ENABLE_SELF_RAG_LOOP=false`：校验后直接输出（省 5–7s）  
+3. **Self-RAG 事实校验（默认 fast）**
+   - 默认 `ENABLE_SELF_RAG_LOOP=false`：校验后直接输出（省 5–7s）
    - 质量模式 `ENABLE_SELF_RAG_LOOP=true`：未通过可 regenerate（最多 `SELF_RAG_MAX_REGENERATE` 次）
 
 **传统方案 vs Agentic RAG**：
 ```
 问题："LangChain 0.3 有什么新特性？有没有已知 bug？"
 
-❌ 传统 RAG：只能查本地文档库 → 无法回答实时信息
-✅ Agentic RAG：
+ 传统 RAG：只能查本地文档库 → 无法回答实时信息
+ Agentic RAG：
    ├─ 识别查询意图：新特性（文档）+ 已知 bug（实时）
    ├─ 并行调用工具：Vector Search + GitHub Issues API
    └─ 综合答案：完整回答两个子问题
@@ -79,29 +97,40 @@
 
 ---
 
-## 📊 项目规模与指标
+##  项目规模与指标
 
-### 代码规模（v2.9.x最新）
-- **核心业务代码**：7,600+ 行（agents/retrieval/evaluation/observability 模块）
-- **完整项目代码**：17,800+ 行（含性能测试、工具支持、配置文件）
-- **源码文件**：60+ 个（src/ 目录）
-- **测试文件**：17 个（tests/ 目录，113 个测试用例）
-- **代码构成**：
-  - 核心模块（agents/retrieval/evaluation/observability）：7,623 行
-  - v2.2增强检索：1,867 行（560核心 + 183集成 + 450 CodeAgent + 674测试）
-  - v2.3 LLMOps工程化：810 行（280追踪 + 180评估 + 350成本控制）
-  - 性能测试与实验（benchmark/压缩优化）：2,433 行
-  - 工具支持（config/demo/docs/tools）：6,849 行
+### 代码规模（2026-09-30 实测）
 
-### 版本演进（7个月持续迭代）
-- **v0.1**（2025.11）：60%准确率，简单RAG（111行）
-- **v1.0**（2025.12）：75%准确率，Corrective RAG（300行）
-- **v2.0**（2026.02）：82%准确率，Self-RAG（500行）
-- **v2.1**（2026.03-05）：88%准确率，混合检索（800行）
-- **v2.2**（2026.06.07）：95%准确率，增强检索（1,867行）⭐
-- **v2.3**（2026.06.08）：LLMOps工程化（810行）
-- **v2.4-v2.8**（2026.06-07）：ReAct Agent、多模型路由、Reranker API 模式、Ollama 优化
-- **v2.9.x**（2026.07.25）：GitHub 上线 + 展示网站 + CI/CD + Railway 部署配置 ⭐
+```bash
+# 交付代码（src/，不含 __init__.py）
+find src -name "*.py" ! -name "__init__.py" | wc -l     # 119 个文件
+find src -name "*.py" -exec cat {} + | wc -l            # 30,812 行
+```
+
+- **交付代码**：`src/` **119 个文件 / 30,812 行**（**2026-09-30 实测**；代码会变，引用前请重跑上方命令）
+- **测试**：`tests/` **45 个文件 / 440 个 test 函数**
+  （`find tests -name "test_*.py" | wc -l`：45；**要递归**，否则会漏掉 `tests/unit/` 那 1 个）
+- **全仓规模**：含 `tests` / `scripts` / `evaluation` 在内的一万七千余行
+
+>  **旧统计已废弃**：原文写「核心业务 7,600+ 行 / 完整项目 17,800+ 行 /
+> 60+ 源码文件 / 17 个测试文件 / 113 用例」，那是 2026-06 的口径，
+> 与实测不符（且当时的统计命令过滤方式也不同）。
+> **报数字必须连统计命令一起说**，这是唯一能让对方复现的方式。
+
+### 版本演进（以 git 提交可核验的节点为准）
+
+> 早期迭代发生在首次提交之前，无独立提交记录可锚定具体日期，故不写死月份与准确率阶梯。
+> 本仓库 git 首提交为 **2026-05-28**（`7f51aa3`，起始即 v2.1 混合检索），与"2026 年 5 月开始开发"一致。
+
+- **本地开发期（首提交前）**：简单 RAG → Corrective RAG → Self-RAG → 混合检索的能力迭代。
+  这段只有版本记忆、无 commit 证据，面试时按"能力阶段"讲，不报具体月份和行数。
+- **v2.1**（2026-05-28，首提交 `7f51aa3`）：混合检索，项目首次进入 git。
+- **v2.2 / v2.3**：增强检索、LLMOps 工程化。这两个节点在 git 中无独立提交（夹在 05-28 与 07-25 之间），只作能力里程碑叙述。
+- **v2.4–v2.8**（2026-06~07）：ReAct Agent、多模型路由、Reranker API 模式、Ollama 优化。
+- **v2.9.x**（2026-07-25，提交 `08b8337` 起）：GitHub 上线 + 展示网站 + CI/CD + Railway 部署配置。
+
+历史版本的具体行数与准确率数字（如 111/300/500 行、60%/75%/82%/88%）**无评测产物支撑，不作数**；
+当前可引用口径见下方「性能与评测口径」。
 
 ### 性能与评测口径（请先读，避免面试翻车）
 
@@ -117,15 +146,55 @@
 
 ### 评估体系
 
-- **主路径评测**：e2e_20（强制 `src.graph`）+ golden 60  
-- **意图专项**：150 条，L1≈72%（规则/本地模型上限需诚实说明）  
+- **主路径评测**：e2e_20（强制 `src.graph`）+ golden 60
+- **意图专项**：150 条，L1≈72%（规则/本地模型上限需诚实说明）
 - **四指标**：Answer Relevancy / Context Precision / Recall / Faithfulness（离线启发式，中文 jieba/bigram）
+
+#### 指标审计表（Metric Audit Table）
+
+每个对外披露的指标一行。数值、日期、入口全部取自 `evaluation/reports/` 实盘报告；官方 ragas 轨道尚未接入，标 pending。复现前先读「Reproduce」。
+
+| 指标 | 数值 | 数据集 | 实现轨道 | 评测日期 | 复现入口 |
+|---|---|---|---|---|---|
+| e2e 主路径 | 19/20 (95.0%) 单次最好；最近重跑 12/20 (60.0%) | e2e-20 | 启发式关键词 | 2026-07-22 / 2026-10-04 | `python evaluation/run_e2e_20.py` |
+| 多学科 | 97.4% (38/39) | multi-39（197 题子集） | 启发式 | 2026-07-18 | `python evaluation/run_multidim_eval.py` |
+| 意图 L1 | ≈72% | intent-150 | 规则/本地模型 | 见 `docs/审计真相表_P0.md` 复核段 | 意图专项脚本 |
+| faithfulness | 离线启发式（公式见下） | golden-60 | 离线启发式 / 官方 ragas pending | — | `src/evaluation/ragas_evaluator.py` |
+| answer_relevancy | 离线启发式（公式见下） | golden-60 | 离线启发式 / 官方 ragas pending | — | 同上 |
+| context_precision | 离线启发式（公式见下） | golden-60 | 离线启发式 / 官方 ragas pending | — | 同上 |
+| context_recall | 离线启发式（公式见下） | golden-60 | 离线启发式 / 官方 ragas pending | — | 同上 |
+
+> e2e「95%」是单次最好结果（19/20，2026-07-22），最近一次重跑为 12/20（2026-10-04），两次都列，不挑好看的单个写。四指标公式文档化见 [evaluation/METRIC_AUDIT.md](evaluation/METRIC_AUDIT.md)。
+
+#### Reproduce（复现入口）
+
+```bash
+# 1. 环境：Python 3.11+，安装依赖并配置 .env（填入自己的 key）
+pip install -r requirements.txt && cp .env.example .env
+
+# 2. 启动向量库（Qdrant），详见「快速开始 → 启动向量库」
+
+# 3. 复跑各 suite（需向量库在跑；裸跑无库会得到极低分，非缺陷）
+python evaluation/run_e2e_20.py        # e2e-20
+python evaluation/run_multidim_eval.py # 多学科
+python evaluation/run_evaluation.py    # 基础题集
+```
+
+各指标的精确入口见「指标审计表」复现列。评测产物为 JSON + Markdown 双格式，落在 `evaluation/results/` 与 `evaluation/reports/`。仓库无统一 `make eval-all` 入口，按上方三条命令分别跑。
+
+#### Known Limitations（诚实约定的延伸）
+
+- **四指标非官方 ragas**：当前为离线启发式实现（中文 jieba / 字符 bigram，公式见 `evaluation/METRIC_AUDIT.md`）。官方 `ragas` 包轨道未接入，`pyproject.toml` 保留了可选项注释；接入属增量计划，不影响现有指标可用性。
+- **延迟长尾**：中位数 1.2s，慢题 60–122s（rerank 开启 + 长上下文题），已做 rerank on/off 对比，见 `evaluation/reports/e2e_20_rerank_on.md` / `e2e_20_rerank_off.md`。
+- **决策链追踪**：`@trace_node` 追踪链路已验证可用，headless 环境以结构化导出替代 UI 截图，证据见 `docs/trace_summary_*.md`（由 `python evaluation/verify_trace.py` 生成，六个节点各一条真实 emit 的结构化 trace）。Langfuse 云端 trace 未在本次验证范围：`.env` 未配置 `LANGFUSE_PUBLIC_KEY/SECRET_KEY`，tracer 按设计降级为 console 输出；配置 key 后可另验云端回放。向量库未启动时只能验证追踪链路本身，不跑真实 RAG pipeline。
+- **企业应用价值**：原「理论推算」段已按诚实约定移除，本仓库只声明自身可复现状态。
+- **样本规模**：多学科 97.4% 为 39 题子集结果（源题集 197 题），意图 72% 为专项分类准确率（非系统准确率），引用时须带这些口径。
 
 **评估集示例**：
 ```markdown
-【简单】"LangChain 是什么？" 
-→ 意图：知识查询-概念解释 
-→ 工具：Vector Search 
+【简单】"LangChain 是什么？"
+→ 意图：知识查询-概念解释
+→ 工具：Vector Search
 → 难度：简单
 
 【中等】"LangChain 0.3 版本和 0.2 版本的 LCEL 语法有什么区别？"
@@ -141,15 +210,15 @@
 
 ---
 
-## 🚀 最新更新
+##  最新更新
 
 ### v2.3 - LLMOps工程化（2026.06.08）⭐
 
-**核心创新**：生产级LLMOps能力，可观测性+评估+可靠性
+**工程化能力**：可观测性（LangFuse 追踪 + P50/P90/P99）、离线四指标评测、失败降级与重试。均为本仓库已实现模块，能力边界见 Known Limitations。
 
 1. **可观测性（Observability）**
    - LangFuse分布式追踪（280行tracer.py）
-   - 追踪5个核心节点：查询分析/检索/评分/生成/校验
+   - 追踪 5 个核心节点：analyze_query（查询分析）/retrieve（检索）/grade_docs（评分）/generate（生成）/fact_check（校验），见 `src/pipeline/build.py` 的 `@trace_node` 装饰器
    - 性能监控：P50/P90/P99延迟分布
    - 成本追踪：Token消耗实时监控
 
@@ -159,65 +228,70 @@
    - 自动化评估流程
 
 3. **可靠性（Reliability）**
-   - 3层降级策略：缓存 → 本地模型 → 人工兜底
+   - 3 层降级策略：缓存 → 本地模型 → 人工兜底
    - 熔断器机制：防止级联失败
-   - 可用性：99.5%
+   -  可用性原写「99.5%」，**属废弃口径**（未与最新 pytest 绑定），已删
 
 4. **成本控制（Cost Control）**
-   - Token追踪：识别最慢节点（350行）
-   - 瓶颈优化：doc_grader从2000ms降至800ms
-   - 整体成本降低：64%
+   - Token 追踪：识别最慢节点（350 行）
+   - 瓶颈优化：定位 doc_grader 为耗时节点并优化
 
 **技术指标**：
-- 核心代码：810行（observability/reliability/cost_control模块）
-- 响应时间：<1.5s（P50: 1.2s, P90: 2.0s）
-- 可用性：99.5%
+- 核心代码：810 行（observability / reliability / cost_control 模块）
+
+>  原文「整体成本降低 **64%**」「响应时间 **<1.5s**（P50 1.2s / P90 2.0s）」
+> 「可用性 **99.5%**」均属**废弃口径**，无复测支撑，已删。
+> 当前可证明的延迟口径：**双峰分布**，中位数 **1.2s**，慢题 **60–122s**（本地 7B 链路）。
+>  此前写「86s」是把某个慢题当成了代表值，2026-09-23 按 20 题原始数据更正。
 
 ---
 
 ### v2.2 - 增强检索模块（2026.06.07）⭐
 
-**核心创新**：5个增强检索优化，准确率从88%提升至95%
+**核心创新**：5 个增强检索机制
 
 1. **问题拒识（QueryValidator）**
-   - 4层过滤规则：长度检查 + 恶意检测 + 闲聊检测 + 有效查询识别
-   - 拒识准确率：85%（闲聊/恶意查询）
-   - 防护prompt injection攻击
+   - 4 层过滤规则：长度检查 + 恶意检测 + 闲聊检测 + 有效查询识别
+   - 防护 prompt injection 攻击
+   -  原写「拒识准确率 **85%**」，废弃口径，已删（讲机制即可）
 
 2. **多路推理（MultiPathRetriever）**
-   - 3路径并行检索：simple（向量）+ smart（查询优化）+ expanded（查询扩展）
-   - RRF融合排序
-   - 召回率提升：88% → 92%（+4个百分点）
+   - 3 路径并行检索：simple（向量）+ smart（查询优化）+ expanded（查询扩展）
+   - RRF 融合排序
+   -  原写「召回率提升 **88% 到 92%**」，废弃口径，已删
 
-3. **ColBERT重排（Reranker）**
-   - Cross-Encoder精排序
-   - Top-5准确率：88% → 95%（+7个百分点）
+3. **精排（Reranker）**
+   - **Cross-Encoder 精排（BGE / `bge-reranker-v2-m3`）**
+   -  原文写的是「**ColBERT** 重排」，**本仓从未实现 ColBERT**
+     （`colbert_rerank` 全仓无定义，import 必然失败）。
+   -  原写「Top-5 准确率 **88% 到 95%**」，废弃口径，已删
 
-4. **Web兜底（WebSearchFallback）**
-   - 检索失败时自动Web搜索
-   - 覆盖率：100%（无答案场景降至0%）
+4. **Web 兜底（WebSearchFallback）**
+   - 检索失败时自动 Web 搜索
+   -  原写「覆盖率 **100%**」，绝对化表述，已删
 
-5. **模式切换（3种模式）**
-   - simple模式：速度优先（~10ms）
-   - smart模式：平衡模式（~15ms）
-   - expanded模式：准确率优先（~25ms）
+5. **模式切换（3 种模式）**
+   - simple 模式：速度优先
+   - smart 模式：平衡模式
+   - expanded 模式：准确率优先
+   -  原写的 ~10ms / ~15ms / ~25ms 为**设计目标值，非实测**，已删
 
 **技术指标**：
-- 核心代码：560行（enhanced_knowledge_retrieval.py）
-- 集成代码：183行（集成到主Pipeline）
-- CodeAgent：450行（自动代码生成Agent）
-- 总计：1,867行
+- 核心代码：560 行（enhanced_knowledge_retrieval.py）
+- 集成代码：183 行（集成到主 Pipeline）
+- CodeAgent：450 行（自动代码生成 Agent）
+- 总计：1,867 行
 
-**性能提升**：
-- 准确率：88% → 95%（+7个百分点）
-- 召回率：88% → 95%（+7个百分点）
-- 成本节省：64%（缓存命中率45%）
+>  原文「性能提升」列出的 准确率 88%→95% / 召回率 88%→95% /
+> 成本节省 64% / 缓存命中率 45%，**全部属废弃口径**，已整段删除。
+> **可信的评测口径见上文「性能与评测口径」表**（e2e_20 / golden 60 /
+> 意图 150 题 L1≈72%），引用时**必须连题集规模一起说**。
 
 ---
 
 ## ✨ 核心特性
 
-### 🤖 Agentic RAG（v2.1 核心创新）
+###  Agentic RAG（v2.1 核心创新）
 
 **动态工具路由**：Agent 根据查询类型自动选择最佳检索策略
 ```python
@@ -241,30 +315,29 @@ results = retriever.retrieve("LangChain 最新版本是多少？")
 ```
 
 **核心优势**：
-- ✅ 纯 KB 查询（概念、代码示例）→ Vector Search
-- ✅ 实时信息（最新版本、Issue 状态）→ GitHub API / Web Search
-- ✅ 混合场景（既要文档又要实时信息）→ 多工具组合
+-  纯 KB 查询（概念、代码示例）：Vector Search
+-  实时信息（最新版本、Issue 状态）：GitHub API / Web Search
+-  混合场景（既要文档又要实时信息）：多工具组合
 
-### 🗄️ 多向量数据库支持
+###  向量数据库支持
 
-| 数据库 | 用途 | 性能 | 写入速度 |
-|--------|------|------|----------|
-| **ChromaDB** | 本地开发 | 中等 | 673 docs/s |
-| **Qdrant** | 生产级（稠密+稀疏向量） | 高 | 2,035 docs/s |
-| **FAISS** | 热数据缓存 | 极高 | 1,709K docs/s |
-| **LanceDB** | 冷数据存储 | 高 | 40K docs/s |
-| **pgvector** | PostgreSQL 集成 | 中等 | 354 docs/s |
+| 数据库 | 状态 | 说明 |
+|--------|------|------|
+| **Qdrant** |  **当前默认** | 生产后端（稠密 + 稀疏向量） |
+| **ChromaDB** |  早期后端 | 历史使用；HNSW 索引曾累计损坏 **5–6 次**，故迁至 Qdrant |
+| **FAISS** |  预留 | `src/config.py` 有配置项，`src/retrieval/` 下**无实现类** |
+| **LanceDB** |  预留 | 同上，**未实测** |
+| **pgvector** |  预留 | 同上，**未实测** |
 
-**分层存储方案**（内存占用降低 90%）：
-```
-FAISS 热缓存（30K 常用文档，59 MB） → ~1ms/查询
-    ↓ 未命中
-LanceDB 核心库（153K 工作文档，447 MB） → ~28ms/查询
-    ↓ 未命中
-LanceDB 外围库（其他文档） → ~50ms/查询
-```
+>  **旧版此表列有写入速度**（Chroma 673 / Qdrant 2,035 / FAISS 1,709K /
+> LanceDB 40K / pgvector 354 docs/s）及一套「FAISS 热缓存：LanceDB 冷数据」
+> 的**分层存储方案**（号称内存降低 90%、28ms 查询），**这些均已删除**：
+> 它们是早期孤立实验的数字，**与当前仓库状态对不上**（LanceDB/pgvector
+> 没有实现类，谈不上分层存储）。
+> 选择 Qdrant 的真实原因见 `docs/审计真相表_P0.md`：ChromaDB 在
+> 本项目使用强度下**反复出现 HNSW 索引损坏**。
 
-### 🔍 两阶段检索（混合召回 + 精排）
+###  两阶段检索（混合召回 + 精排）
 
 **阶段 1：混合召回**
 ```python
@@ -277,84 +350,90 @@ docs = retriever.retrieve(query, k=20)  # 召回 20 个候选
 
 **阶段 2：精排（Reranker）**
 ```python
-from src.retrieval.reranker import CrossEncoderReranker
+from src.retrieval.reranker import Reranker
 
-# Cross-Encoder 重排序（更精准，但更慢）
-reranker = CrossEncoderReranker()
+# Cross-Encoder 精排（BGE cross-encoder；API 优先，CPU 降级）
+reranker = Reranker()
 final_docs = reranker.rerank(query, docs, top_k=5)  # 精排到 Top-5
 ```
 
-**效果对比**：
-- 纯向量检索：Top-5 准确率 78%
-- 混合检索（BM25 + Vector + RRF）：Top-5 准确率 88%
-- 混合检索 + Reranker：Top-5 准确率 92% ⭐
+>  **原示例写的 `CrossEncoderReranker` 在本仓不存在**，
+> `src/retrieval/reranker.py` 只导出 `Reranker` 类
+> （`grep -rn "CrossEncoderReranker" src/`：0 命中），照抄必然 ImportError。
+>
+>  原有「效果对比」列的 78% / 88% / 92% 三档准确率**属废弃口径**，已删。
+> 当前可证明口径见上文「性能与评测口径」表。
 
-### 🧠 Self-RAG 自我反思（幻觉检测 92%）
+###  Self-RAG 自我反思
 
-**7 层 LangGraph Pipeline**：
+**9 节点 LangGraph 状态机**：
 ```
-Query Analysis → Retrieval → Doc Grading → Generation 
-    ↓ (Corrective RAG 纠错循环)
-Fact Checking → Conflict Detection → Final Answer
-    ↓ (Self-RAG 自我反思)
+Query Analysis → Retrieval → Doc Grading → (路由)
+    ├─ 不相关/重试 → Query Rewrite → Retrieval（Corrective RAG 纠错循环）
+    ├─ 重试耗尽   → Web Search Fallback
+    └─ 命中       → Generation → Fact Checking
+                                    ↓ (Self-RAG 自我反思)
+                              Conflict Detection → Human Review(可选) → Final Answer
 ```
 
 **核心机制**：
-1. **Corrective RAG**：文档评分不相关 → 改写查询重试 → Web 搜索兜底
-2. **Self-RAG**：事实校验失败 → 重新生成 → 冲突检测
-3. **幻觉检测**：答案包含检索上下文没有的信息 → 触发兜底
+1. **Corrective RAG**：文档评分不相关：改写查询重试：Web 搜索兜底
+2. **Self-RAG**：事实校验失败：重新生成：冲突检测
+3. **幻觉检测**：答案包含检索上下文没有的信息：触发兜底
 
-**实测效果**（150 条评估集）：
-- 幻觉率：8%（12/150 出现幻觉）
-- 幻觉检测准确率：92%（11/12 检测出）
-- 自动纠错成功率：82%（9/11 重新生成后正确）
+>  **原「实测效果」三行已删除**，均属废弃口径：
+> 「幻觉率 **8%**（12/150）」「幻觉检测准确率 **92%**（11/12）」
+> 「自动纠错成功率 **82%**」。
+>
+> **为什么不给替代数字**：幻觉**不可归零、只能管理**，且本项目**未做过
+> 同批次的幻觉率复测**，给出任何比率都是无据的。**讲机制即可**：
+> 无证据拒答 + 生成后逐句事实校验 + 冲突检测，**该回环默认关闭**
+> （`ENABLE_SELF_RAG_LOOP=false`）。
 
-### 🚀 GPU 加速检索（66x 提速）
+###  GPU 加速检索
 
-**对比测试**（5,120 文档）：
-```bash
-# CPU 基线
-python src/retrieval/indexer.py  # 写入速度：80 docs/s
-
-# GPU 加速
-python src/retrieval/gpu_accelerator.py  # 写入速度：5,280 docs/s（66x）
-```
-
-**技术栈**：
-- PyTorch CUDA
-- batch_size=512（GPU 显存优化）
-- 自动检测 GPU 可用性（CPU fallback）
+>  **原文的示例命令跑不通**：`src/retrieval/gpu_accelerator.py`
+> **在本仓不存在**（`ls src/retrieval/ | grep gpu`：无结果），
+> 照抄必然报 FileNotFoundError。原写的「66x 提速 / 80：5,280 docs/s」
+> 也无本仓测量支撑，已删。
+>
+> **实际的 GPU 使用情况**：本地构建知识库时使用 RTX 4060 Laptop（8GB）
+> 做批量嵌入加速，但**该路径不在 `src/` 内**，属构建脚本层，
+> 且受显存约束（7B 模型下必须关闭 Reranker，否则互相驱逐）。
 
 ---
 
-## 🏗️ 系统架构
+##  系统架构
 
-### 7层Pipeline完整流程图
+### 9 节点 Pipeline 流程图
 
 ```mermaid
 graph TD
     Start([用户查询]) --> A[1. Query Analysis<br/>查询分析]
     A --> B[2. Retrieval<br/>检索文档]
-    
+
     B --> C[3. Document Grading<br/>文档评分]
     C --> D{相关文档数量}
-    
+
     D -->|有相关文档| E[4. Answer Generation<br/>生成答案]
     D -->|无相关文档| F[Query Rewrite<br/>查询改写]
     F --> B
     D -->|重试耗尽| G[Web Search Fallback<br/>网络搜索兜底]
     G --> E
-    
+
     E --> H[5. Fact Checking<br/>事实校验]
     H --> I{幻觉检测}
-    
+
     I -->|检测通过| J[6. Conflict Detection<br/>冲突检测]
     I -->|检测失败| K[Regenerate<br/>重新生成]
     K --> E
-    
-    J --> L[7. Final Answer<br/>最终答案]
-    L --> End([输出结果])
-    
+
+    J --> L{需人工审核?}
+    L -->|是| M[7. Human Review<br/>人工介入]
+    L -->|否| N[8. Final Answer<br/>最终答案]
+    M --> N
+    N --> End([输出结果])
+
     style A fill:#e1f5ff
     style E fill:#fff4e1
     style H fill:#ffe1e1
@@ -362,11 +441,12 @@ graph TD
     style F fill:#f0f0f0
     style G fill:#f0f0f0
     style K fill:#f0f0f0
+    style M fill:#f5e1ff
 ```
 
-**Corrective RAG纠错循环**：Query Analysis → Retrieval → Grading → **Query Rewrite** → Retrieval（最多3次）
+**Corrective RAG纠错循环**：Query Analysis：Retrieval：Grading：**Query Rewrite**：Retrieval（最多3次）
 
-**Self-RAG自我反思循环**：Generation → Fact Checking → **Regenerate** → Generation（最多2次）
+**Self-RAG自我反思循环**：Generation：Fact Checking：**Regenerate**：Generation（最多2次）
 
 ---
 
@@ -376,21 +456,21 @@ graph TD
 graph LR
     Q([查询]) --> R[Agent Router<br/>智能路由]
     R --> S{决策逻辑}
-    
+
     S -->|精确查询<br/>版本号/订单号| T1[Exact Match Tool<br/>精确匹配]
     S -->|语义查询<br/>概念/原理| T2[Vector Search Tool<br/>向量检索]
     S -->|关系查询<br/>依赖/对比| T3[Graph Search Tool<br/>图检索]
     S -->|实时查询<br/>最新信息| T4[Web Search Tool<br/>网络搜索]
-    
+
     T1 --> U[Result Aggregation<br/>结果汇总]
     T2 --> U
     T3 --> U
     T4 --> U
-    
+
     U --> V{质量评估}
     V -->|达标| W([返回结果])
     V -->|不达标| R
-    
+
     style R fill:#e1f5ff
     style T1 fill:#fff4e1
     style T2 fill:#fff4e1
@@ -399,7 +479,7 @@ graph LR
     style V fill:#ffe1e1
 ```
 
-**ReAct循环**：Reasoning（选择工具）→ Acting（执行）→ Observation（评估）→ Reflection（决定继续或结束）
+**ReAct循环**：Reasoning（选择工具）：Acting（执行）：Observation（评估）：Reflection（决定继续或结束）
 
 ---
 
@@ -408,17 +488,19 @@ graph LR
 ```python
 from langgraph.graph import StateGraph
 
-# 7 层 Pipeline
+# 9 节点 Pipeline（对齐 src/pipeline/build.py:757）
 graph = StateGraph(RAGState)
 
 # 节点定义
-graph.add_node("analyze_query", analyze_query)       # 查询分析
-graph.add_node("retrieve", retrieve_docs)            # 检索
-graph.add_node("grade_docs", grade_documents)        # 文档评分
-graph.add_node("generate", generate_answer)          # 生成答案
-graph.add_node("fact_check", check_facts)            # 事实校验
-graph.add_node("resolve_conflicts", resolve_conflicts)  # 冲突检测
-graph.add_node("web_search", web_search_fallback)    # Web 兜底
+graph.add_node("analyze_query", node_analyze_query)     # 查询分析
+graph.add_node("retrieve", node_retrieve)              # 检索
+graph.add_node("grade_docs", node_grade_docs)          # 文档评分
+graph.add_node("rewrite_query", node_rewrite_query)    # 查询改写（纠错重检）
+graph.add_node("web_search", node_web_search)          # Web 兜底
+graph.add_node("generate", node_generate)              # 生成答案
+graph.add_node("fact_check", node_fact_check)          # 事实校验
+graph.add_node("check_conflicts", node_check_conflicts) # 冲突检测
+graph.add_node("human_review", node_human_review)      # 人工介入（可选）
 
 # 条件路由（Corrective RAG + Self-RAG）
 graph.add_conditional_edges("grade_docs", route_after_grading)
@@ -432,7 +514,7 @@ app = graph.compile(checkpointer=InMemorySaver())
 
 ```
 deep-rag/
-├── src/                          # 源码（55 个文件，11,450 行）
+├── src/                          # 源码（119 个文件，30,812 行，2026-09-30 实测）
 │   ├── retrieval/                # 检索模块（22 个文件）
 │   │   ├── agentic_tools.py      # 4 种检索工具
 │   │   ├── agent_router.py       # 动态路由器
@@ -444,7 +526,7 @@ deep-rag/
 │   ├── agents/                   # analyze / grade / generate / fact_check ...
 │   ├── evaluation/               # 离线启发式四指标（非官方 ragas 包）
 │   │   └── ragas_evaluator.py
-│   ├── reliability/              # degrade.py CircuitBreaker 降级策略
+│   ├── reliability/              # DegradePolicy / CircuitBreaker（ 目前无人 import，见 docs/审计真相表_P0.md 复核段）
 │   ├── security/                 # api_auth / rate_limiter / input_guard / audit
 │   ├── tools/mcp_server.py       # MCP 主实现（2025-03-26）
 │   ├── graph.py                  # LangGraph 主状态机
@@ -458,16 +540,20 @@ deep-rag/
 └── README.md
 ```
 
-> `src/security/` 含 `api_auth`/`rate_limiter`/`input_guard`/`audit` 四模块；`src/reliability/` 含 `degrade.py` CircuitBreaker 实现。GPU 加速和分层存储为实验性功能，非默认集成。
+> `src/security/` 含 `api_auth` / `rate_limiter` / `input_guard` / `audit` 四模块，**且已接在主链路上**（`app.py` / `scripts/api.py` / `src/tools/mcp_server.py` 均有 import）。
+>
+>  `src/reliability/degrade.py` 的 `CircuitBreaker` / `DegradePolicy` **目前无人 import**，模块存在但未接线。真正生效的熔断逻辑在 `src/llm/model_router.py`，且受 `ENABLE_MODEL_ROUTING` 门控（**默认 false**）。详见 `docs/审计真相表_P0.md` 的 2026-09-23 复核段。
+>
+> GPU 加速和分层存储为实验性功能，非默认集成。
 
 ---
 
-## 🚀 快速开始
+##  快速开始
 
 ### 在线 Demo
 
 - **展示网站**: [https://alelasi.github.io/deep-rag/](https://alelasi.github.io/deep-rag/)
-- **在线 Demo**: Railway 部署，链接见展示网站
+- **在线 Demo**: **部署配置就绪、尚未上线**（`railway.json` ＋ `Dockerfile.streamlit` 已备；展示站上该按钮当前为占位）
 - **源码仓库**: [https://github.com/Alelasi/deep-rag](https://github.com/Alelasi/deep-rag)
 
 ### 安装依赖
@@ -486,6 +572,38 @@ cp .env.example .env
 # SiliconCloud（推荐，免费）：LLM_BACKEND=siliconcloud, SILICONFLOW_API_KEY=your-key
 # 本地 Ollama：LLM_BACKEND=ollama；Self-RAG 质量模式：ENABLE_SELF_RAG_LOOP=true
 ```
+
+### 启动向量库（Qdrant）
+
+`bin/` 与 `qdrant_storage/` 都在 `.gitignore` 里，**clone 下来没有向量库**，需自己起一个：
+
+```bash
+# 方式 A：Docker（推荐；服务端模式允许多客户端并发）
+# 挂载路径用 Windows 形式的绝对路径（Docker Desktop on Windows 不认 $(pwd)）
+docker run -d --name qdrant -p 6333:6333 -p 6334:6334 \
+  -v "C:/your/path/deep-rag/qdrant_storage:/qdrant/storage" \
+  qdrant/qdrant:v1.12.0
+
+# 方式 B：官方二进制（无 Docker 时）
+# 从 github.com/qdrant/qdrant/releases 取对应平台的可执行文件放进 bin/，然后：
+#   cmd:  set QDRANT__STORAGE__STORAGE_PATH=%cd%\qdrant_storage && bin\qdrant.exe
+
+# 验证（能看到 collections 列表即为就绪）
+curl http://127.0.0.1:6333/collections
+```
+
+库起好后把文档索引进去（`--status` 可先看各库点数，`--dry-run` 只列清单不写库）：
+
+```bash
+python scripts/build_all_projects_qdrant.py --status
+python scripts/build_all_projects_qdrant.py --mode server --project work --dry-run
+python scripts/build_all_projects_qdrant.py --mode server --project work
+```
+
+> ⚠️ **别拿 `--mode local` 跟已起的服务并存**：local 模式在**进程内**独占数据目录，
+> 同一目录并发写可能损坏数据。日常一律用 server 模式。
+>
+> 空库直接提问会**拒答**，那是"无证据不答"的拒答机制在生效，不是故障。
 
 ### 运行演示
 
@@ -510,7 +628,7 @@ python start_mcp_server.py
 
 ---
 
-## 🧪 测试
+##  测试
 
 ### 运行全部测试
 
@@ -539,76 +657,85 @@ pytest tests/ --cov=src --cov-report=html
 
 ---
 
-## 📈 性能对比
+##  性能对比
 
-### 向量数据库写入速度（5,120 文档）
-
-| 数据库 | 写入速度 | 相对最慢 | 类型 |
-|--------|----------|----------|------|
-| **FAISS** | 1,709,372 docs/s | 4828x | 纯内存 |
-| **LanceDB** | 40,391 docs/s | 114x | 持久化 |
-| **Qdrant (内存)** | 2,035 docs/s | 6x | 内存 |
-| **Qdrant (持久化)** | 1,302 docs/s | 4x | 持久化 |
-| **ChromaDB** | 673 docs/s | 2x | 持久化 |
-| **pgvector** | 354 docs/s | 1x | 持久化 |
-
-### 检索准确率（150 条评估集）
-
-| 方法 | Top-5 准确率 | 提升 |
-|------|-------------|------|
-| 纯向量检索 | 78% | 基线 |
-| BM25 + Vector + RRF | 88% | +10% |
-| BM25 + Vector + RRF + Reranker | **92%** | +14% ⭐ |
+>  **本章原有两个数字表，已整体删除**：
+>
+> 1. **向量数据库写入速度表**（FAISS 1,709,372 / LanceDB 40,391 /
+>    Qdrant 2,035 / ChromaDB 673 / pgvector 354 docs/s），
+>    其中 **LanceDB、FAISS、pgvector 在本仓是预留后端、未实测**，
+>    拿它们的速度做横向对比会让读者以为项目真的用了这些库。
+> 2. **检索准确率表**（78% / 88% / 92%），**废弃口径**，且未与最新
+>    pytest / e2e 绑定。
+>
+> **当前可引用的评测口径**（详见上文「性能与评测口径」表）：
+>
+> | 项 | 口径 |
+> |----|------|
+> | 端到端主路径回归 | `evaluation/run_e2e_20.py`，**20 题**，离线启发式 |
+> | Golden 集 | `evaluation/golden_test_set.json`，**60** 条 |
+> | 意图专项 | **150** 题，L1≈**72%** |
+> | 端到端延迟 | **中位数 1.2s / 慢题 60–122s**（20 题实测，双峰） |
+>
+> 引用任何一项都**必须连题集规模与测量方式一起说**。
 
 ---
 
-## 🎓 项目创新点
+##  项目创新点
 
 ### 技术创新（毕业设计答辩重点）
 
-1. **Agentic RAG 动态路由**：首次将 Agent 决策机制引入 RAG 检索，根据查询类型动态选择最佳工具（纯 KB 查询 vs 实时信息 vs 混合场景）
-2. **两阶段混合检索**：BM25 + 向量检索 + RRF 融合 + Cross-Encoder 精排，Top-5 准确率提升 14%
-3. **Self-RAG 自我反思**：文档评分 + 事实校验 + 冲突检测，幻觉检测准确率达 92%
-4. **分层存储优化**：FAISS 热缓存 + LanceDB 冷数据，内存占用降低 90%，检索速度提升 28x
-5. **GPU 加速索引**：PyTorch CUDA 批量嵌入，写入速度提升 66x
+1. **Agentic RAG 动态路由**：将 Agent 决策机制引入 RAG 检索，根据查询类型动态选择工具（纯 KB 查询 vs 实时信息 vs 混合场景）
+2. **两阶段混合检索**：BM25 + 向量检索 + RRF 融合 + **Cross-Encoder 精排（BGE）**
+3. **Self-RAG 自我反思**：文档评分 + 事实校验 + 冲突检测（**回环默认关闭**）
+4. **工程化治理**：ChromaDB HNSW 索引累计损坏 5–6 次后，改用 **Qdrant** 并确立
+   「仅 HttpClient 服务器模式」红线（详见本文件《Chroma 红线》与 `docs/审计真相表_P0.md`）
 
 ### 工程化亮点
 
-- ✅ **100% 测试覆盖率**：75 个测试（L0 静态 + L1 单元 + L2 集成）
-- ✅ **企业级安全**：沙箱隔离 + Prompt 注入防护 + 审计日志
-- ✅ **多种接入方式**：FastAPI / MCP / Streamlit
-- ✅ **完整评测体系**：150 条标准评估集 + RAGAS + 分层评测
+-  **测试现状**：`tests/` **45 个文件 / 440 个 test 函数**
+  （`find tests -name "test_*.py"` **递归**数得 45，含 `tests/unit/` 那 1 个；
+  此前写的 44 是漏掉子目录的不递归结果）
+-  **全量通过/失败数待重测**：既有记录「427 通过 / 17 失败 / 36 跳过 / 1 错误」
+  测于 **2026-09-21**，此后 **2026-09-24 修正了 24 个用例的判据**
+  （此前它们「无断言 + return 值」，pytest 丢弃返回值：怎么跑都报通过）。
+  判据接上后，本机实测 `tests/test_app_features.py` 为 **7 通过 / 4 失败**
+  （失败的 4 个都依赖 Qdrant / LLM，属环境依赖）。
+  **在全量重测完成前，427 这个数不再代表当前代码**，详见
+  [工作日志_20260924](docs/工作日志_20260924_测试判据修复.md)。
+-  **安全**：沙箱隔离 + Prompt 注入防护 + 审计日志
+-  **多种接入方式**：FastAPI / MCP / Streamlit
+-  **完整评测体系**：150 条标准评估集 + RAGAS + 分层评测
 
 ---
 
-## 📚 相关项目
+##  相关项目
 
-本项目是 AI Agent 技术验证的三个项目之一：
-
-1. **deep-rag**（本项目）- 技术文档问答 RAG 系统
-2. **[job-agent](https://github.com/Alelasi/job-agent)** - Multi-Agent 智能求职系统
-3. **[self-healing-pipeline](https://github.com/Alelasi/self-healing-pipeline)** - 自愈 CI/CD Agent
+> **2026-09-29 更正**：本节此前列有若干关联项目（部分未公开，且**非本人所写**）。
+> 在 README 里宣称他人项目易造成误解，**已整节移除**。
+>
+> 本 README 只声明本仓库自身的状态与口径；deep-rag 为本人毕业设计项目。
 
 ---
 
-## 🤝 贡献指南
+##  贡献指南
 
 欢迎贡献！请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ---
 
-## 📄 许可证
+##  许可证
 
 MIT License - 详见 [LICENSE](LICENSE)
 
 ---
 
-## 📧 联系方式
+##  联系方式
 
-- **作者**：王智勇
+- **作者**：wzy
 - **邮箱**：redacted@example.com
 - **GitHub**：https://github.com/Alelasi
 
 ---
 
-**最后更新**：2026-06-05
+**最后更新**：2026-11-22（指标口径与 trace 实测修订；历史更正见 CHANGELOG）

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-RAG 评测系统 v3.0 - 企业级详细评分版
+RAG 评测系统 v3.0 - 详细评分版
 结合心理人际项目评分方法 + RAGAS 2026 标准
 
 核心改进：
@@ -306,14 +306,14 @@ def call_rag_system(question: str) -> Tuple[str, str]:
 # ════════════════════════════════════════════════
 
 def batch_evaluate(test_cases: List[Dict], limit: int = None) -> List[Dict]:
-    """批量评测（v3.0 企业级版本）"""
+    """批量评测（v3.0 版本）"""
     if limit:
         test_cases = test_cases[:limit]
 
     results = []
     total = len(test_cases)
 
-    print(f"\n🚀 开始评测 {total} 个问题（v3.0 企业级版本）")
+    print(f"\n🚀 开始评测 {total} 个问题（v3.0 版本）")
     print("="*80)
 
     for i, case in enumerate(test_cases):
@@ -410,7 +410,7 @@ def save_results(results: List[Dict], output_file: str):
 # ════════════════════════════════════════════════
 
 def analyze_results(results: List[Dict]) -> Dict:
-    """统计分析（企业级）"""
+    """统计分析"""
     total = len(results)
 
     # 总体指标
@@ -478,9 +478,9 @@ def analyze_results(results: List[Dict]) -> Dict:
 
 
 def print_analysis(stats: Dict):
-    """打印分析结果（企业级报告）"""
+    """打印分析结果"""
     print("\n" + "="*80)
-    print("📊 RAG 评测结果分析报告（v3.0 企业级）")
+    print("📊 RAG 评测结果分析报告（v3.0）")
     print("="*80)
 
     # 1. 总体指标

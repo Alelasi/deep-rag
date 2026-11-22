@@ -130,6 +130,9 @@ def test_conflict_detection():
     print(f"  Conflicts found: {len(conflicts)}")
     for c in conflicts:
         print(f"    Topic: {c['topic']}, Positions: {len(c['positions'])}")
+    # 真断言：两份文档的相关度数值冲突必须被检出，否则此用例此前一直假绿
+    assert len(conflicts) >= 1, "两份文档给出 0.9158 vs 0.075 的冲突数值，应检出至少一处冲突"
+    assert any(c.get("positions") for c in conflicts), "检出的冲突须带 positions 证据"
     print("  ✅ PASS\n")
 
 
@@ -252,3 +255,6 @@ if __name__ == "__main__":
     print("=" * 60)
     print("  全部测试通过 ✅ (8/8)")
     print("=" * 60)
+
+import pytest
+pytestmark = pytest.mark.L2

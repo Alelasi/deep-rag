@@ -1,8 +1,11 @@
 # Kubernetes Deployment Guide
 
+> ⚠️ **状态说明（2026-09-30 补）**：本目录是**部署配置（manifests）**，**未实际部署到任何 K8s 集群**。
+> 与本项目其他部分的口径一致：**配置就绪 ≠ 已上线**——对外表述时请勿说"K8s 上线/生产运行"。
+
 This directory contains Kubernetes manifests for deploying DeepRAG in a production environment.
 
-## 📋 Prerequisites
+##  Prerequisites
 
 - Kubernetes cluster (v1.24+)
 - kubectl configured
@@ -10,7 +13,7 @@ This directory contains Kubernetes manifests for deploying DeepRAG in a producti
 - Ingress controller (nginx recommended)
 - Cert-manager (for TLS)
 
-## 📁 Files
+##  Files
 
 - `deployment.yaml` - Main application deployment, service, configmap, secrets, PVC
 - `ingress.yaml` - Ingress configuration for external access
@@ -18,7 +21,7 @@ This directory contains Kubernetes manifests for deploying DeepRAG in a producti
 - `qdrant.yaml` - Qdrant vector database deployment
 - `postgres.yaml` - PostgreSQL with pgvector deployment
 
-## 🚀 Quick Start
+##  Quick Start
 
 ### 1. Create Namespace
 
@@ -80,7 +83,7 @@ kubectl get ingress
 kubectl logs -l app=deep-rag --tail=100 -f
 ```
 
-## 🔧 Configuration
+##  Configuration
 
 ### Environment Variables
 
@@ -123,7 +126,7 @@ metrics:
         averageUtilization: 70
 ```
 
-## 🔍 Monitoring
+##  Monitoring
 
 ### Health Checks
 
@@ -141,7 +144,7 @@ kubectl port-forward svc/deep-rag-service 8000:8000
 curl http://localhost:8000/metrics
 ```
 
-## 📊 Scaling
+##  Scaling
 
 ### Manual Scaling
 
@@ -162,7 +165,7 @@ kubectl get hpa
 kubectl describe hpa deep-rag-hpa
 ```
 
-## 🔐 Security
+##  Security
 
 ### Secrets Management
 
@@ -203,7 +206,7 @@ spec:
       port: 8000
 ```
 
-## 🔄 Updates
+##  Updates
 
 ### Rolling Update
 
@@ -218,7 +221,7 @@ kubectl rollout status deployment/deep-rag
 kubectl rollout undo deployment/deep-rag
 ```
 
-## 🐛 Troubleshooting
+##  Troubleshooting
 
 ### Pod Not Starting
 
@@ -254,13 +257,13 @@ kubectl exec -it <qdrant-pod> -- curl http://localhost:6333/health
 kubectl exec -it <postgres-pod> -- psql -U postgres -d deeprag -c "SELECT 1;"
 ```
 
-## 📚 Additional Resources
+##  Additional Resources
 
 - [Kubernetes Documentation](https://kubernetes.io/docs/)
 - [Helm Charts](https://helm.sh/)
 - [Ingress NGINX](https://kubernetes.github.io/ingress-nginx/)
 - [Cert-manager](https://cert-manager.io/)
 
-## 🙏 Support
+##  Support
 
 For issues or questions, please open a GitHub issue.
