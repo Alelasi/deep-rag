@@ -125,7 +125,7 @@ find src -name "*.py" -exec cat {} + | wc -l            # 30,812 行
 - **本地开发期（首提交前）**：简单 RAG → Corrective RAG → Self-RAG → 混合检索的能力迭代。
   这段只有版本记忆、无 commit 证据，面试时按"能力阶段"讲，不报具体月份和行数。
 - **v2.1**（2026-05-28，首提交 `7f51aa3`）：混合检索，项目首次进入 git。
-- **v2.2 / v2.3**：增强检索、LLMOps 工程化。这两个节点在 git 中无独立提交（夹在 05-28 与 07-25 之间），只作能力里程碑叙述。
+- **v2.2 / v2.3**：增强检索、LLMOps 工程化。这两个节点在 git 中无独立提交（夹在 05-28 与 07-25 之间），只作能力里程碑叙述。其 2026.06.07 / 2026.06.08 的日期锚于 [CHANGELOG [0.2.1] - 2026-06-08](CHANGELOG.md)（包版本 0.2.x 与能力版本 v2.x 为双编号，日期同源）。
 - **v2.4–v2.8**（2026-06~07）：ReAct Agent、多模型路由、Reranker API 模式、Ollama 优化。
 - **v2.9.x**（2026-07-25，提交 `08b8337` 起）：GitHub 上线 + 展示网站 + CI/CD + Railway 部署配置。
 
@@ -186,7 +186,7 @@ python evaluation/run_evaluation.py    # 基础题集
 
 - **四指标非官方 ragas**：当前为离线启发式实现（中文 jieba / 字符 bigram，公式见 `evaluation/METRIC_AUDIT.md`）。官方 `ragas` 包轨道未接入，`pyproject.toml` 保留了可选项注释；接入属增量计划，不影响现有指标可用性。
 - **延迟长尾**：中位数 1.2s，慢题 60–122s（rerank 开启 + 长上下文题），已做 rerank on/off 对比，见 `evaluation/reports/e2e_20_rerank_on.md` / `e2e_20_rerank_off.md`。
-- **决策链追踪**：`@trace_node` 追踪链路已验证可用，headless 环境以结构化导出替代 UI 截图，证据见 `docs/trace_summary_*.md`（由 `python evaluation/verify_trace.py` 生成，六个节点各一条真实 emit 的结构化 trace）。Langfuse 云端 trace 未在本次验证范围：`.env` 未配置 `LANGFUSE_PUBLIC_KEY/SECRET_KEY`，tracer 按设计降级为 console 输出；配置 key 后可另验云端回放。向量库未启动时只能验证追踪链路本身，不跑真实 RAG pipeline。
+- **决策链追踪**：`@trace_node` 追踪链路已验证可用，headless 环境以结构化导出替代 UI 截图，证据见 `docs/trace_summary_*.md`（由 `python evaluation/verify_trace.py` 生成，五个核心节点 analyze_query / retrieve / grade_docs / generate / fact_check 各一条真实 emit 的结构化 trace）。Langfuse 云端 trace 未在本次验证范围：`.env` 未配置 `LANGFUSE_PUBLIC_KEY/SECRET_KEY`，tracer 按设计降级为 console 输出；配置 key 后可另验云端回放。向量库未启动时只能验证追踪链路本身，不跑真实 RAG pipeline。
 - **企业应用价值**：原「理论推算」段已按诚实约定移除，本仓库只声明自身可复现状态。
 - **样本规模**：多学科 97.4% 为 39 题子集结果（源题集 197 题），意图 72% 为专项分类准确率（非系统准确率），引用时须带这些口径。
 
@@ -528,7 +528,7 @@ deep-rag/
 │   │   └── ragas_evaluator.py
 │   ├── reliability/              # DegradePolicy / CircuitBreaker（ 目前无人 import，见 docs/审计真相表_P0.md 复核段）
 │   ├── security/                 # api_auth / rate_limiter / input_guard / audit
-│   ├── tools/mcp_server.py       # MCP 主实现（2025-03-26）
+│   ├── tools/mcp_server.py       # MCP 主实现（git 首现 2026-05-28）
 │   ├── graph.py                  # LangGraph 主状态机
 │   └── config.py                 # 配置 / Self-RAG 开关
 ├── app.py                        # Streamlit 主入口
@@ -703,6 +703,7 @@ pytest tests/ --cov=src --cov-report=html
   （失败的 4 个都依赖 Qdrant / LLM，属环境依赖）。
   **在全量重测完成前，427 这个数不再代表当前代码**，详见
   [工作日志_20260924](docs/工作日志_20260924_测试判据修复.md)。
+-  **当前已知 L1 离线层口径**：`python -m pytest -m L1` 实测 **328 passed / 4 skipped / 188 deselected**（2026-11-22 禁网哨兵启用，exit=0，证据见 [style_audit_2026-11-22](docs/style_audit_2026-11-22.md)）。此为 L1 子集口径；L2/L3（188 个）依赖外部服务，全量套件重测仍待做。
 -  **安全**：沙箱隔离 + Prompt 注入防护 + 审计日志
 -  **多种接入方式**：FastAPI / MCP / Streamlit
 -  **完整评测体系**：150 条标准评估集 + RAGAS + 分层评测
@@ -733,7 +734,7 @@ MIT License - 详见 [LICENSE](LICENSE)
 ##  联系方式
 
 - **作者**：wzy
-- **邮箱**：redacted@example.com
+- **联系**：项目问题请提 [GitHub Issues](https://github.com/Alelasi/deep-rag/issues)
 - **GitHub**：https://github.com/Alelasi
 
 ---
