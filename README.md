@@ -6,17 +6,16 @@
 
 | 口径 | 值 | 说明 |
 |---|---|---|
-| 端到端主路径回归 | **20 题 · 单次最好 0.95（2026-07-22，19/20）· 最近重跑 12/20（2026-10-04）** | 需向量库在跑  [¹] |
-| 多学科自建题集 | **39 题 · 97.4%**（单次结果，无复现支撑） | 题集非默认  [²] |
-| 意图专项 | **150 题 · L1≈72%** | 另有更高结果  [³] |
-| 端到端延迟 | **中位数 1.2s / 慢题 60–122s** | 双峰，非单一值 [⁴] |
+| 端到端主路径回归 | **20 题 · 单次最好 0.95（2026-07-22，19/20）· 最近重跑 12/20（2026-10-04）** | 需向量库在跑 [^1] |
+| 多学科自建题集 | **39 题 · 97.4%**（单次结果，无复现支撑） | 题集非默认 [^2] |
+| 意图专项 | **150 题 · L1≈72%** | 另有更高结果 [^3] |
+| 端到端延迟 | **中位数 1.2s / 慢题 60–122s** | 双峰，非单一值 [^4] |
 
-<sub>
- **¹** `python evaluation/run_e2e_20.py` **需先启动向量库并建好索引**；裸跑（无库）实测 **1/20**（2026-09-23 本机确认）。<br>
- **²** 出自 `evaluation/reports/multidim_20260718_B_97pct.md`；题集是 `multidim_cases_psych_heavy_backup.json`（39 条），而脚本**当前默认**跑的是 `multidim_cases.json`（**197 条**），照默认跑得不到这个数。<br>
- **³** 仅为意图分类，**不是**系统准确率。同题集另有 77.3% / **78.7%** 两份结果（后者对应 `use_llm=True`，即当前默认），**哪个权威待重跑确认**，见 `docs/审计真相表_P0.md` 复核段。<br>
- **⁴** 原始数据 `evaluation/reports/e2e_20_20260722_qdrant_up.json`（20 题）：10 题 1–2.2s，8 题 60–122s，1 题 0s（拒答）。此前只写「86s」，那是**某个慢题的单个样本**，既非中位数也非最慢。
-</sub>
+[^1]: `python evaluation/run_e2e_20.py` **需先启动向量库并建好索引**；裸跑（无库）实测 **1/20**（2026-09-23 本机确认）。
+[^2]: 出自 `evaluation/reports/multidim_20260718_B_97pct.md`；题集是 `multidim_cases_psych_heavy_backup.json`（39 条），而脚本**当前默认**跑的是 `multidim_cases.json`（**197 条**），照默认跑得不到这个数。
+[^3]: 仅为意图分类，**不是**系统准确率。同题集另有 77.3% / **78.7%** 两份结果（后者对应 `use_llm=True`，即当前默认），**哪个权威待重跑确认**，见 `docs/审计真相表_P0.md` 复核段。
+[^4]: 原始数据 `evaluation/reports/e2e_20_20260722_qdrant_up.json`（20 题）：10 题 1–2.2s，8 题 60–122s，1 题 0s（拒答）。此前只写「86s」，那是**某个慢题的单个样本**，既非中位数也非最慢。
+
 > **这个项目想验证的差异，不在"用了什么技术"，而在"数字敢不敢被复现"。**
 > 所有对外指标都绑定可复现命令；无复测支撑的历史数字（`95% 准确率` / `99.5% 可用性` /
 > `成本 -64%` / `幻觉率 5%`）已从本仓库**清除**，原因与过程见 [审计真相表_P0](docs/审计真相表_P0.md)。
@@ -728,6 +727,22 @@ pytest tests/ --cov=src --cov-report=html
 ##  许可证
 
 MIT License - 详见 [LICENSE](LICENSE)
+
+---
+
+##  参考与出处
+
+核心方法与协议可回溯到公开文献或官方文档；系统指标不引外部文献，一律引内部评测产物（见上方脚注与 [审计真相表_P0](docs/审计真相表_P0.md)）。
+
+- **Self-RAG**（生成阶段自反思）— Asai et al., *Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection*, ICLR 2024 · [arXiv 2310.11511](https://arxiv.org/abs/2310.11511)
+- **Corrective RAG**（检索阶段纠错）— Yan et al., *Corrective Retrieval Augmented Generation* · [arXiv 2401.15884](https://arxiv.org/abs/2401.15884)
+- **BGE Reranker**（Cross-Encoder 精排）— `BAAI/bge-reranker-v2-m3`（Apache 2.0）· [Hugging Face](https://huggingface.co/BAAI/bge-reranker-v2-m3)
+- **RRF 融合排序** — Cormack, Clarke & Büttcher, *Reciprocal Rank Fusion outperforms Condorcet and individual Rank Learning Methods*, SIGIR 2009
+- **MCP 协议** — [modelcontextprotocol.io](https://modelcontextprotocol.io/)
+- **LangGraph**（状态机编排） — [langchain-ai.github.io/langgraph](https://langchain-ai.github.io/langgraph/)
+- **LangChain 版本史** — [GitHub Releases](https://github.com/langchain-ai/langchain/releases)
+
+> 以上链接于 2026-11-23 逐一验证：可访问、标题与主张一致。RRF 论文的 ACM 页面受 Cloudflare 拦截，故只列文献信息、不给链接。
 
 ---
 
