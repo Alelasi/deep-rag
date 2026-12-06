@@ -21,7 +21,7 @@ We take the security of DeepRAG seriously. If you believe you have found a secur
 
 ### Please Do:
 
-1. **Email us directly** at: [your-email@example.com]
+1. **Use GitHub private vulnerability reporting**: Security tab -> Advisories -> Report a vulnerability
 2. **Include the following information**:
    - Type of vulnerability
    - Full paths of source file(s) related to the vulnerability

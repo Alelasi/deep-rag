@@ -88,7 +88,7 @@ services:
       - POSTGRES_PASSWORD=postgres
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./scripts/init-pgvector.sql:/docker-entrypoint-initdb.d/init.sql
+      # - ./scripts/init-pgvector.sql:/docker-entrypoint-initdb.d/init.sql  # 文件缺失，启用前先补 scripts/init-pgvector.sql
     restart: unless-stopped
     networks:
       - deep-rag-network

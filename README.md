@@ -102,12 +102,12 @@
 
 ```bash
 # 交付代码（src/，不含 __init__.py）
-find src -name "*.py" ! -name "__init__.py" | wc -l     # 119 个文件
-find src -name "*.py" -exec cat {} + | wc -l            # 30,812 行
+find src -name "*.py" | wc -l                            # 119 个文件（含 18 个 __init__.py）
+find src -name "*.py" -exec cat {} + | wc -l            # 30,861 行（2026-12-05 实测）
 ```
 
-- **交付代码**：`src/` **119 个文件 / 30,812 行**（**2026-09-30 实测**；代码会变，引用前请重跑上方命令）
-- **测试**：`tests/` **45 个文件 / 440 个 test 函数**
+- **交付代码**：`src/` **119 个文件 / 30,861 行**（**2026-12-05 实测**；代码会变，引用前请重跑上方命令）
+- **测试**：`tests/` **46 个文件 / 443 个 test 函数**
   （`find tests -name "test_*.py" | wc -l`：45；**要递归**，否则会漏掉 `tests/unit/` 那 1 个）
 - **全仓规模**：含 `tests` / `scripts` / `evaluation` 在内的一万七千余行
 
@@ -163,7 +163,7 @@ find src -name "*.py" -exec cat {} + | wc -l            # 30,812 行
 | context_precision | 离线启发式（公式见下） | golden-60 | 离线启发式 / 官方 ragas pending | — | 同上 |
 | context_recall | 离线启发式（公式见下） | golden-60 | 离线启发式 / 官方 ragas pending | — | 同上 |
 
-> e2e「95%」是单次最好结果（19/20，2026-07-22），最近一次重跑为 12/20（2026-10-04），两次都列，不挑好看的单个写。四指标公式文档化见 [evaluation/METRIC_AUDIT.md](evaluation/METRIC_AUDIT.md)。
+> e2e「95%」是单次最好结果（19/20，2026-07-22），最近一次重跑为 12/20（2026-10-04），两次都列，不挑好看的单个写。同一天还有一次首跑（6/20，无知识率 85%，空库），性质等同裸跑，已作废不采用。四指标公式文档化见 [evaluation/METRIC_AUDIT.md](evaluation/METRIC_AUDIT.md)。
 
 #### Reproduce（复现入口）
 
@@ -482,7 +482,7 @@ graph LR
 
 ---
 
-### LangGraph 状态机代码（src/graph.py）
+### LangGraph 状态机代码（src/pipeline/build.py）
 
 ```python
 from langgraph.graph import StateGraph
@@ -513,8 +513,8 @@ app = graph.compile(checkpointer=InMemorySaver())
 
 ```
 deep-rag/
-├── src/                          # 源码（119 个文件，30,812 行，2026-09-30 实测）
-│   ├── retrieval/                # 检索模块（22 个文件）
+├── src/                          # 源码（119 个文件，30,861 行，2026-12-05 实测）
+│   ├── retrieval/                # 检索模块（32 个文件，递归）
 │   │   ├── agentic_tools.py      # 4 种检索工具
 │   │   ├── agent_router.py       # 动态路由器
 │   │   ├── hybrid.py             # 混合检索（BM25 + Vector + RRF）
@@ -528,7 +528,7 @@ deep-rag/
 │   ├── reliability/              # DegradePolicy / CircuitBreaker（ 目前无人 import，见 docs/审计真相表_P0.md 复核段）
 │   ├── security/                 # api_auth / rate_limiter / input_guard / audit
 │   ├── tools/mcp_server.py       # MCP 主实现（git 首现 2026-05-28）
-│   ├── graph.py                  # LangGraph 主状态机
+│   ├── graph.py                  # 状态机转发层（实现见 pipeline/build.py）
 │   └── config.py                 # 配置 / Self-RAG 开关
 ├── app.py                        # Streamlit 主入口
 ├── start_mcp_server.py           # MCP 启动入口
@@ -692,7 +692,7 @@ pytest tests/ --cov=src --cov-report=html
 
 ### 工程化亮点
 
--  **测试现状**：`tests/` **45 个文件 / 440 个 test 函数**
+-  **测试现状**：`tests/` **46 个文件 / 443 个 test 函数**
   （`find tests -name "test_*.py"` **递归**数得 45，含 `tests/unit/` 那 1 个；
   此前写的 44 是漏掉子目录的不递归结果）
 -  **全量通过/失败数待重测**：既有记录「427 通过 / 17 失败 / 36 跳过 / 1 错误」
