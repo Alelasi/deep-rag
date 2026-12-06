@@ -1006,7 +1006,7 @@ def _enforce_budget_or_429(request_id: str, client: str) -> None:
 
 
 @app.post("/query", response_model=QueryResponse)
-async def query_endpoint(req: QueryRequest, request: Request, request_id: str = Depends(require_auth)):
+def query_endpoint(req: QueryRequest, request: Request, request_id: str = Depends(require_auth)):
     REQUEST_COUNT["query"] += 1
     client = _client_ip(request)
     try:
@@ -1064,7 +1064,7 @@ async def query_endpoint(req: QueryRequest, request: Request, request_id: str = 
 
 
 @app.post("/query/stream")
-async def query_stream(req: QueryRequest, request: Request, request_id: str = Depends(require_auth)):
+def query_stream(req: QueryRequest, request: Request, request_id: str = Depends(require_auth)):
     REQUEST_COUNT["query_stream"] += 1
     client = _client_ip(request)
     try:
