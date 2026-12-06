@@ -42,6 +42,14 @@ try:
 except Exception:
     pass
 
+# 演示集群地址写在这里而不是 Secrets：这一行 78 字符，Streamlit 的 Secrets
+# 输入框会在粘贴时折行，TOML 要求值与等号同行，一折就整份报 invalid。
+# 地址本身不是密钥（无 key 访问一律 401），Secrets 里仍可用同名键覆盖。
+os.environ.setdefault(
+    'QDRANT_CLOUD_URL',
+    'https://f0b57af8-74b3-45c7-bacf-d21f9347724f.us-east4-0.gcp.cloud.qdrant.io:6333',
+)
+
 os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
 os.environ.setdefault('HF_HUB_OFFLINE', '1')
 os.environ.setdefault('TRANSFORMERS_OFFLINE', '1')
