@@ -1,0 +1,56 @@
+name: keep-demo-awake
+
+# 目的：Streamlit Community Cloud 在 12 小时无访问后休眠，这里在 11 小时处打一次，
+# 留 1 小时余量抵消 GitHub 定时任务的排队延迟。
+# cron 是 UTC 时间。0 */11 * * * = 每天 00:00 / 11:00 / 22:00，最大间隔 11 小时。
+# 顺带 ping 一次 Qdrant Cloud，防止免费集群闲置 1 周被挂起。
+
+on:
+  schedule:
+    - cron: "0 */11 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      APP_URL: ${{ vars.STREAMLIT_APP_URL }}
+    steps:
+      - name: Wake Streamlit app
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "跳过：没有配置仓库 Variables 里的 STREAMLIT_APP_URL"
+            exit 0
+          fi
+          fail=0
+          for path in "/" "/_stcore/health"; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" -m 90 --retry 2 --retry-delay 15 "$APP_URL$path" || echo "000")
+            echo "$path -> HTTP $code"
+            case "$code" in
+              2*|3*) ;;
+              *) fail=$((fail+1)) ;;
+            esac
+          done
+          if [ "$fail" -ge 2 ]; then
+            echo "::error::演示站两个路径都没响应，检查 Streamlit 控制台"
+            exit 1
+          fi
+
+      - name: Ping Qdrant Cloud
+        env:
+          QURL: ${{ secrets.QDRANT_CLOUD_URL }}
+          QKEY: ${{ secrets.QDRANT_CLOUD_KEY }}
+        run: |
+          if [ -z "$QURL" ]; then
+            echo "跳过：没有配置 secrets 里的 QDRANT_CLOUD_URL"
+            exit 0
+          fi
+          code=$(curl -s -o /dev/null -w "%{http_code}" -m 30 -H "api-key: $QKEY" "$QURL/collections" || echo "000")
+          echo "qdrant /collections -> HTTP $code"
+          case "$code" in
+            2*) ;;
+            *) echo "::warning::Qdrant Cloud 没响应，免费集群可能被挂起，去控制台点一下恢复" ;;
+          esac

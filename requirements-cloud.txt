@@ -1,0 +1,39 @@
+# Streamlit Community Cloud 部署依赖（slim）
+# 用途：简历演示站，只装“点开能问答”需要的那部分。
+# 用法：share.streamlit.io → Advanced settings → Requirements file 填 requirements-cloud.txt
+# 本地开发仍用 requirements.txt（含 dev 工具、chromadb、ollama 后端）。
+# 版本按下本机 .venv 实测锁定（2026-12-06），避免云端解析到新大版本后行为漂移。
+
+# ---- 页面层 ----
+streamlit==1.59.2
+pandas==3.0.3
+plotly==6.9.0
+
+# ---- RAG 主链路 ----
+langgraph==1.2.9
+langchain==1.3.13
+langchain-openai==1.3.5
+qdrant-client==1.18.0
+jieba==0.42.1
+rank-bm25==0.2.2
+
+# ---- embedding：云端没有 GPU，必须装 CPU 版 torch ----
+# 不写 +cpu 会拉到 cu124 版（约 2.5GB 下载），Streamlit Cloud 构建大概率超时。
+# CPU 版约 180MB，装完运行时内存 1.2–1.5GB，在 2.7GB 上限内。
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.6.0+cpu
+sentence-transformers==5.6.0
+
+# ---- 基础 ----
+python-dotenv==1.2.2
+httpx==0.28.1
+pydantic==2.13.4
+numpy==2.5.1
+tiktoken==0.13.0
+
+# 说明：
+# 1. 不在本文件里的：chromadb（仅 config.py:60 函数内可选导入，选 qdrant 后端不需要）、
+#    fastapi/uvicorn（Streamlit 不走 HTTP 入口）、pytest 全家桶、langfuse（可选观测）。
+# 2. LLM 默认走 OpenAI 兼容口，环境变量 LLM_BACKEND=siliconcloud + SILICONFLOW_API_KEY。
+# 3. 若构建后内存仍紧，把 sentence-transformers 换成远程 embedding API（Qdrant Cloud
+#    Inference 或 SiliconFlow embeddings），应用端零模型，内存可压到 200MB 以内。
