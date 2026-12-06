@@ -8,7 +8,9 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 from dotenv import load_dotenv
 
-load_dotenv()
+# override=True: 强制以 .env 的 HTTPS_PROXY/LLM 配置为准，
+# 避免 shell 已存在的旧/空 HTTPS_PROXY 使代理设置被忽略（曾导致 Cerebras 直连中国 IP 触发 Cloudflare 1009 → failover 全链卡死）。
+load_dotenv(override=True)
 
 # 模块级 logger（必须定义在文件顶部）：
 # LLM 降级链路的诊断输出曾用 print 直写 stdout，而 MCP server 正是用 stdout
@@ -167,6 +169,17 @@ def get_embedding_dim(model_name: Optional[str] = None) -> int:
 # 检索配置
 ENABLE_HYBRID_SEARCH = os.getenv("ENABLE_HYBRID_SEARCH", "true").lower() == "true"
 ENABLE_RERANKER = os.getenv("ENABLE_RERANKER", "false").lower() == "true"
+
+# 显式 A/B 覆盖开关（2026-09-30 新增）：
+# 为什么需要它——本文件顶部 `load_dotenv(override=True)` 是**故意**的（防 shell 里空的
+# HTTPS_PROXY 顶掉 .env 的代理配置）。但它有个副作用：**进程环境变量压不过 .env**，
+# 于是"用环境变量跑对照实验"（如 ENABLE_RERANKER=off 跑一遍）会静默失效——
+# 两轮都读 .env 的值，跑出"没有差异"的假结论。
+# 解法：另开一个 .env 里**不存在**的键，override=True 不会碰它。
+# 不设这个键时，行为与从前完全一致。
+_ab_rerank = os.getenv("DEEP_RAG_FORCE_RERANKER", "").strip().lower()
+if _ab_rerank in ("on", "off"):
+    ENABLE_RERANKER = _ab_rerank == "on"
 RERANKER_MODEL = os.getenv("RERANKER_MODEL", "BAAI/bge-reranker-base")
 
 # 语义缓存配置（v2.9.1新增）
@@ -244,6 +257,9 @@ def _build_openai_compatible(
             kwargs["api_key"] = api_key
         if base_url is not None:
             kwargs["base_url"] = base_url
+        # 显式请求超时：避免后端（如直连中国 IP 的 Cerebras 或缺失密钥的备用链）
+        # 挂起而不抛错导致整条 failover 链"无反应/卡死"。超时后异常会触发 failover 降级。
+        kwargs["request_timeout"] = float(os.getenv("LLM_REQUEST_TIMEOUT", "60"))
         return ChatOpenAI(**kwargs)
 
     return get_cached_llm(backend, model, temp, _factory)
@@ -263,7 +279,7 @@ def _build_anthropic(temp: float) -> Any:
 
 def _build_zhipu(temp: float) -> Any:
     # 免费档实测优于 4.5-flash
-    model = LLM_MODEL or "glm-4-flash"
+    model = LLM_MODEL or "glm-4.7-flash"  # 免费档，2026-01 起替代 glm-4-flash
     return _build_openai_compatible(
         "zhipu", temp, model, ZHIPU_API_KEY, "https://open.bigmodel.cn/api/paas/v4"
     )

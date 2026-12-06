@@ -539,7 +539,7 @@ with st.sidebar:
             "智谱 API Key", value=saved_env.get("ZHIPU_API_KEY", ""),
             type="password", placeholder="在 https://open.bigmodel.cn 注册获取"
         )
-        _zp_models = ["glm-4-flash", "glm-4.5-flash", "glm-4.5-air"]
+        _zp_models = ["glm-4.7-flash"]  # 旧 Flash 档 2026-01-30 下线，只留当前免费模型
         default_idx = _zp_models.index(saved_model) if saved_model in _zp_models else 0
         llm_model = st.selectbox("选择模型", _zp_models, index=default_idx)
         st.caption("🆓 Flash 档 · 中文稳 · 偏慢")
