@@ -132,7 +132,10 @@ def grade_documents(question: str, documents: list[Document]) -> list[GradedDocu
     grade_map = {}
     for item in grades_data:
         if isinstance(item, dict) and "index" in item:
-            grade_map[int(item["index"])] = item
+            try:
+                grade_map[int(item["index"])] = item
+            except (TypeError, ValueError):
+                continue
 
     for i, info in enumerate(doc_infos):
         item = grade_map.get(i + 1, {})
@@ -145,7 +148,7 @@ def grade_documents(question: str, documents: list[Document]) -> list[GradedDocu
 
         graded.append(GradedDocument(
             doc_id=info["doc_id"],
-            content=info["content"],
+            content=_get_doc_field(documents[i], "content", "") if i < len(documents) else info["content"],
             source=info["source"],
             page=info["page"],
             grade=item.get("grade", "ambiguous"),

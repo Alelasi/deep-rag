@@ -115,13 +115,20 @@ def retry_with_backoff(
                         "速率限制" in err_str or
                         "请求频率" in err_str
                     )
-
-                    if not is_rate_limit or attempt == max_retries:
+                    # 瞬时故障（超时/连接断/5xx）同样值得退避重试，
+                    # 否则一次网络抖动会把上层判据直接打掉（doc_grader 依赖这里的三次重试）。
+                    is_transient = isinstance(e, (TimeoutError, ConnectionError)) or any(
+                        k in err_str for k in (
+                            "timeout", "timed out", "connection error", "connection reset",
+                            "temporarily unavailable", "502", "503", "504",
+                        )
+                    )
+                    if not (is_rate_limit or is_transient) or attempt == max_retries:
                         raise
 
                     delay = base_delay * (2 ** attempt) + 0.5
                     logger.warning(
-                        f"LLM 429 rate limit, retry {attempt + 1}/{max_retries} "
+                        f"LLM transient/rate-limit error, retry {attempt + 1}/{max_retries} "
                         f"after {delay:.1f}s delay... ({str(e)[:80]})"
                     )
                     time.sleep(delay)

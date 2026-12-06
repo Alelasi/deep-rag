@@ -362,6 +362,7 @@ def node_retrieve(state: RAGState) -> dict:
                 indexer, bm25=_peek_cached_bm25(state["collection_name"])
             )
         else:
+            from src.retrieval.hybrid_retriever import ParallelHybridRetriever as HybridRetriever
             retriever = HybridRetriever(indexer)
         try:
             from src.config import RETRIEVE_TOP_K as _BASE_TOP_K

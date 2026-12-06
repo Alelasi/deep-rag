@@ -251,7 +251,7 @@ def generate_answer(
     )
     if not force_regenerate:
         cached = get_cached_llm_response(cache_key)
-        if cached:
+        if cached is not None:
             answer = cached
             # W2-B: 缓存里只存了答案字符串（set_cached_llm_response 的既有契约，
             # 改成存编号映射会让线上已有缓存条目全部失效，且 cache 模块不在本次可写范围），

@@ -100,10 +100,14 @@ class ParallelHybridRetriever:
                     continue
                 if count == 0:
                     continue
-                results = col.query(
-                    query_embeddings=query_embedding,
-                    n_results=min(top_k, count),
-                )
+                try:
+                    results = col.query(
+                        query_embeddings=query_embedding,
+                        n_results=min(top_k, count),
+                    )
+                except Exception as col_err:  # 单个集合失败只丢这一路，不拖垮其余集合
+                    logger.warning("集合 %s 查询失败，跳过：%s", getattr(col, "name", "?"), col_err)
+                    continue
                 if results and results["ids"] and results["ids"][0]:
                     for i, doc_id in enumerate(results["ids"][0]):
                         meta = results["metadatas"][0][i] if results["metadatas"] else {}
