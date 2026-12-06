@@ -1,9 +1,46 @@
-"""DeepRAG v2.9 — Streamlit 生产演示界面（6-Tab）"""
+"""DeepRAG v2.9 — Streamlit 生产演示界面（6-Tab）
+
+本文件是**表现层**，本身不含业务逻辑：所有问答都委托给 src.pipeline.run，
+这里只负责收集输入、渲染结果、管理会话状态。
+
+开头那一串环境变量设置（前 60 行）不是随手写的，每一条都对应一个踩过的坑，
+改动前请先读旁边的注释：
+
+    1. KMP_DUPLICATE_LIB_OK —— 绕过 OpenMP 重复加载 libiomp 导致的直接 abort
+       （torch 与某些库各带一份 OpenMP 时会撞车）
+    2. HF_HUB_OFFLINE / TRANSFORMERS_OFFLINE —— 强制离线加载模型。
+       不设的话 transformers 每次启动都去 HuggingFace 探活，
+       无网时要白等超时，有网时也白白拖慢启动
+    3. no_proxy / NO_PROXY —— 让 localhost 与 127.0.0.1 绕过系统代理。
+       否则本机代理会把"连自己"的请求也转发出去，导致连不上本地服务
+    4. QDRANT_MODE / HOST / PORT —— 向量库连接参数。
+       **刻意不给 QDRANT_PATH 兜底**，原因见第 17-21 行注释
+       （一旦兜底就会覆盖正确默认值，把库指到不存在的空目录）
+    5. TEMP / TMP / TMPDIR 重定向 —— 规避第三方软件劫持系统 TEMP 后
+       引发的偶发 `[Errno 22] Invalid argument`
+
+全局异常钩子（_sys_excepthook / _thread_excepthook）把未捕获异常落盘到
+logs/global_errors.log：Streamlit 会吞掉后台线程抛的异常，不落盘就完全查不到。
+
+页面主体（6 个 Tab）在文件后半部分的 main() 里组装，各 Tab 的渲染函数
+以 render_ 前缀命名，可按名字直接跳转。
+"""
 import os
 from pathlib import Path
 
 # 项目根 = 本文件所在目录（不写死盘符，便于跨机器 / 跨平台运行）
 APP_ROOT = Path(__file__).resolve().parent
+
+# Streamlit Cloud 的 Secrets 只保存在 st.secrets，不会自动注入 os.environ；
+# 本项目各处都用 os.getenv 读配置，所以要在第一次读取之前桥接一次
+# （下面 QDRANT_* 的 setdefault 也依赖它，桥接晚一步就会被默认值占住）。
+try:
+    import streamlit as _st_boot
+    for _k, _v in dict(_st_boot.secrets).items():
+        if isinstance(_v, str):
+            os.environ.setdefault(_k, _v)
+except Exception:
+    pass
 
 os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
 os.environ.setdefault('HF_HUB_OFFLINE', '1')
@@ -54,7 +91,28 @@ except Exception:
 
 
 # v2.9.x: 全局未捕获异常落盘（脚本线程 + 库后台线程），便于无头/真机定位偶发崩溃
+
+def _fc_label(metrics: dict) -> str:
+    """事实校验的三态标签（2026-09-21 补）。
+
+    原实现是 `"✅" if fact_check_passed else "❌"` 的二元判断，
+    把"没校验成"与"校验通过"合并显示为 ✅。现补第三态：
+        ✅  已校验且通过
+        ❌  已校验但未通过
+        ⚠️ 未校验（confidence<=0，或字段缺失）
+    """
+    _c = metrics.get("fact_check_confidence", None)
+    if _c is None or float(_c) <= 0.0:
+        return "⚠️ 未校验"
+    return "✅" if metrics.get("fact_check_passed", True) else "❌"
+
 def _dump_unhandled(kind: str, exc: BaseException, tb_text: str):
+    """把一条未捕获异常追加写入 logs/global_errors.log。
+
+    kind 用于区分来源（"main" / "thread:<线程名>"），因为同一个日志文件里
+    混着主线程和后台线程的异常，不标来源就分不清是谁炸的。
+    写盘失败一律吞掉——异常处理器自己再抛异常，会让原始错误信息彻底丢失。
+    """
     try:
         os.makedirs("logs", exist_ok=True)
         with open("logs/global_errors.log", "a", encoding="utf-8") as _gf:
@@ -66,6 +124,11 @@ def _dump_unhandled(kind: str, exc: BaseException, tb_text: str):
 
 
 def _sys_excepthook(exc_type, exc, tb):
+    """替代 sys.excepthook：先落盘，再交给原始钩子。
+
+    保留对 _orig_sys_excepthook 的调用是刻意的——不能因为要写日志
+    就吃掉默认行为（终端打印、调试器接管等），否则会改变开发时的体验。
+    """
     try:
         import traceback as _tb
         _dump_unhandled("main", exc, "".join(_tb.format_exception(exc_type, exc, tb)))
@@ -75,6 +138,13 @@ def _sys_excepthook(exc_type, exc, tb):
 
 
 def _thread_excepthook(args):
+    """替代 threading.excepthook：把后台线程的异常也落盘。
+
+    为什么必须单独挂这个：线程里未捕获的异常默认只打到 stderr，
+    在 Streamlit / 无头环境下 stderr 常被吞掉，导致"查询偶发失败但查无实据"。
+    注意这里**不**调用任何原始钩子——threading 默认行为就是打印到 stderr，
+    没必要也不容易链式调用。
+    """
     # args: (exc_type, exc, tb, thread)
     try:
         import traceback as _tb
@@ -98,6 +168,12 @@ except Exception:
     import logging
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
     def get_logger(n):  # type: ignore
+        """兜底 logger 工厂：src.logging_config 不可用时退回标准 logging。
+
+        存在的意义：app.py 要保证"日志模块坏了也能起来"——界面起不来比
+        日志格式不统一严重得多。签名与 src.logging_config.get_logger 一致，
+        所以下面 logger = get_logger(__name__) 不必关心走的是哪条分支。
+        """
         return logging.getLogger(n)
 logger = get_logger(__name__)
 
@@ -167,9 +243,20 @@ def get_indexer_cached(_collection_name):
 
 
 # === 索引能力辅助（写保护 / 可解析格式 / 批次去重）===
+# 这三个小函数都服务于同一件事：**让上传索引这个危险操作变得安全**。
+#     collection_write_protected —— 防止误写生产库（proj_* 默认只读）
+#     uploadable_types           —— 只允许选真正能解析的格式，避免"传了却解析不了"
+#     upload_batch_signature     —— 防止 Streamlit rerun 把同一批文件重复索引
+# 三者共同点是**都做了异常兜底并返回保守默认值**：辅助判断失败时不该让
+# 整个上传流程崩掉，宁可退化成"更保守"的行为（如报"不可写"）。
 
 def collection_write_protected(name: str) -> bool:
-    """集合是否处于写保护（proj_* 且未设 ALLOW_WRITE_PROJ=true）"""
+    """集合是否处于写保护（proj_* 且未设 ALLOW_WRITE_PROJ=true）。
+
+    判断逻辑委托给 src.retrieval.incremental.is_write_protected，这里只做
+    异常兜底：拿不准时返回 False（不保护）还是 True（保护）？——这里选了 False，
+    因为真实保护逻辑在底层，上层误报"受保护"会让用户无法上传且找不到原因。
+    """
     try:
         from src.retrieval.incremental import is_write_protected
         return bool(is_write_protected(name))
@@ -178,7 +265,13 @@ def collection_write_protected(name: str) -> bool:
 
 
 def uploadable_types() -> list:
-    """当前实际可解析的扩展名（去掉点号，供 st.file_uploader 的 type 参数用）"""
+    """当前实际可解析的扩展名（去掉点号，供 st.file_uploader 的 type 参数用）。
+
+    关键是"实际"两个字：从索引器动态问它能解析什么，而不是写死一份列表。
+    写死的话，一旦后端增减了解析器，前端就会出现"能选但解析不了"或
+    "明明支持却选不了"的不一致。
+    拿到空列表时兜底成 ["md", "txt"]，保证上传框至少不是完全禁用状态。
+    """
     try:
         from src.retrieval.qdrant_indexer import _active_exts
         exts = sorted(e.lstrip(".") for e in _active_exts() if e)
@@ -188,7 +281,16 @@ def uploadable_types() -> list:
 
 
 def upload_batch_signature(files) -> str:
-    """上传批次指纹（文件名 + 大小），用于防止 rerun 重复索引"""
+    """上传批次指纹（文件名 + 大小），用于防止 Streamlit rerun 导致重复索引。
+
+    为什么需要：Streamlit 每次界面交互都会重跑脚本，文件上传框在 rerun 后
+    仍持有同一批文件。不加指纹判断的话，用户每点一次按钮都会把同一批文件
+    重新索引一遍——既慢又会往库里灌重复数据。
+
+    指纹只取"文件名 + 大小"而非内容哈希：内容哈希要读完整个文件，
+    对几百 MB 的上传会让界面明显卡顿，而文件名+大小已经足够区分"是不是同一批"。
+    排序后再拼，保证与文件顺序无关（用户在浏览器里调整顺序不应算新批次）。
+    """
     import hashlib
     parts = []
     for f in files or []:
@@ -213,7 +315,18 @@ def index_stats_dict(stats) -> dict:
 # === 辅助函数 ===
 
 def render_answer(answer_text: str):
-    """渲染答案 — 尝试解析三段式结构（直接回答/详细解释/引用来源），否则直接展示"""
+    """渲染答案 — 尝试解析三段式结构（直接回答/详细解释/引用来源），否则直接展示。
+
+    三段式是系统提示词约定的输出格式。这里做的是**尽力而为的结构化渲染**：
+    能解析出三段就给三段各自合适的样式（结论用 info 高亮、解释用 markdown、
+    引用折叠起来省空间）；解析不出就原样 markdown 展示。
+
+    为什么不强求格式：模型不总是遵守格式约定，为了渲染好看而丢弃不符合
+    格式的答案，代价远大于收益。所以解析只是"锦上添花"，兜底分支才是常态。
+
+    三个正则都用 DOTALL，且中段用 lookahead (?=...) 而非贪婪匹配——
+    否则"详细解释"会把"引用来源"整段一起吃掉。
+    """
     if not answer_text:
         st.info("（空回答）")
         return
@@ -239,6 +352,10 @@ def render_answer(answer_text: str):
 
 
 # 执行步骤名称映射
+# 管线内部往 history 里写的是英文步骤名（Retrieved / Graded / Fact check…），
+# 直接展示给用户既难看也难懂。这里做一层展示用的中文映射。
+# 匹配方式是**子串包含**（见下面的 map_step_name），所以 key 只要足够独特即可，
+# 不必与原始字符串完全相等；新增步骤时记得两边一起加。
 STEP_NAME_MAP = {
     "query_rewritten": "查询预处理",
     "Retrieved": "多路召回（BM25+向量+RRF）",
@@ -260,6 +377,14 @@ def map_step_name(step_text: str) -> str:
 
 
 # === 侧边栏 ===
+# 侧边栏承担全部「运行时配置」：LLM 后端与模型、API Key、检索参数、知识库选择。
+# 结构上是一串 if/elif 按 backend 分支渲染不同的输入控件——**每个分支都必须
+# 给 llm_model 赋值**，否则下面的查询会拿到上一轮的值或直接 NameError。
+#
+# 配置的持久化策略（贯穿整个侧边栏）：
+#     读 —— 启动时 load_env_dict() 读 .env，各控件用它当默认值
+#     写 —— 用户改动后 save_to_env() 落盘，下次启动仍生效
+# 所以这里的 value=saved_env.get(...) 不是多余写法，是"记住上次选择"的实现。
 with st.sidebar:
     st.title("🔍 DeepRAG v2.9")
     st.markdown("**自纠错多源知识 Agent（可上线工程版）**")
@@ -299,10 +424,15 @@ with st.sidebar:
         st.caption("GPU: ❌ PyTorch未安装")
 
     # === 加载已保存的配置 ===
+    # 只在侧边栏渲染时读一次 .env，后续所有控件都从这个 dict 取默认值，
+    # 避免每个控件各自去读文件（既慢又可能读到不一致的状态）。
     from src.ui.config_persistence import load_env_dict, save_to_env
     saved_env = load_env_dict()
 
     # === LLM 配置 ===
+    # 后端列表的顺序是**按推荐程度排的**，不是字母序：免费快链
+    # （Cerebras → Groq → Silicon → Zhipu）排前面，付费的（Anthropic/OpenAI）居中，
+    # 本地部署（Ollama/LM Studio）和纯规则模式（none）垫底。
     st.subheader("⚙️ LLM 配置")
 
     backend_options = [
@@ -518,6 +648,9 @@ with st.sidebar:
         else:
             with st.spinner("测试中..."):
                 try:
+                    # 先 reload src.config 再 get_llm：上面刚把 API Key 写进 os.environ，
+                    # 而 config 模块在**导入时**就把配置读成了模块级常量，不 reload
+                    # 的话测的还是旧 Key——会出现"明明填对了却说连接失败"的假故障。
                     import importlib
                     import src.config
                     importlib.reload(src.config)
@@ -550,6 +683,12 @@ with st.sidebar:
         }.get(x, x),
     )
     if st.button("切换Embedding"):
+        # 落盘 + 清缓存 + rerun，三步缺一不可：
+        #   save_to_env  —— 让下次启动仍是新模式
+        #   clear_all_caches —— **关键**：embedding 模型是全局缓存的，
+        #       不清的话本次会话仍在用旧维度的模型，会出现"切了却没生效"
+        #       （更糟的情况是两个维度的向量混进同一个库，检索结果完全错乱）
+        #   rerun —— 让界面重新按新配置渲染
         save_to_env({"EMBEDDING_MODE": embedding_mode})
         from src.ui.model_cache import clear_all_caches
         clear_all_caches()
@@ -573,6 +712,9 @@ with st.sidebar:
     max_retries = st.slider("最大检索轮次", 1, 5, 1)  # 默认 1 轮，控延迟
     top_k = st.slider("Top-K 检索数量", 1, 20, 5)
 
+    # 三组前置校验：把"选了但跑不起来"的组合在**点提交之前**就提示出来，
+    # 而不是等用户等半分钟才失败。这类即时反馈对新手尤其重要——
+    # 否则用户会以为是自己网络问题。
     if mode == "agentic_react":
         st.warning("⚠️ ReAct 会多轮调用 LLM，免费云模型常见 30–60s；要 <10s 请用 Enhanced")
     if mode == "agentic_react" and llm_backend == "none":
@@ -581,6 +723,11 @@ with st.sidebar:
         st.warning("⚠️ 精准模式需要LLM做双Agent对比，纯规则模式无法使用")
 
     # v2.8.6: 精准模式双Agent配置
+    # 四个选项都是"两个 Agent 各用哪个模型 + 用哪套提示词"的组合，
+    # 命名里带了实测延迟与准确率，方便直接按需求挑：
+    #     追求速度 → cross_fast / flash_dual
+    #     追求质量 → z1_dual
+    # 三项配置写进 session_state 后由 Tab1 的查询逻辑读取。
     if mode == "precision":
         st.markdown("**双Agent配置:**")
         precision_config = st.selectbox(
@@ -613,12 +760,19 @@ with st.sidebar:
     st.markdown("---")
 
     # === Reranker 配置（v2.8.3）===
+    # 默认关闭，且**不要轻易在 7B 本地模型下打开**：
+    # RTX 4060 8GB 上 qwen2.5:7b(4.6G) + embedding(0.5G) + Chroma(0.5G) ≈ 5.6G，
+    # 再加 Reranker(1.2G) 会超预算，导致 Ollama 反复驱逐/重载模型——
+    # 实测延迟从 5s 飙到 41-55s。所以这里的勾选框是给有条件的环境用的。
     st.subheader("🎯 Reranker 精排")
     enable_reranker = st.checkbox(
         "启用 Reranker",
         value=saved_env.get("ENABLE_RERANKER", "false").lower() == "true",
         help="开启后对检索结果做Cross-Encoder精排，提升准确率"
     )
+    # 直接写 os.environ 而不是走 config 重载：下游是在**调用时**读这个变量
+    # （src/graph.py 的检索处），所以改环境变量即刻生效，无需 reload。
+    # 注：v2.8.2 之前 here 设了也不生效——那时检索代码压根没检查这个配置。
     os.environ["ENABLE_RERANKER"] = "true" if enable_reranker else "false"
 
     if enable_reranker:
@@ -677,8 +831,16 @@ with st.sidebar:
         st.warning("⚠️ 当前是**论文库**，问 INTJ/MBTI 会检索到算法/实验文档 → 答非所问。人格问题请选 **proj_psychology**。")
     elif collection and "thesis" in collection:
         st.warning("⚠️ 该库偏论文技术内容，人格/MBTI 问题请换心理/工作区知识库。")
+    # 目录路径由用户手输（不是文件选择器）：因为目标通常在本机磁盘上，
+    # 浏览器上传通道反而更麻烦。留空是合法的——空目录表示"不索引，直接用
+    # 已有数据查询"，下面的查询按钮会据此判断要不要先建索引。
     doc_dir = st.text_input("文档目录", value="", placeholder="输入文档目录路径，如 data/docs")
 
+    # 三种索引模式的差别只在"要不要动已有的向量"，代价差异很大：
+    #     skip        —— 集合里有数据就整体跳过。默认值，最省时间，安全
+    #     incremental —— 按文件 md5 指纹比对，只处理新增/变更的文件
+    #     force       —— 全量重新嵌入并覆盖写入。**会改写已有向量**，
+    #                    是三者中唯一有破坏性的，所以要额外警告
     index_mode = st.radio(
         "索引模式",
         ["skip", "incremental", "force"],
@@ -694,6 +856,9 @@ with st.sidebar:
     if index_mode == "force":
         st.warning("⚠️ force 模式会对目录内**全部文件**重新嵌入并覆盖写入，耗时较长且会改写已有向量。")
 
+    # 写保护检查放在**按钮渲染之前**：这样两个写入入口（索引文档 / 上传入库）
+    # 都能直接用同一个布尔值去 disabled，不必各自再查一次，避免出现
+    # "一个入口拦住了、另一个忘了拦"的不一致。
     _write_protected = collection_write_protected(collection)
     if _write_protected:
         st.info(f"🔒 `{collection}` 为生产库写保护中，需在 .env 设 ALLOW_WRITE_PROJ=true 才能写入。")
@@ -750,14 +915,24 @@ with st.sidebar:
         disabled=_write_protected or not uploaded_files,
         key="btn_upload_index",
     ):
+        # 批次指纹先去重，再落盘：重复点击时连临时目录都不用建，直接返回。
         _sig = upload_batch_signature(uploaded_files)
         if _sig in _done_batches:
             st.info("该批文件刚刚已索引过，已跳过重复处理。")
         else:
+            # 上传的流程是「先落临时目录，再让索引器按目录读取」，而不是直接把
+            # 内存里的 bytes 喂给索引器。多一次磁盘写入，换来的是**复用同一条
+            # 索引代码路径**（index_directory_ex）——否则上传和本地目录索引会
+            # 变成两套逻辑，行为差异极难对齐。
+            # 用 mkdtemp 而非固定目录名，避免并发上传互相覆盖。
             _tmpdir = tempfile.mkdtemp(prefix="deeprag_upload_")
             try:
                 saved = 0
                 for uf in uploaded_files:
+                    # ⚠️ 安全关键：只取 Path(...).name，把浏览器传来的文件名里
+                    # 任何目录部分全部剥掉。文件名的来源不可信——若原样拼接，
+                    # 形如 "../../../.env" 的构造名会让写入落到临时目录之外，
+                    # 覆盖掉项目里的任意文件。这一行是目录穿越的唯一防线，别删。
                     safe_name = Path(getattr(uf, "name", "")).name
                     if not safe_name:
                         continue
@@ -768,6 +943,8 @@ with st.sidebar:
                 if saved == 0:
                     st.warning("没有有效文件可索引")
                 else:
+                    # 统一走 incremental 模式：上传场景下"跳过未变、只加新的"正是
+                    # 期望行为，不需要给用户选 force（会覆盖已有向量，风险高）。
                     indexer = get_indexer_cached(collection)
                     with st.spinner(f"解析并增量入库 {saved} 个文件..."):
                         stats = index_stats_dict(
@@ -795,18 +972,27 @@ with st.sidebar:
 
 
 # === 延迟导入（缓存重型模块，避免每次交互重新加载）===
+# 三个 getter 都套了 @st.cache_resource。原因：Streamlit 的模型是**每次交互
+# 都从头重跑整个脚本**，不缓存的话每点一次按钮就要重新 import 一遍 src.graph，
+# 连带触发 LLM 客户端与向量库连接的初始化，页面会有肉眼可见的卡顿。
+#
+# 之所以用 getter 把 import 包起来、而不是在模块层直接 import：让"重"的副作用
+# 推迟到真正要用的时候，首屏可以先渲染出来（否则一打开页面就先卡十几秒）。
 @st.cache_resource
 def get_rag_query():
+    """取同步查询入口（src.graph.query），带 Streamlit 资源缓存。"""
     from src.graph import query as rag_query
     return rag_query
 
 @st.cache_resource
 def get_rag_stream_query():
+    """取流式查询入口（src.graph.stream_query），带 Streamlit 资源缓存。"""
     from src.graph import stream_query
     return stream_query
 
 @st.cache_resource
 def get_precision_query():
+    """取精准双 Agent 查询入口（src.graph.precision_query），带资源缓存。"""
     from src.graph import precision_query
     return precision_query
 
@@ -930,11 +1116,24 @@ def stream_query_with_recovery(question, collection_name, max_retries, mode,
     stream_fn = get_rag_stream_query()
 
     def _inproc():
+        """第一/二层：进程内直连流式查询。
+
+        快（约 10 秒），因为复用了已经缓存的 embedding 模型和 Qdrant 连接。
+        被调用两次构成"原地重试"——瞬时错误大多第二次就好了。
+        """
         return stream_fn(question, collection_name=collection_name,
                          max_retries=max_retries, mode=mode,
                          dialog_turns=dialog_turns)
 
     def _subproc():
+        """第三层：隔离到子进程执行流式查询。
+
+        慢（约 100 秒，要重付一次模型加载与连接建立的成本），但换来两个好处：
+            1. 不受主进程已污染的状态影响（瞬时错误的根因常常还在主进程里）
+            2. 子进程即使崩掉（segfault 等），主进程 Streamlit 依然活着，
+               用户看到的是"这次查询失败"而不是"整个页面挂掉"
+        作为代价最高的兜底放在最后。
+        """
         return _stream_via_subprocess(question, collection_name, max_retries,
                                       mode, dialog_turns)
 
@@ -971,6 +1170,12 @@ def stream_query_with_recovery(question, collection_name, max_retries, mode,
 
 # === 主界面 ===
 st.title("🔍 DeepRAG v2.9 知识问答")
+
+st.caption(
+    "演示站点：知识库为个人整理的语料（心理学与人格分析方向，约 6100 条片段），"
+    "检索、出处引用与无证据拒答的链路与技术文档问答一致，可整库替换。"
+    "首次打开若遇到唤醒提示，约需 30 秒。"
+)
 
 # v2.8: 向量数据库健康检查（优先 Qdrant，回退 ChromaDB）
 def check_vector_db_health():
@@ -1017,11 +1222,22 @@ tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["💬 问答", "📜 历史记录"
 # ========================================
 # Tab 1: 💬 问答
 # ========================================
+# 整个应用的主战场，占本文件近三分之一。
+# 承担的职责：选库 + 选模式 → 收集问题（单次或队列）→ 调查询 → 流式渲染答案
+# → 展示 history 里的执行步骤 → 把结果写入会话状态供其他 Tab 使用。
+# 这里同时是三套容错机制的交汇点：前端鉴权闸门、瞬时 OS 错误重试/降级
+# （stream_query_with_recovery）、写保护拦截。
 with tab1:
     # 多轮会话：相关追问可借鉴前几轮答案（如 INTJ 堆栈一致性）
+    # 用 setdefault 式的初始化而不是直接赋值——直接赋值会在每次 rerun 时
+    # 把已有记忆清空（Streamlit 每次交互都重跑脚本，这一点极易踩坑）。
     if "dialog_turns" not in st.session_state:
         st.session_state["dialog_turns"] = []
 
+    # 两种输入模式的差别是「一次问一个」还是「攒一批再跑」：
+    #   单次查询 —— 主输入框 + 一个查询按钮，最常用
+    #   队列模式 —— 可以先录一批问题、逐个处理、中途还能追问
+    # 队列模式的存在是为了演示"批量评测"场景（对应 evaluation/ 下的批量脚本）。
     input_mode = st.radio(
         "输入模式",
         ["单次查询", "队列模式"],
@@ -1031,6 +1247,8 @@ with tab1:
         }.get(x, x),
         horizontal=True,
     )
+    # 默认开启流式：首字延迟体感差异极大。ReAct / 精准模式本身不支持流式，
+    # 勾了也会在下面的分支里被绕过（不是忽略，而是走各自专用的非流式路径）。
     use_stream = st.checkbox("流式输出", value=True)
     c_mem1, c_mem2 = st.columns([3, 1])
     with c_mem1:
@@ -1049,6 +1267,11 @@ with tab1:
         question = st.text_input("请输入问题", value="INTJ的主导功能是什么？")
 
     # === 队列模式（v2.9.2：完整增删改查 + 勾选处理）===
+    # 队列是"问题池 + 结果池"两个列表，都放在 session_state 里跨 rerun 存活。
+    # 三个状态键的职责：
+    #     q_queue      —— 待处理的问题列表
+    #     q_results    —— 已完成的问答结果
+    #     q_processing —— 是否正在跑批（用于禁用按钮，防止并发提交）
     if input_mode == "队列模式":
         # 初始化队列状态
         if "q_queue" not in st.session_state:
@@ -1061,6 +1284,21 @@ with tab1:
         # 添加问题（带去重 + 相似度检测 + 快速多次点击确认）
         def _text_similarity(a: str, b: str) -> tuple:
             """文本相似度（综合：Jaccard + 子串包含）
+
+            用来在往队列里加问题时提示"这条和已有的很像"，避免用户
+            无意中重复提问、白跑一轮 LLM。
+
+            两级判据，命中即返回：
+                1. 归一化后完全相同 → 1.0
+                2. 互为子串且长度比例够大 → 0.95（"包含关系"）
+                   阈值随短串长度变化：短串 ≥3 字要求占比 >30%，
+                   ≥2 字则要求 >50%——因为短串占一个长句的比例天然就小，
+                   用同一个阈值会把"你好"和"你好世界"这种误判成重复。
+                3. 都不命中 → 退到字符级 Jaccard 相似度
+
+            注意这是**中文场景的近似算法**：按单字拆集合而非分词，
+            所以语序不同但意思相同的句子会被判为不相似。用作提示足够，
+            不该拿它做去重判定。
 
             Returns:
                 (similarity: float, reason: str)
@@ -1362,6 +1600,11 @@ with tab1:
         st.stop()
 
     # === 单次查询模式 ===
+    # 查询按钮下的逻辑按"用哪条执行路径"分成三支，**顺序不能调换**：
+    #     1. 流式（use_stream 且 mode 不是 ReAct/精准）—— 体验最好，首选
+    #     2. 精准模式 —— 双 Agent 并行，本身就是非流式，必须单独处理
+    #     3. 其余（ReAct / 关掉流式）—— 走普通同步查询
+    # 判断顺序若反过来，ReAct 会先命中第 1 支而被当成流式跑，结果拿不到输出。
     if st.button("🚀 查询", type="primary"):
         # 确保索引（跳过已有数据的集合）
         indexer = get_indexer_cached(collection)
@@ -1383,10 +1626,16 @@ with tab1:
                 )
 
         # 重新加载配置
+        # 每次查询前 reload：侧边栏可能刚改过 LLM 后端 / Key / 模型名，而 config
+        # 模块是在导入时把这些读成模块级常量的，不 reload 就还在用旧值。
+        # 代价是每次查询多几十毫秒，换来"改了立刻生效"的一致性，值得。
         import importlib
         import src.config
         importlib.reload(src.config)
 
+        # 计时从**这里**开始，不含上面的索引与配置重载——
+        # 展示给用户的"耗时"应该是纯查询耗时，否则首次查询会把建索引的时间
+        # 也算进去，看起来像系统很慢。
         start_time = time.time()
         final_state = None
         collected_answer = ""
@@ -1467,6 +1716,10 @@ with tab1:
                 render_answer(collected_answer)
 
         except Exception as e:
+            # 错误处理是**双通道**的：
+            #   给用户 —— st.error 显示截断到 300 字的摘要 + 可展开的完整 traceback
+            #   给开发 —— 完整 traceback 追加写入 logs/query_errors.log
+            # 无头/真机环境下没有终端可看，不落盘就等于"报错了但查不到原因"。
             import traceback as _tb
             _err_msg = f"查询失败: {str(e)[:300]}"
             # 落盘完整 traceback，便于无头/真机环境下定位偶发错误
@@ -1518,9 +1771,21 @@ with tab1:
         is_refuse = no_knowledge or any(m in answer_text for m in refuse_marks)
 
         fact_ok = final_state.get("fact_check_passed", True)
+        # 2026-09-21 修复：区分「真的通过校验」与「校验压根没跑成」。
+        # fact_checker 产出 confidence（1.0=真校验 / 0.4=离线粗筛 / 0.0=没检查成），
+        # 但过去 build.py 未传递、此处又 default=True 兜底 ——
+        # 结果是"没校验成"被渲染成 ✅，并通过 1-hallucination_score 显示成高可信度
+        # （UNAVAILABLE_SCORE=0.2 → 0.8，即"未校验"显示 80% 可信度）。
+        _fc = final_state.get("fact_check_confidence", None)
+        fact_unchecked = _fc is not None and float(_fc) <= 0.0
         if is_refuse or relevant_count <= 0:
             credibility = 0.0
             cred_delta = "无可靠依据"
+            cred_delta_color = "inverse"
+        elif fact_unchecked:
+            # 没检查成 ≠ 通过：按"未校验"处理，不给正面信号
+            credibility = min(0.50, max(0.0, 1.0 - halluc_score))
+            cred_delta = "事实校验未完成"
             cred_delta_color = "inverse"
         elif fact_ok is False:
             # 事实校验未通过：可信度上限压到 50%
@@ -1680,6 +1945,9 @@ with tab1:
 # ========================================
 # Tab 2: 📜 历史记录
 # ========================================
+# 只读视图：浏览本会话已完成的问答（问题 / 答案 / 引用 / 耗时）。
+# 数据源是 st.session_state，**不落库**——刷新页面即清空。
+# 清空历史属于破坏性操作，按项目规范必须配确认 checkbox（见本 Tab 下方）。
 with tab2:
     st.header("📜 问答历史")
 
@@ -1744,12 +2012,17 @@ with tab2:
                     mc1.metric("可信度", f"{hist_cred:.0%}")
                     mc2.metric("引用数", len(metrics.get("citations", [])))
                     mc3.metric("相关文档", metrics.get("relevant_count", 0))
-                    mc4.metric("事实校验", "✅" if metrics.get("fact_check_passed", True) else "❌")
+                    mc4.metric("事实校验", _fc_label(metrics))
 
 
 # ========================================
 # Tab 3: 🗄️ 向量DB管理
 # ========================================
+# 这是全应用**唯一会写向量库的地方**，因此也是风险最集中的一处：
+#     · 上传索引   —— 走 uploadable_types 白名单 + upload_batch_signature 去重
+#     · 写保护     —— proj_* 库默认只读，需 ALLOW_WRITE_PROJ=true 才放行
+#     · 删除集合   —— 破坏性操作，必须确认
+# 改这个 Tab 时请优先考虑"误操作会造成什么"，而不是"功能全不全"。
 with tab3:
     st.header("🗄️ 向量数据库管理")
 
@@ -1824,6 +2097,10 @@ with tab3:
 # ========================================
 # Tab 4: 📊 评估报告
 # ========================================
+# 展示 evaluation/ 产出的历史评测报告（多学科 / 意图 / E2E 等）。
+# 注意**口径**：这些都是自建题集 + 离线启发式评分，不是官方 RAGAS 云分数、
+# 也不是生产 SLA。展示时必须带上题集规模与口径说明，否则数字会被误读成
+# "通用准确率"——这是项目明确禁止的说法（见 面试/00_口径真相源）。
 with tab4:
     st.header("📊 评估报告")
 
@@ -2074,6 +2351,10 @@ with tab4:
 # ========================================
 # Tab 5: 🧪 测试集
 # ========================================
+# 管理评测用的题集（浏览 / 增删 / 触发跑分）。与 Tab 4 是一对：
+# 本 Tab 负责"题目"，Tab 4 负责"成绩"。
+# 在这里改动题集会直接影响评测口径，所以增删题目的操作要有明确反馈，
+# 不能静默生效。
 with tab5:
     st.header("🧪 测试集管理")
 
@@ -2151,6 +2432,10 @@ with tab5:
 # ========================================
 # Tab 6: 📕 错题集
 # ========================================
+# 把低质量回答记下来并按错误类型归类，支持标记修正。
+# 它的价值不在界面本身，而在于**把失败案例变成可复盘的资产**：
+# 评测分数只告诉你"错了多少"，错题集才告诉你"错在哪类"。
+# 后端是 src/agents/error_book.py。
 with tab6:
     st.header("📕 错题集")
     st.caption("记录低质量回答，按错误类型分类，支持标记修正")
@@ -2221,7 +2506,7 @@ with tab6:
                     else:
                         err_cred = 1 - err_halluc
                     em3.metric("可信度", f"{err_cred:.0%}")
-                    em4.metric("事实校验", "✅" if metrics.get("fact_check_passed", True) else "❌")
+                    em4.metric("事实校验", _fc_label(metrics))
 
                 if corrected:
                     st.success(f"**已修正**: {rec.get('correction', '')}")

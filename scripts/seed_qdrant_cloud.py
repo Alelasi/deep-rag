@@ -20,11 +20,29 @@
     ChromaDB 数据源额外：
     CHROMA_SERVER_HOST — ChromaDB 服务器地址（默认 localhost）
     CHROMA_SERVER_PORT — ChromaDB 服务器端口（默认 8000）
+
+────────────────────────────────────────────────────────────────────
+用途：为 Railway 部署准备云端向量库
+────────────────────────────────────────────────────────────────────
+项目部署到 Railway 时没有本地磁盘可放 Qdrant 数据，所以改用 Qdrant Cloud：
+本脚本负责把本地已有的向量数据整批上传上去，让云端实例启动即有数据可用。
+
+两个数据源的分工：
+    qdrant   —— 从本地 Qdrant 导出（当前主路径）
+    chromadb —— 从 Chroma 服务器导出（早期路径；注意它走 HttpClient，
+                遵守项目的 Chroma 安全约束，没有用 PersistentClient）
+
+⚠️ 三个必填环境变量（QDRANT_CLOUD_URL / QDRANT_CLOUD_KEY /
+   QDRANT_COLLECTION）缺一不可，缺了会直接报错退出而不是静默跳过——
+   数据上传这种事，静默失败比报错危险得多。
+
+⚠️ 这是**写远端**的操作：会把数据推到 Qdrant Cloud 上。重复运行前先确认
+   目标 collection 会不会被覆盖（脚本用 uuid 生成点 ID，同名点会按 ID 覆盖）。
 """
 import os
 import sys
 import time
-import uuid
+import uuid  # 用于生成云端点的唯一 ID
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -36,7 +54,12 @@ def _read_from_qdrant(local_path, source_collection):
     from qdrant_client import QdrantClient
 
     print(f"  连接本地 Qdrant: {local_path}")
-    client = QdrantClient(path=local_path)
+    # 本地库是 server 模式建的（segments + wal），local 模式读不了，
+    # 传 http(s) 地址时按远端客户端连（先起一个本地 qdrant 容器挂载该目录）。
+    if str(local_path).startswith(("http://", "https://")):
+        client = QdrantClient(url=local_path)
+    else:
+        client = QdrantClient(path=local_path)
 
     collections = [c.name for c in client.get_collections().collections]
     print(f"  本地 collections: {collections}")
