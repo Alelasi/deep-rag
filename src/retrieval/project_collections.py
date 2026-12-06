@@ -58,7 +58,8 @@ def resolve_collection(project_or_collection: Optional[str] = None) -> str:
     legacy = {
         "default": DEFAULT_COLLECTION,
         "knowledge_base": DEFAULT_COLLECTION,
-        "general_kb": "proj_zhesi",
+        # general_kb 现在是现役演示库名，不再重定向到 proj_zhesi（该库已不存在）
+        "general_kb": "general_kb",
         "psychology_kb": "proj_psychology",
     }
     return legacy.get(key, key)

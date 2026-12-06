@@ -40,12 +40,16 @@ DOMAIN_KEYWORDS = {
 }
 
 # 域 → 优先 collection（与 build 脚本一致）
+# general_kb 放每个域的首位：当前单库部署（本地 qdrant_storage 与 Qdrant Cloud
+# 演示实例）只有这一个库，不含 proj_* 系列。若不放首位，任何域问题都会被
+# 路由到不存在的 proj_xxx，检索为空后触发"域不匹配"拒答。
+# 多库部署时把 general_kb 从这里移除、恢复 proj_* 顺序即可。
 DOMAIN_COLLECTIONS = {
-    "psychology": ["proj_psychology", "proj_work"],
-    "thesis": ["proj_thesis", "proj_work"],
-    "work": ["proj_work", "proj_zhesi"],
-    "social": ["proj_social", "proj_work"],
-    "ideas": ["proj_ideas", "proj_work"],
+    "psychology": ["general_kb", "proj_psychology", "proj_work"],
+    "thesis": ["general_kb", "proj_thesis", "proj_work"],
+    "work": ["general_kb", "proj_work", "proj_zhesi"],
+    "social": ["general_kb", "proj_social", "proj_work"],
+    "ideas": ["general_kb", "proj_ideas", "proj_work"],
 }
 
 # 明显「人格类型代码」单独加强（避免被误判为普通英文）
@@ -56,7 +60,21 @@ _TYPE_CODE = re.compile(
 
 
 def detect_domains(question: str) -> List[str]:
-    """返回匹配到的域列表（按命中强度粗排）。"""
+    """返回匹配到的域列表（按命中强度从高到低）。
+
+    打分规则（纯规则、零 LLM，毫秒级）：
+        · 命中人格类型码（INTJ/ENFP…）→ psychology 直接 +5
+          单列一条是因为这类问题最容易被误路由——"INTJ" 在通用关键词表里
+          只是几个字母，但对人格领域是决定性信号。
+        · ASCII 关键词命中 → 长度 ≤4 的 +2，更长的 +1
+          （短码如 mbti/intj/ni/te 是领域的核心标识，权重给高些；
+           长词组多为顺带提及，给 +1）
+        · 中文关键词命中 → 一律 +2（中文没有词边界问题，命中即较可信）
+
+    中英文用不同匹配方式：ASCII 走 lower() 后子串匹配，中文直接子串匹配。
+    不做词边界判断，宁可过度命中——路由错了还有下游的
+    collection_conflicts_with_query 和 _guard_domain_mismatch 兜底。
+    """
     if not question:
         return []
     q = question.strip()
@@ -147,7 +165,23 @@ def collection_conflicts_with_query(
 
 
 def docs_match_query_domain(question: str, docs: list, min_hits: int = 1) -> bool:
-    """粗检：检索到的文档是否至少沾边问题域关键词。"""
+    """粗检：检索到的文档是否至少沾边问题域关键词。
+
+    这是 _guard_domain_mismatch 判"是否答非所问"的唯一依据，所以两个方向的
+    误判都要防：
+        · 判太严 → 正常问题被拒答（伤害体验）
+        · 判太松 → 论文库答人格问题照样放行（伤害正确性，这才是它存在的理由）
+
+    因此设计了三条宽松处理：
+        1. 问题域识别不出（domains 为空）→ 直接放行，不拒
+           （判不了就不罚，拒答成本高于放行）
+        2. 只取前 2 个域 × 每域前 20 个关键词，避免关键词表过宽导致
+           "随便什么文档都能命中"
+        3. 只看文档前 8 篇、正文整体做子串匹配——够用即可，不必精确
+
+    类型码问题额外补一组词（人格/功能/MBTI…）：因为文档里往往写的是
+    "主导功能"而不是 "INTJ"，只按类型码匹配会全数落空。
+    """
     domains = detect_domains(question)
     if not domains:
         return True  # 无法判断则放行

@@ -91,3 +91,6 @@ docs/session-digests/
 # 重构项目的中间产物（审查分包/诊断日志/结构图/审计记录，脚本可再生，不入库）
 docs/review_packages/
 docs/DIAGNOSTIC_LOGS_2026-11-22.md
+
+# 本地下载的 embedding 模型（约 350MB，不入库；需要时按部署文档从 ModelScope 拉取）
+models/
