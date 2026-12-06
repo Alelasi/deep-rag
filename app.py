@@ -1264,7 +1264,7 @@ with tab1:
 
     # 单次查询模式才显示主输入框
     if input_mode == "单次查询":
-        question = st.text_input("请输入问题", value="INTJ的主导功能是什么？")
+        question = st.text_input("请输入问题", value="荣格八维中 Ni 与 Ne 的核心差异，以及两者在决策中的典型表现？")
 
     # === 队列模式（v2.9.2：完整增删改查 + 勾选处理）===
     # 队列是"问题池 + 结果池"两个列表，都放在 session_state 里跨 rerun 存活。
@@ -2120,7 +2120,7 @@ with tab4:
 
     # 单次评估
     st.subheader("🔬 单次查询评估")
-    eval_question = st.text_input("输入评估问题", value="INTJ的主导功能是什么？", key="eval_q")
+    eval_question = st.text_input("输入评估问题", value="荣格八维中 Ni 与 Ne 的核心差异，以及两者在决策中的典型表现？", key="eval_q")
 
     if st.button("运行评估"):
         # 确保索引（跳过已有数据的集合）
@@ -2224,7 +2224,7 @@ with tab4:
     with judge_col1:
         judge_question = st.text_input(
             "输入评测问题",
-            value="INTJ的主导功能是什么？",
+            value="荣格八维中 Ni 与 Ne 的核心差异，以及两者在决策中的典型表现？",
             key="judge_q",
             help="LLM裁判将从5个维度评估答案质量",
         )

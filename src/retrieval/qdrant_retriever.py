@@ -9,7 +9,7 @@ import hashlib
 import logging
 from typing import Dict, List, Optional
 
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client.models import Distance, NearestQuery, PointStruct, VectorParams
 
 from src.retrieval.project_collections import DEFAULT_COLLECTION, resolve_collection
 from src.retrieval.qdrant_client_factory import get_qdrant_client
@@ -32,6 +32,18 @@ class QdrantRetriever:
     """单 collection 检索器；客户端由工厂共享。"""
 
     def __init__(self, collection_name: str = DEFAULT_COLLECTION, client=None):
+        """初始化检索器，并把目标集合准备到可用状态。
+
+        collection_name 先过 resolve_collection 归一化：调用方可以传
+        work / proj_work / default 这类别名，统一映射成真实集合名。
+
+        name 字段是**为兼容旧 Chroma 接口**保留的——历史代码按 .name 读取集合名，
+        两个字段值相同但语义不同，新增代码请统一用 collection_name。
+
+        client 允许外部注入（测试时可传 mock 客户端）；不传则取全局单例。
+        构造末尾调用 _ensure_collection()，保证集合一定存在才返回，
+        避免调用方拿到一个"能构造但不能用"的对象。
+        """
         # 支持 work / proj_work / default 等别名
         self.collection_name = resolve_collection(collection_name)
         self.name = self.collection_name  # 兼容旧 Chroma 接口字段
@@ -83,9 +95,13 @@ class QdrantRetriever:
 
     def search(self, query_embedding: List[float], top_k: int = 5) -> List[Dict]:
         """向量检索，返回统一文档字典列表。"""
+        # 必须包成 NearestQuery：Qdrant 1.20+ 服务端会把裸数组 query
+        # 当成 multivector 解析，直接返回 400 "Conversion between multi and
+        # regular vectors failed"。客户端 1.18 的 query_points 默认发裸数组，
+        # 所以这里显式指定 nearest，两边版本都能正常检索。
         results = self.client.query_points(
             collection_name=self.collection_name,
-            query=query_embedding,
+            query=NearestQuery(nearest=query_embedding),
             limit=top_k,
             with_payload=True,
             with_vectors=False,
