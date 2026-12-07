@@ -36,7 +36,7 @@ psutil>=5.9.0
 # 云端无 GPU，必须用 CPU 版 torch；不指定索引会拉 2.5GB 的 CUDA 版，构建超时
 --extra-index-url https://download.pytorch.org/whl/cpu
 qdrant-client==1.18.0
-torch==2.6.0+cpu
+torch==2.15.0+cpu
 sentence-transformers==5.6.0
 # psycopg2-binary>=2.9.0
 # pgvector>=0.2.0

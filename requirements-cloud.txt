@@ -21,7 +21,7 @@ rank-bm25==0.2.2
 # 不写 +cpu 会拉到 cu124 版（约 2.5GB 下载），Streamlit Cloud 构建大概率超时。
 # CPU 版约 180MB，装完运行时内存 1.2–1.5GB，在 2.7GB 上限内。
 --extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.6.0+cpu
+torch==2.15.0+cpu
 sentence-transformers==5.6.0
 
 # ---- 基础 ----
