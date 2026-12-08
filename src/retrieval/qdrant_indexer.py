@@ -300,7 +300,10 @@ class QdrantIndexer:
         exts = _active_exts()
         return [
             fp for fp in sorted(path.rglob("*"))
-            if fp.is_file() and fp.suffix.lower() in exts and not fp.name.startswith(".")
+            if fp.is_file()
+            and fp.suffix.lower() in exts
+            and not fp.name.startswith(".")
+            and not fp.name.startswith("~$")  # Word/Excel 打开时生成的临时锁文件，解析必失败
         ]
 
     def _collect_chunks_ex(
@@ -352,7 +355,11 @@ class QdrantIndexer:
             from src.observability.pii import redact_text as _redact
         for i in range(0, total, batch_size):
             batch = chunks[i:i + batch_size]
-            texts = [_redact(c["content"]) for c in batch] if _redact else [c["content"] for c in batch]
+            texts = [
+                (_redact(str(c.get("content") or "")) if _redact else str(c.get("content") or ""))
+                or "（空片段）"
+                for c in batch
+            ]
             try:
                 embeddings = embedder.encode(texts).tolist()
             except Exception as e:
