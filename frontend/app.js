@@ -513,6 +513,8 @@ function renderTrace(steps, conflicts) {
 }
 
 function finishTurn(turn, payload, record = true) {
+  // 收尾前掐掉未执行的合并帧，否则纯文本会盖掉刚渲染好的 markdown
+  if (_rafId) { cancelAnimationFrame(_rafId); _rafId = 0; }
   clearInterval(turn._timer);
   const { head, live, body, extra } = turnParts(turn);
   const cites = payload.citations || [];
@@ -653,12 +655,8 @@ async function askOnce(question, turn) {
       } else if (ev.type === "token") {
         if (live) live.dataset.phase = "生成";
         answer += ev.content || "";
-        // 流式阶段按纯文本铺，别逐 token 重跑 markdown：
-        // 半截 markdown 会把每段都包成 <p>，屏上就是一大片空行，而且每来一个 token 全文重排
-        bodyEl.textContent = answer;
-        bodyEl.classList.add("streaming");
-        // 只在用户还贴着底部时才跟着滚；向上翻看时别再把人拽回去
-        if (state.stick) stickToBottom();
+        // 按帧合并渲染：逐 token 写 DOM 会卡，纯文本铺又避免半截 markdown 被包成空段落
+        queueAnswerRender(bodyEl, answer);
       } else if (ev.type === "step") {
         if (live) live.dataset.phase = "校验";
       } else if (ev.type === "warning") {
@@ -722,6 +720,23 @@ async function sendQuestion(question) {
    否则粘进来的长文里每一处换行都会变成一次独立提问。 */
 /* 实际滚动的是整页还是 #chat 取决于容器高度：
    .app 用 min-height:100vh，内容一长就由 document 滚，只盯 #chat 会盯错对象。 */
+/* 流式渲染节流：模型一秒能推几十个 token，每个都写 DOM 再滚一次会明显卡。
+   合并到每帧一次，肉眼上还是连续出字。 */
+let _pendingText = "";
+let _rafId = 0;
+
+function queueAnswerRender(bodyEl, text) {
+  _pendingText = text;
+  if (_rafId) return;
+  _rafId = requestAnimationFrame(() => {
+    _rafId = 0;
+    if (!bodyEl) return;
+    bodyEl.textContent = _pendingText;
+    bodyEl.classList.add("streaming");
+    if (state.stick) stickToBottom();
+  });
+}
+
 function chatScroller() {
   const box = $("#chat");
   if (!box) return document.scrollingElement || document.documentElement;
