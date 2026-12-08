@@ -8,14 +8,14 @@ const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const LS = {
   key: "deeprag.apiKey",
   theme: "deeprag.theme",
-  coll: "deeprag.collection",
+  coll: "deeprag.collection.v2",
   profile: "deeprag.profile",
 };
 
 const state = {
   apiKey: localStorage.getItem(LS.key) || "",
   theme: localStorage.getItem(LS.theme) || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"),
-  collection: localStorage.getItem(LS.coll) || "general_kb",
+  collection: localStorage.getItem(LS.coll) || "multidisc_kb",
   profile: localStorage.getItem(LS.profile) || "balanced",
   streaming: true,
   memory: false,
