@@ -344,10 +344,17 @@ class QdrantIndexer:
         added = 0
         project = self._target_collection()
         embedder = self._get_embedder()
+        # 入库前脱敏：面经与人事文档里常有第三方手机号、身份证号，
+        # 存进向量库就等于随时可能被问答原文引用出来。INDEX_PII_REDACT=false 可关。
+        scrub = os.getenv("INDEX_PII_REDACT", "true").lower() != "false"
+        _redact = None
+        if scrub:
+            from src.observability.pii import redact_text as _redact
         for i in range(0, total, batch_size):
             batch = chunks[i:i + batch_size]
+            texts = [_redact(c["content"]) for c in batch] if _redact else [c["content"] for c in batch]
             try:
-                embeddings = embedder.encode([c["content"] for c in batch]).tolist()
+                embeddings = embedder.encode(texts).tolist()
             except Exception as e:
                 logger.error(f"[QdrantIndexer] 批次嵌入失败（跳过 {len(batch)} 块）: {e}")
                 raise
@@ -368,7 +375,7 @@ class QdrantIndexer:
             for attempt in range(1, _MAX_RETRIES + 1):
                 try:
                     self.retriever.add_documents(
-                        documents=[c["content"] for c in batch],
+                        documents=texts,
                         embeddings=embeddings,
                         metadatas=metadatas,
                         ids=[c["doc_id"] for c in batch],
