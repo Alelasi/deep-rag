@@ -163,6 +163,10 @@ def _peek_cached_bm25(collection_name: str):
             with open(cache_path, "rb") as f:
                 data = pickle.load(f)
             if _time.time() - data["timestamp"] < _cache._CACHE_TTL * _cache._DISK_TTL_MULTIPLIER:
+                # 写回内存：11 万块的 BM25 缓存约 230MB，每次请求都从磁盘反序列化
+                # 会让搜索白白多花十几秒
+                with _cache._cache_lock:
+                    _cache._bm25_cache[collection_name] = (data["bm25"], _time.time())
                 return data["bm25"]
     except Exception as e:  # noqa: BLE001 — 纯优化路径，失败即回落纯向量
         log.debug("[Enhanced Retriever] BM25 缓存探测失败: %s", e)
