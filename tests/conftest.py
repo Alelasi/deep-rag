@@ -97,6 +97,62 @@ def chroma_reachable() -> bool:
         return False
 
 
+def lm_studio_reachable() -> bool:
+    """探测 LM Studio 本地服务（默认 1234）。"""
+    import socket
+
+    host = os.getenv("LM_STUDIO_HOST", "127.0.0.1")
+    port = int(os.getenv("LM_STUDIO_PORT", "1234"))
+    try:
+        with socket.create_connection((host, port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+# 依赖 LM Studio 本地模型的测试：服务没开时 skip，别拿"连接被拒"当失败
+LM_STUDIO_DEPENDENT = {"test_agent_complete"}
+
+
+# 全局 LLM 配置快照：历史上有用例把 backend 换成 LM Studio 或打开模型路由，
+# 后面的真实链路用例就打到了不存在的服务上。每个用例结束恢复原值。
+_LLM_CONFIG_KEYS = (
+    "LLM_BACKEND",
+    "LLM_MODEL",
+    "LLM_BASE_URL",
+    "LLM_API_KEY",
+    "ENABLE_MODEL_ROUTING",
+    "MODEL_CANDIDATES",
+)
+
+
+@pytest.fixture(autouse=True)
+def _restore_llm_config():
+    try:
+        import src.config as cfg
+    except Exception:
+        yield
+        return
+    snap_cfg = {k: getattr(cfg, k, None) for k in _LLM_CONFIG_KEYS}
+    snap_env = {
+        k: v
+        for k, v in os.environ.items()
+        if k in _LLM_CONFIG_KEYS or k.endswith("_API_KEY")
+    }
+    yield
+    for k, v in snap_cfg.items():
+        setattr(cfg, k, v)
+    # test_v2_4_react 会 pop 掉 ZHIPU_API_KEY 并把 backend 设成 none 来测降级，
+    # 不还原的话后面 reload config 的用例就全打空了
+    for k in [
+        k
+        for k in os.environ
+        if (k in _LLM_CONFIG_KEYS or k.endswith("_API_KEY")) and k not in snap_env
+    ]:
+        os.environ.pop(k, None)
+    os.environ.update(snap_env)
+
+
 # 依赖 Chroma HttpClient 的测试（本地无 Chroma 服务时应 skip，而非 fail）
 CHROMA_DEPENDENT = {
     "test_agentic_rag_agent",
@@ -108,6 +164,13 @@ def pytest_collection_modifyitems(config, items):
     """CI 自动跳过需要外部服务的测试模块；
     Chroma 依赖模块在本地无 Chroma 服务时也自动跳过（避免无谓失败）。"""
     skip_external = pytest.mark.skip(reason="无外部服务（Chroma/CI），跳过")
+
+    # 收集阶段有些诊断脚本在模块顶层就把 ENABLE_MODEL_ROUTING 打开、
+    # MODEL_CANDIDATES 写成假 provider（import 副作用，不是用例行为）。
+    # 测试体里 reload(config) 会读到这些值，于是去请求不存在的模型服务。
+    # 这里统一归位到 .env 的口径。
+    os.environ["ENABLE_MODEL_ROUTING"] = "false"
+    os.environ.pop("MODEL_CANDIDATES", None)
 
     # 这些测试文件需要真实 ChromaDB/Qdrant/Ollama/LM Studio/数据文件
     external_markers = [
@@ -132,8 +195,13 @@ def pytest_collection_modifyitems(config, items):
     ]
 
     chroma_up = chroma_reachable()
+    lm_up = lm_studio_reachable()
     for item in items:
         module_name = item.module.__name__.split(".")[-1]
+        # 本地没起 LM Studio 时，这些用例连的是 1234，直接 skip
+        if module_name in LM_STUDIO_DEPENDENT and not lm_up:
+            item.add_marker(pytest.mark.skip(reason="LM Studio 未启动（默认 1234），跳过"))
+            continue
         # 演示模拟套件（数字硬编码）不计入绿层，显式跳过
         if module_name in DEMO_FAKE_GREEN:
             item.add_marker(pytest.mark.skip(reason="演示模拟套件，数字为硬编码假设，不计入测试绿层"))
