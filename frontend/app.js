@@ -21,7 +21,10 @@ const state = {
   memory: false,
   queueMode: false,
   memoryBank: [],
+  session: [],
+  restored: false,
   busy: false,
+  stick: true,
   user: "",
   authEnabled: true,
   authMode: "login",
@@ -509,7 +512,7 @@ function renderTrace(steps, conflicts) {
   return `<details class="trace"><summary>执行轨迹（${(steps || []).length} 步）</summary><ol>${list}</ol></details>`;
 }
 
-function finishTurn(turn, payload) {
+function finishTurn(turn, payload, record = true) {
   clearInterval(turn._timer);
   const { head, live, body, extra } = turnParts(turn);
   const cites = payload.citations || [];
@@ -520,6 +523,9 @@ function finishTurn(turn, payload) {
   body.innerHTML = mdLite(payload.content || payload.answer || "（空答案）");
   extra.innerHTML = credibilityBanner(payload, cites) + renderCitations(cites) + renderTrace(payload.history, payload.conflicts);
   loadSuggestions();
+  if (record) rememberTurn(turn, payload);
+  // markdown 重排后高度会变，贴着底部时补一次对齐
+  if (state.stick) stickToBottom();
 }
 
 function failTurn(turn, msg) {
@@ -528,6 +534,61 @@ function failTurn(turn, msg) {
   head.textContent = "失败";
   if (live) live.textContent = "中断";
   body.innerHTML = `<div class="errbox">${esc(msg)}</div>`;
+}
+
+/* ── 会话持久化 ───────────────────────────────────────
+   刷新页面后当前会话要还在，跟 Web AI 一样；点「新会话」才清空。 */
+const LS_SESSION = "deeprag.session.v1";
+
+function sessionKey() {
+  return `${LS_SESSION}.${state.user || "local"}`;
+}
+
+function saveSession() {
+  try { localStorage.setItem(sessionKey(), JSON.stringify(state.session.slice(-40))); } catch (_) {}
+}
+
+function rememberTurn(turn, payload) {
+  const q = (turn.querySelector(".ask") || {}).textContent || "";
+  if (!q) return;
+  state.session.push({
+    q,
+    payload: {
+      content: payload.content || payload.answer || "",
+      citations: payload.citations || [],
+      model: payload.model || "",
+      elapsed_ms: payload.elapsed_ms || 0,
+      no_knowledge: !!payload.no_knowledge,
+      mode: payload.mode || "",
+    },
+  });
+  if (state.session.length > 40) state.session.shift();
+  saveSession();
+}
+
+function restoreSession() {
+  try {
+    state.session = JSON.parse(localStorage.getItem(sessionKey()) || "[]") || [];
+  } catch (_) { state.session = []; }
+  for (const item of state.session) {
+    const turn = newTurn(item.q);
+    finishTurn(turn, item.payload || {}, false);
+  }
+  stickToBottom();
+}
+
+function clearSession() {
+  state.session = [];
+  try { localStorage.removeItem(sessionKey()); } catch (_) {}
+  const box = $("#chat");
+  box.querySelectorAll(".turn").forEach((el) => el.remove());
+  if (!box.querySelector(".empty")) {
+    box.innerHTML = `<div class="empty" id="chat-empty">
+      <p class="empty-title">还没有对话</p>
+      <p class="empty-sub">先问一句，之后这里会根据你的历史给出可复用的追问。</p>
+    </div>`;
+  }
+  $("#q").focus();
 }
 
 function effectiveQuestion(q) {
@@ -596,7 +657,8 @@ async function askOnce(question, turn) {
         // 半截 markdown 会把每段都包成 <p>，屏上就是一大片空行，而且每来一个 token 全文重排
         bodyEl.textContent = answer;
         bodyEl.classList.add("streaming");
-        turn.scrollIntoView({ block: "end", behavior: "smooth" });
+        // 只在用户还贴着底部时才跟着滚；向上翻看时别再把人拽回去
+        if (state.stick) stickToBottom();
       } else if (ev.type === "step") {
         if (live) live.dataset.phase = "校验";
       } else if (ev.type === "warning") {
@@ -620,6 +682,7 @@ async function askOnce(question, turn) {
 async function sendQuestion(question) {
   const q = String(question || "").trim();
   if (!q || state.busy) return;
+  state.stick = true;
   state.busy = true;
   state.abortCtrl = new AbortController();
   const ctrl = state.abortCtrl;
@@ -657,6 +720,26 @@ async function sendQuestion(question) {
 /* 队列切分：一段连续文字算一条问题。
    只有「空行分隔」或者「每行都以问号结尾」才拆成多条，
    否则粘进来的长文里每一处换行都会变成一次独立提问。 */
+/* 实际滚动的是整页还是 #chat 取决于容器高度：
+   .app 用 min-height:100vh，内容一长就由 document 滚，只盯 #chat 会盯错对象。 */
+function chatScroller() {
+  const box = $("#chat");
+  if (!box) return document.scrollingElement || document.documentElement;
+  return box.scrollHeight - box.clientHeight > 8
+    ? box
+    : document.scrollingElement || document.documentElement;
+}
+
+function stickToBottom() {
+  const sc = chatScroller();
+  sc.scrollTop = sc.scrollHeight;
+}
+
+function trackStick() {
+  const sc = chatScroller();
+  state.stick = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
+}
+
 function splitQueue(text) {
   const raw = String(text == null ? "" : text).replace(/\r\n?/g, "\n");
   const paras = raw.split(/\n[ \t]*\n/).map((s) => s.trim()).filter(Boolean);
@@ -1120,6 +1203,10 @@ function wire() {
 
   $("#stop").onclick = () => { if (state.abortCtrl) state.abortCtrl.abort("user"); };
   $("#queue-input").addEventListener("input", renderQueuePreview);
+  // 往上翻看历史对话时记下来，别让流式输出把人拽回底部。
+  // scroll 不冒泡，用捕获阶段才收得到 #chat 和外层 document 的滚动。
+  document.addEventListener("scroll", trackStick, { passive: true, capture: true });
+  $("#btn-new-chat").onclick = () => { clearSession(); toast("已开新会话"); };
   $("#queue-run").onclick = runQueue;
   $("#queue-clear").onclick = () => { $("#queue-input").value = ""; $("#queue-list").innerHTML = ""; $("#queue-note").textContent = ""; };
 
@@ -1194,6 +1281,10 @@ function startApp() {
   $("#pill-user").textContent = state.user === "local" ? "本地模式" : state.user;
   $("#side-user").textContent = state.user === "local" ? "本地" : state.user;
   refreshStatus();
+  if (!state.restored) {
+    state.restored = true;
+    restoreSession();
+  }
   loadSuggestions();
   if (!state.started) {
     state.started = true;
