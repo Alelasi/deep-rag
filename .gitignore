@@ -101,3 +101,6 @@ models/
 _verify.py
 test_retrieval_results.json
 .qdrant-initialized
+
+# Qdrant 快照（单库近 1GB，不入版本库）
+snapshots/
