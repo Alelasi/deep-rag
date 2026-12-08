@@ -1,5 +1,17 @@
 """Matryoshka + RQ RAG - 96:1压缩 + 90%准确率
 
+⚠️ 当前**跑不起来**（2026-09-20 核实）：
+    第 22 行 `from src.rq_compressor import RQCompressor` 指向的模块
+    在 src/ 下不存在——RQCompressor 的实际位置是同目录的
+    scripts/experiments/rq_compressor.py。
+    （语法没问题，import 时才报 ModuleNotFoundError。）
+
+📌 口径提醒：标题里的 "96:1压缩 / 90%准确率" 是**该实验当时的测量结果**，
+    属历史存档；方案未进生产链路。对外引用需说明来源与时间。
+
+    另注意 "90%准确率" 的基准不明确（相对什么而言？在哪个题集上？），
+    原始记录里没有交代——这类数字引用时要么补齐基准，要么不用。
+
 组合方案：
 1. Matryoshka: 384维 → 64维（6:1）
 2. RQ量化: 64维 → 16 bytes（16:1）
@@ -23,6 +35,12 @@ from src.rq_compressor import RQCompressor
 
 
 class MatryoshkaRQRAG:
+    """Matryoshka 降维 + RQ（残差量化）组合的压缩 RAG 实现。
+
+    与 PQ 版的差别只在第二步的量化算法：RQ 用多层残差逼近，
+    在同等码长下通常比 PQ 精度更好，代价是编码/解码更慢。
+    两个脚本结构基本对称，可对照阅读。
+    """
     """Matryoshka + RQ 极致压缩RAG（96:1 + 90%准确率）"""
 
     def __init__(

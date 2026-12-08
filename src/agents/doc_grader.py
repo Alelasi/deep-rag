@@ -92,6 +92,17 @@ def grade_documents(question: str, documents: list[Document]) -> list[GradedDocu
     # v2.8.2: 单次LLM调用评分所有文档（think模式由全局开关控制，评分始终禁用思考）
     @retry_with_backoff(max_retries=3, base_delay=1.5)
     def _invoke_batch():
+        """发起一次 LLM 调用，让它给全部文档打分并返回原始文本。
+
+        为什么内嵌成闭包而不是独立函数：它捕获了外层已经拼好的 SYSTEM_PROMPT
+        和 prompt（含全部文档正文），做成独立函数就得把这两大段字符串再传一遍。
+        外层套了指数退避重试（3 次，起始 1.5 秒）——评分调用失败会让整条
+        CRAG 纠错链路失去判据，所以这里必须重试而不是直接放弃。
+
+        后端分流（ollama / 其他）在函数内部判断：这是全项目唯一一处需要在
+        调用点区分 ollama 与 OpenAI 兼容后端的地方，因为 ollama_helper 的
+        入参格式与其他 SDK 不同。
+        """
         from src.config import LLM_BACKEND, LLM_MODEL
         if LLM_BACKEND == "ollama":
             from src.llm.ollama_helper import ollama_chat

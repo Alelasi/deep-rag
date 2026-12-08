@@ -2,6 +2,21 @@
 DeepRAG Function Calling 模式（v2.9新增，从 god-module src/graph.py 抽出）
 
 使用原生 Function Calling 让 LLM 自主决策调用工具，替代 ReAct 模式的文本 JSON 解析方式。
+
+来由与取舍：ReAct 模式要求模型把决策写成 JSON 文本，再靠正则解析出来——
+一旦模型多写一句解释或漏个引号，解析就崩。Function Calling 把这个约定
+下沉到模型 API 层：模型直接返回结构化的 tool_calls，**不用解析自然语言**。
+v2.9 因此把它作为 ReAct 的替代方案。
+
+代价：依赖模型/网关对 tool calling 的支持。后端不支持时会走
+get_llm_with_fallback() 的降级分支，退回 enhanced 模式（见
+function_calling_query 开头的 llm is None 判断）。
+
+与另外两种模式的对比：
+    Pipeline（build.py）        —— 顺序固定，节点间流转由代码写死
+    ReAct（react.py）           —— 模型用文本 JSON 选下一步
+    Function Calling（本文件）  —— 模型用原生 tool_calls 选下一步
+后两者都是"模型自主决策"，差别只在决策的传输格式。
 """
 import logging
 

@@ -325,7 +325,9 @@ def get_cached_documents(collection_name: str, fetcher_fn: Callable[[], Any]) ->
             ts = doc_data["timestamp"]
             if now - ts < _CACHE_TTL * _DISK_TTL_MULTIPLIER:  # 磁盘缓存 TTL 更长（24小时）
                 with _cache_lock:
-                    _doc_cache[collection_name] = (docs, ts)
+                    # 内存 TTL 从“这次读出来”算起。沿磁盘里的旧 ts 会让内存缓存
+                    # 下一次调用就判过期，反复反序列化同一份磁盘文件
+                    _doc_cache[collection_name] = (docs, now)
                 logger.info(f"Doc cache HIT (disk): {collection_name} ({len(docs)} docs)")
                 return docs
             else:
@@ -393,7 +395,8 @@ def get_cached_bm25(collection_name: str, builder_fn: Callable[[], Any]) -> Any:
             ts = bm25_data["timestamp"]
             if now - ts < _CACHE_TTL * _DISK_TTL_MULTIPLIER:  # 磁盘缓存 TTL 更长（24小时）
                 with _cache_lock:
-                    _bm25_cache[collection_name] = (bm25, ts)
+                    # 同上：内存 TTL 刷新成 now，否则命中磁盘后立刻又被判过期
+                    _bm25_cache[collection_name] = (bm25, now)
                 logger.info(f"BM25 cache HIT (disk): {collection_name}")
                 return bm25
             else:

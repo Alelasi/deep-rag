@@ -7,6 +7,19 @@ DeepRAG ReAct 循环（v2.4新增，从 god-module src/graph.py 抽出）
 - node_agent_decision / route_react_agent
 - 各 ReAct 工具节点（vector / exact_match / graph / web / kb_stats / generate）
 - build_agentic_graph / create_agentic_app
+
+与主 Pipeline（src/pipeline/build.py）的本质差别：
+    Pipeline 是**固定顺序**的状态机——节点顺序写死，只有 grading / fact_check
+    两处条件分支，走哪条路由由代码决定。
+    ReAct 是**由模型自己选下一步**——每轮进 node_agent_decision，模型输出
+    {"action": ...} 决定调哪个工具，直到它自己判断"够了"并选 generate。
+
+    代价是：轮次不可预测（成本更高、延迟更长）、行为更难复现
+    （同一问题可能两次走不同路径）。所以 ReAct 不是默认模式，
+    只在明确需要多跳探索时用 mode="agentic_react" 显式开启。
+
+循环上限由 max_round 兜底：模型如果一直不选 generate，到轮次上限会
+被强制走到 generate（见 REACT_PROMPT 末句的路由约束）。
 """
 import logging
 
@@ -192,6 +205,15 @@ def node_react_vector_search(state: RAGState) -> dict:
 
         # v2.7: 缓存文档列表
         def _fetch_docs():
+            """全量拉取集合文档，供 BM25 建索引（ReAct 链路的副本）。
+
+            实现与 src/pipeline/build.py 里的同名闭包**几乎逐行相同**，区别仅在
+            Qdrant 分支少了一句无用 import。两处并存是历史原因（ReAct 是从
+            Pipeline 复制出来的），改一处务必同步改另一处。
+
+            BM25 必须全量建索引的道理见 build.py 中该函数的说明：词频统计模型
+            无法增量查询，只能靠缓存摊薄成本。
+            """
             import logging as _logging
             _log = _logging.getLogger("deeprag")
             bm25_docs = []
@@ -239,6 +261,16 @@ def node_react_vector_search(state: RAGState) -> dict:
 
         if bm25_docs:
             bm25 = get_cached_bm25(col_name, lambda: BM25Retriever(bm25_docs))
+            # ⚠️ 已知缺陷（2026-09-20 审计发现，尚未修）：
+            # 这里与 src/pipeline/build.py 的对应分支**不一致**——build.py 已按
+            # v2.9 修复传入了 bm25：
+            #     QdrantHybridRetriever(indexer, bm25=bm25, bm25_docs=bm25_docs)
+            # 而本处仍只传 indexer。查询进程的 indexer 从未跑过
+            # index_directory()，其 indexer.get_bm25() 恒为空，因此
+            # **Qdrant + ReAct 组合下"混合检索"会静默退化成纯向量单路**，
+            # 但日志仍打印 BM25+Hybrid+Rerank（与 build.py 注释描述的是同一个坑）。
+            # 影响面：仅 mode="agentic_react" 且 USE_QDRANT=True 时。
+            # 修法即照抄 build.py 那行；因涉及检索结果变化，留待确认后再改。
             if USE_QDRANT:
                 hybrid = QdrantHybridRetriever(indexer)
             else:

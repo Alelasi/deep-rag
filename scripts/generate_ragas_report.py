@@ -1,9 +1,27 @@
-"""RAGAS评测报告生成器 — 生成完整的评测报告"""
+"""RAGAS评测报告生成器 — 生成完整的评测报告
+
+⚠️ 本脚本会**清空并重建** `test_kb` 集合（见下方 indexer.clear()）：
+    它把 data/sample_docs 索引进一个专用测试集合，跑完 RAGAS 四项指标
+    （Context Recall / Faithfulness / Context Precision / RAGAS Score）
+    后落盘成报告。
+
+    因为用的是 `test_kb` 这个专用名字、且数据源是固定的 sample_docs，
+    所以正常使用不会碰坏正式知识库。但**改动集合名时要格外小心**——
+    清空动作会连带删掉那个集合里的全部数据。
+
+⚠️ 口径提醒：RAGAS 得分对**样本量**和**语言**都很敏感。本脚本用的是
+    很小的样例集（历史报告只有 5 题），其中 Answer Relevancy 一项曾因
+    英文分词器对中文失效而被判 0（后改用 jieba/bigram 才修好）。
+    所以这份报告的数字**只能当历史存档看**，不能当作通用能力分数对外引用。
+"""
 import sys
 from pathlib import Path
 PROJECT_ROOT = str(Path(__file__).parent.parent)
 sys.path.insert(0, PROJECT_ROOT)
 
+# 注意：这里从 src.graph 取 query / get_indexer —— src/graph.py 是薄转发层，
+# 真正的实现在 src/pipeline/ 与 src/rag/ 下。转发层只保证公开符号集合不变，
+# 所以本脚本无需随重构改动。
 from src.evaluation.ragas_evaluator import RAGASEvaluator
 from src.graph import query, get_indexer
 from src.retrieval.indexer import Indexer
@@ -20,6 +38,9 @@ def generate_evaluation_report():
     print("="*60 + "\n")
 
     # 1. 索引文档
+    # ⚠️ clear() 会**清空 test_kb 集合**。之所以安全，是因为这里用的是
+    # "test_kb" 这个专用名字（不是生产库名），且数据源固定为 sample_docs。
+    # 若把集合名改成任何正式库，这一步就会变成破坏性操作——改名前务必确认。
     print("步骤1: 索引文档...")
     indexer = Indexer("test_kb")
     indexer.clear()
@@ -27,6 +48,9 @@ def generate_evaluation_report():
     print(f"  ✅ 已索引 {count} 个文档块\n")
 
     # 2. 准备测试用例
+    # 题集**硬编码在本函数内**，且只有几道题（含 INTJ 主导功能、恐贪指数等）。
+    # 样量这么小是历史原因：RAGAS 每跑一题都要多次调用 LLM，成本高。
+    # 也正因如此，报告里的分数只能当存档参考，不能当通用能力指标。
     print("步骤2: 准备测试用例...")
     test_questions = [
         "INTJ的主导功能是什么？",
@@ -116,7 +140,12 @@ def generate_evaluation_report():
 
 
 def generate_markdown_report(data: dict, output_file: Path):
-    """生成Markdown格式的评测报告"""
+    """把评测结果渲染成 Markdown 报告并写入 output_file。
+
+    报告里会带上"测试问题数"与"知识库"两项，这是**刻意的**：
+    RAGAS 分数离开样本规模就没有意义，把规模写进报告能让读的人
+    自己判断这个数字有多少参考价值（本题集很小）。
+    """
 
     md_content = f"""# DeepRAG RAGAS评测报告
 

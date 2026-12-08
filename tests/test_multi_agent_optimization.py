@@ -11,6 +11,8 @@ Multi-Agent 优化功能测试
 """
 
 import pytest
+
+pytestmark = pytest.mark.L2
 import time
 from src.agents.coordination import MessageBus, SmartRouter, RouteStrategy, RetryHandler, CircuitState
 from src.evaluation.multi_agent_metrics import (

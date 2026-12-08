@@ -1,5 +1,27 @@
 #!/usr/bin/env python3
-"""只测 Silicon/Zhipu/OpenRouter 代表模型，并与已测 Groq/Cerebras 结果合并出完整报告。"""
+"""只测 Silicon/Zhipu/OpenRouter 代表模型，并与已测 Groq/Cerebras 结果合并出完整报告。
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+🔴 这是"分批跑"的产物，报告数据**不是同一次测量**
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+下方 SEED 常量里**硬编码着 Groq / Cerebras 两家已测完的成绩**（第 37 行起）。
+本脚本只现场补测 Silicon / Zhipu / OpenRouter，然后把硬编码的 SEED
+与新测结果合并，写出"完整"报告。
+
+为什么要分批：免费档限流太紧，一次会话内跑不完所有平台（每模型间隔
+4-18 秒，11 个模型 × 6 题要跑很久，中途必然撞配额）。所以退而求其次，
+分几次跑、把结果拼起来。
+
+**代价必须写明**：报告里各模型的测量时间不同、当时各平台的限流状态也不同，
+因此跨平台的分数差异里混着"测量条件差异"，不只是模型能力差异。
+要同批次可比的数据，请用 run_free_model_compare.py 一次跑完。
+
+⚠️ 三个脚本（compare / compare_rest / finalize）写的是**同一个输出文件**，
+   后跑的覆盖先跑的。运行顺序错了会把完整结果覆盖成部分结果。
+
+⚠️ 与 compare 的评分实现是复制关系（score 函数同源同权重），
+   改一处要同步改另一处。
+"""
 from __future__ import annotations
 
 import json
@@ -28,12 +50,21 @@ if env_path.exists():
 
 
 def log(msg: str) -> None:
+    """同时输出到控制台与日志文件（LOG 用追加模式）。
+
+    flush=True 是必需的：脚本常被重定向到文件跑，不 flush 就只能等进程
+    结束才看到内容，而这类评测一跑就是十几分钟，没有实时进度无法判断
+    是卡住了还是在正常工作。
+    """
     print(msg, flush=True)
     with LOG.open("a", encoding="utf-8") as f:
         f.write(msg + "\n")
 
 
-# 本会话已稳定测完的结果（6 题）
+# ⚠️ 硬编码的历史成绩：Groq / Cerebras 两家"已稳定测完"的结果（6 题）。
+# "本会话"指的是当初那次运行的会话，**不是本次运行**——这些数字是
+# 从当时的结果里抄进来固化的，main() 会直接把它们并入最终报告。
+# 改这些数字等于改写历史结论；若确要更新，必须重跑并注明测量时间。
 SEED = [
     {
         "name": "Groq Llama3.1-8B",
@@ -70,6 +101,8 @@ SEED = [
     },
 ]
 
+# 固定 6 题：知识 / 数学 / 代码 / 中文 / 抽取 / 排错 各一，覆盖不同能力面。
+# 与 compare 脚本的题集**保持一致**，否则两批结果无法合并成一份报告。
 QUESTIONS = [
     {"id": "rag", "cat": "知识", "q": "什么是RAG检索增强生成？分点说明相对纯LLM的优势。", "kw": ["检索", "生成", "知识", "幻觉"]},
     {"id": "math", "cat": "数学", "q": "求解 2x+5=17，写出步骤并给出 x 的值。", "kw": ["x", "6", "12"]},
@@ -102,6 +135,10 @@ def call(base, key, model, prompt, provider):
             if r.status_code == 200:
                 data = r.json()
                 msg = data.get("choices", [{}])[0].get("message", {}) or {}
+                # content 为空时退回取 reasoning 字段——推理类模型（如
+                # GLM-Z1 / Qwen3 思考档）会把推理过程写在 reasoning 里，
+                # 而 content 可能为空。不兜底的话这些模型会被判 0 分，
+                # 看起来像"答不出来"，实际是取错了字段。
                 content = (msg.get("content") or msg.get("reasoning") or "").strip()
                 usage = data.get("usage") or {}
                 tokens = int(usage.get("completion_tokens") or max(1, int(len(content) * 0.6)))
@@ -124,6 +161,17 @@ def call(base, key, model, prompt, provider):
 
 
 def score(q, text, lat, ok):
+    """离线启发式评分（0-10）。
+
+    与 run_free_model_compare.py 的 score() 是**逐行相同的副本**，权重与
+    分档完全一致。两者没有抽公共模块——改一处必须同步改另一处，
+    否则同一批数据在两份报告里会得出不同的分（这正是"同簇脚本各自独立
+    实现"带来的维护负担）。
+
+    七项：keyword(0.36) / length(0.12) / structure(0.10) / zh(0.12) /
+    code(0.10) / instruction(0.10) / latency(0.10)。
+    失败或空回答直接 0.0。
+    """
     if not ok or not text:
         return 0.0
     kws = q["kw"]
@@ -147,6 +195,15 @@ def score(q, text, lat, ok):
 
 
 def test_model(provider, mid, name, base, key, sleep_s):
+    """跑完一个模型在 QUESTIONS 上的全部题目，返回其汇总结果。
+
+    与本簇其他脚本一致的两处统计口径：
+        · 延迟与吞吐只统计**成功**的调用（失败请求的耗时不代表模型速度）
+        · 平均分按**全部题数**做分母（失败题计 0），让跑不通的模型如实被拉低
+
+    sleep_s 由调用方按平台传入（Groq 长、Silicon/Zhipu 短），
+    每答完一题就歇一次，属于主动限速而非性能开销。
+    """
     log(f"\n=== {name} ({mid}) ===")
     ok_n = 0
     lats, speeds, scores = [], [], []
@@ -181,6 +238,19 @@ def test_model(provider, mid, name, base, key, sleep_s):
 
 
 def main():
+    """补测三家（Silicon / Zhipu / OpenRouter）并与 SEED 合并出报告。
+
+    开头把日志**整体覆盖**（write_text 而非追加）——这是刻意的：
+    本脚本是"分批跑的其中一批"，日志要能清楚区分是哪一批的运行记录，
+    追加会让多批混在一起难以分辨。
+
+    没有配 Key 的平台会被整段跳过（`if s:` 之类的守卫），不报错也不中断。
+    因此最终报告里的模型数量取决于本机配了哪些 Key；要看全量对比
+    得把三家的 Key 都配上再跑。
+
+    每测完一个模型额外 sleep 8 秒（比模型内部逐题 sleep 更长），
+    用于跨模型切换时多留一点配额恢复时间。
+    """
     LOG.write_text(f"===== REST START {datetime.now().isoformat()} =====\n", encoding="utf-8")
     results = list(SEED)
     # Silicon

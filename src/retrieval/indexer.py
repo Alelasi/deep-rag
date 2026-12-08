@@ -77,6 +77,23 @@ class Indexer:
     """文档索引管理（v2.6: 支持子集合）"""
 
     def __init__(self, collection_name: str = "knowledge_base"):
+        """初始化索引器（不建连接、不建索引，全部惰性）。
+
+        各字段都是"占位待填"：
+            _collection      —— 延迟到 _get_collection() 才真正取集合
+            _embedder        —— 延迟到 _get_embedder() 才加载模型（加载开销很大）
+            _bm25 / _bm25_docs —— 只在显式构建 BM25 时才填
+            _sub_collections —— v2.6 子集合缓存
+        因此构造 Indexer 本身几乎零成本，可以放心在模块层反复 new。
+
+        splitter 的 separators 顺序是有讲究的：优先按 Markdown 标题切
+        （\\n## 、\\n### ），再退到空行、单换行，最后才到句号。目的是让每块
+        尽量保持"一节一主题"的完整语义，而不是机械地按长度截断。
+        length_function 用 token 级计数（v2.9.1 起），已不再是字符数。
+
+        注意 client 来自 get_chroma_client()，即 HttpClient 服务器模式——
+        严禁在此对已存在的库路径改用 PersistentClient，会大规模损坏 HNSW 索引。
+        """
         self.client = get_chroma_client()
         self.collection_name = collection_name
         self._collection = None
@@ -371,6 +388,18 @@ class Indexer:
         pending_ids: List[str] = []
 
         def _flush_pending() -> None:
+            """把累积的待写入批次提交到集合，带指数退避重试。
+
+            为什么攒批而不是逐块写：Chroma 的单次 add 有固定开销，
+            逐块提交会让建索引慢一个量级。
+
+            退避公式 min(2 ** attempt, 10) 把单次等待封顶在 10 秒——
+            不做封顶的话，重试次数一多等待时间会失控。
+
+            重试耗尽时**抛出异常**而不是吞掉：写入失败意味着索引缺数据，
+            这必须让上层知道，绝不能假装成功。
+            空批次直接返回，调用方在文件边界处可以无条件调用它，不必自己判空。
+            """
             if not pending_ids:
                 return
             for attempt in range(1, _MAX_RETRIES + 1):

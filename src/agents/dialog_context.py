@@ -22,6 +22,12 @@ _STACK_RE = re.compile(
 
 
 def extract_type_codes(text: str) -> List[str]:
+    """抽出文本里出现过的 MBTI 类型码（INTJ / ENFP …），去重后转大写。
+
+    实现用了集合推导，所以返回的**顺序是不确定的**（受哈希影响）。
+    调用方只应把它当集合用（判断"出现过哪些类型"），
+    不要拿这个列表做展示或比较先后。
+    """
     return list({m.group(1).upper() for m in _TYPE_RE.finditer(text or "")})
 
 

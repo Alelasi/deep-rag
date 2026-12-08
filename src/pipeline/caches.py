@@ -245,7 +245,7 @@ def get_enhanced_retriever(collection_name: str):
     功能：
     1. 问题拒识（前置过滤）
     2. 多路推理（并行3路径+RRF融合）
-    3. 重排序（ColBERT精排）
+    3. 重排序（Cross-Encoder 精排：BGE / bge-reranker-v2-m3，**非 ColBERT**）
     4. Web兜底（低置信度触发）
     5. 混合检索（BM25+向量）
     """

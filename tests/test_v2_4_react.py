@@ -67,10 +67,12 @@ def test_zhipu_config():
 
 
 def test_agentic_router_default():
-    """验证AGENTIC_ROUTER默认为llm"""
-    print("=== 测试2: AGENTIC_ROUTER默认值 ===")
+    """AGENTIC_ROUTER 只能是 llm / rule 两个合法值"""
+    print("=== 测试2: AGENTIC_ROUTER 取值 ===")
     from src.config import AGENTIC_ROUTER
-    assert AGENTIC_ROUTER == "llm", f"Expected 'llm', got '{AGENTIC_ROUTER}'"
+    # 代码里的默认是 llm，但 .env 可以钉成 rule（本机就是 rule，省一次 LLM 调用）。
+    # 这条用例原本断言死 ==llm，没考虑部署覆盖，改成校验取值合法。
+    assert AGENTIC_ROUTER in ("llm", "rule"), f"Unexpected AGENTIC_ROUTER: {AGENTIC_ROUTER}"
     print(f"  AGENTIC_ROUTER = {AGENTIC_ROUTER}")
     print("  PASS\n")
 
@@ -351,7 +353,23 @@ def test_agent_decision_with_mock_llm():
 
 
 def test_agent_decision_no_llm():
-    """Agent决策节点：无LLM时直接generate"""
+    """Agent决策节点：无 LLM 时按「有没有文档」分流（v2.6 行为）。
+
+    2026-09-20 修正：原测试断言"无 LLM → generate"，那是 **v2.6 之前**的行为。
+    v2.6 起改为：**没有文档时先检索，不直接 generate**——因为凭空生成答案
+    等于鼓励幻觉。
+
+    实际分支优先级（**顺序即优先级，reason 字符串是判断走哪条的唯一线索**）：
+        0) docs=[] 且没用过 vector_search  → vector_search / auto_retrieve_no_docs
+        1) docs=[] 且用过 vector_search、没用过 web_search
+                                           → web_search    / no_docs_force_web
+        2) 走到这里才轮到 LLM 判断：
+             LLM 不可用 + 有文档           → generate     / no_llm_has_docs
+             LLM 不可用 + 无文档           → web_search   / no_llm_no_docs
+
+    注意第 0/1 条发生在**查 LLM 之前**，所以"无 LLM"这个前提本身不足以
+    决定动作——必须先满足"本地已无路可走"。这正是原测试失效的原因。
+    """
     print("=== 测试18: node_agent_decision无LLM ===")
     from src.graph import node_agent_decision
 
@@ -360,25 +378,51 @@ def test_agent_decision_no_llm():
     original_fn = src.config.get_llm_with_fallback
     src.config.get_llm_with_fallback = lambda temp=None: None
 
+    _base = {"question": "test", "retrieval_round": 0, "max_retries": 3}
+
     try:
-        state = {
-            "question": "test",
-            "retrieved_docs": [],
-            "used_tools": [],
-            "retrieval_round": 0,
-            "max_retries": 3,
-        }
-        result = node_agent_decision(state)
-        assert result["next_action"] == "generate"
-        assert result["agent_reason"] == "no_llm"
-        print(f"  No LLM -> generate (reason: no_llm)")
+        # 优先级 0：0 文档且未检索过 → 必须先检索
+        r0 = node_agent_decision({**_base, "retrieved_docs": [], "used_tools": []})
+        assert r0["next_action"] == "vector_search", r0
+        assert r0["agent_reason"] == "auto_retrieve_no_docs", r0
+        print("  0 docs, no tools -> vector_search (auto_retrieve_no_docs)")
+
+        # 优先级 1：检索过仍无文档、未试过联网 → 转联网（v2.8.3 规则，先于 LLM 判断）
+        r1 = node_agent_decision(
+            {**_base, "retrieved_docs": [], "used_tools": ["vector_search"]}
+        )
+        assert r1["next_action"] == "web_search", r1
+        assert r1["agent_reason"] == "no_docs_force_web", r1
+        print("  0 docs, searched -> web_search (no_docs_force_web)")
+
+        # 优先级 2：本地与联网都试过仍无文档 → 才落到 LLM 分支
+        r2 = node_agent_decision(
+            {**_base, "retrieved_docs": [], "used_tools": ["vector_search", "web_search"]}
+        )
+        assert r2["next_action"] == "web_search", r2
+        assert r2["agent_reason"] == "no_llm_no_docs", r2
+        print("  0 docs, all searched -> web_search (no_llm_no_docs)")
+
+        # 优先级 2：有文档 → 才允许生成
+        r3 = node_agent_decision(
+            {**_base, "retrieved_docs": [{"content": "x"}], "used_tools": ["vector_search"]}
+        )
+        assert r3["next_action"] == "generate", r3
+        assert r3["agent_reason"] == "no_llm_has_docs", r3
+        print("  has docs -> generate (no_llm_has_docs)")
         print("  PASS\n")
     finally:
         src.config.get_llm_with_fallback = original_fn
 
 
 def test_agent_decision_llm_exception():
-    """Agent决策节点：LLM异常时兜底generate"""
+    """Agent决策节点：LLM 抛异常时降级到规则路由（v2.6 行为）。
+
+    2026-09-20 修正：原测试断言"异常 → generate"，同样是 v2.6 之前的行为。
+    现在异常会走规则路由：**没文档就继续找（web_search），有文档才 generate**。
+    本测试覆盖"有文档"这一支；"无文档"那一支需要先经过 vector_search，
+    已在 test_agent_decision_no_llm 的推理链里覆盖。
+    """
     print("=== 测试19: node_agent_decision LLM异常 ===")
     from src.graph import node_agent_decision
 
@@ -391,16 +435,33 @@ def test_agent_decision_llm_exception():
     src.config.get_llm_with_fallback = lambda temp=None: BrokenLLM()
 
     try:
-        state = {
+        # 有文档 + LLM 异常 → 规则路由判定可以直接生成
+        result = node_agent_decision({
             "question": "test",
-            "retrieved_docs": [],
-            "used_tools": [],
+            "retrieved_docs": [{"content": "x"}],
+            "used_tools": ["vector_search"],
             "retrieval_round": 0,
             "max_retries": 3,
-        }
-        result = node_agent_decision(state)
-        assert result["next_action"] == "generate"
-        print(f"  LLM exception -> generate (fallback)")
+        })
+        assert result["next_action"] == "generate", result
+        assert result["agent_reason"].startswith("llm_fail_has_docs"), result
+        print("  LLM exception + has docs -> generate (rule fallback)")
+
+        # 无文档 + LLM 异常 → 应继续找证据，而不是硬生成。
+        # 注意这里 reason 是 no_docs_force_web 而非 llm_fail_no_docs：
+        # v2.8.3 的"0 文档强制联网"规则在**调用 LLM 之前**就返回了，
+        # 所以根本轮不到异常分支。要走到 llm_fail_no_docs，
+        # 必须连 web_search 也用过（见上一条测试的优先级 2）。
+        result2 = node_agent_decision({
+            "question": "test",
+            "retrieved_docs": [],
+            "used_tools": ["vector_search"],
+            "retrieval_round": 0,
+            "max_retries": 3,
+        })
+        assert result2["next_action"] == "web_search", result2
+        assert result2["agent_reason"] == "no_docs_force_web", result2
+        print("  LLM exception + no docs -> web_search (no_docs_force_web)")
         print("  PASS\n")
     finally:
         src.config.get_llm_with_fallback = original_fn
@@ -462,3 +523,6 @@ if __name__ == "__main__":
     print(f"Results: {passed} passed, {failed} failed, {skipped} skipped")
     print("=" * 60)
     sys.exit(0 if failed == 0 else 1)
+
+import pytest
+pytestmark = pytest.mark.L2

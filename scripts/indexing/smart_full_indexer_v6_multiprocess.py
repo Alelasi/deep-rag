@@ -3,6 +3,21 @@
 - 多进程读取文件（绕过GIL）
 - 大缓冲区预加载
 - GPU持续工作
+
+🔴 违反项目红线，禁止运行（2026-09-20 复核）
+    第 148 行 `chromadb.PersistentClient(path="./chroma_db")` 直连真实库。
+    CLAUDE.md 明令禁止在已有库路径创建 PersistentClient —— 会导致 HNSW
+    索引大规模损坏（本项目已因此损坏 5～6 次）。本脚本是**写入方**，
+    危险性比只读脚本更高。
+
+⚠️ 另外两点需知：
+    · ROOT_DIR 写死为 "D:/文档/ai提问相关"，会把整个上级目录全盘索引进来
+      （不只是本项目），范围远超预期
+    · 多进程 + GPU 并发写入，一旦出错很难定位到具体是哪个进程写坏的；
+      资源上也是全量占用（8 个读进程、显存预算按 7.2GB 设）
+
+    历史定位：这是"绕过 GIL 提升索引吞吐"的一次实验。当前索引入口请用
+    scripts/build_all_projects_qdrant.py（走 Qdrant，且遵守 HttpClient 约束）。
 """
 import sys
 sys.path.insert(0, '.')
@@ -19,6 +34,19 @@ from multiprocessing import Process, Queue, Event
 import psutil
 
 # 配置
+# 各常量的含义与风险：
+#   ROOT_DIR        扫描根目录。写死在上级目录，会把**整个 D:/文档/ai提问相关**
+#                   都纳入索引范围（含非本项目内容），不是只扫 deep-rag
+#   MAX_DB_SIZE_MB  库体积上限（2GB），超了会停止写入
+#   BATCH_SIZE      单次送入 GPU 的批大小，512 是"大缓冲区"实验设定
+#   MAX_FILE_SIZE_MB 单文件上限，超过 2MB 的文件直接跳过——**这会让大文件
+#                   静默不进索引**，排查"某文档明明在库里却检索不到"时先看这条
+#   NUM_READERS     读文件的进程数（8）
+#   PRELOAD_BATCHES 预加载批次数（20）
+#   MAX_MEMORY_GB   内存预算 = 物理 32GB 的 90%
+#   MAX_VRAM_GB     显存预算 = 8GB 的 90%
+# 两个 *_GB 是**软性自限**，用于在超限时主动减速/暂停，不是硬性隔离。
+# 跑之前请确认机器当前没有被别的任务占用同等资源，否则预算是虚的。
 ROOT_DIR = "D:/文档/ai提问相关"
 MAX_DB_SIZE_MB = 2000
 BATCH_SIZE = 512  # 更大的GPU批次
@@ -145,6 +173,23 @@ def main():
 
     # 连接数据库
     print("📦 连接数据库...")
+    # ══════════════════════════════════════════════════════════════════
+    # 🔴 运行守卫（2026-09-20 加）：禁止在真实 Chroma 库上创建 PersistentClient
+    # 本脚本是**写入方**，危险性高于只读脚本。
+    # ══════════════════════════════════════════════════════════════════
+    import os as _os
+    import sys as _sys
+
+    if _os.getenv("ALLOW_LEGACY_CHROMA_DIRECT") != "1":
+        _sys.exit(
+            "[已停用] 本脚本会在真实 Chroma 库上创建 PersistentClient（写入方），"
+            "会损坏 HNSW 索引。\n"
+            "  正确做法：先把库整体复制到临时目录，改脚本指向副本；\n"
+            "  当前后端推荐 Qdrant（scripts/build_all_projects_qdrant.py）。\n"
+            "  确需强制执行：设 ALLOW_LEGACY_CHROMA_DIRECT=1（自负风险）。"
+        )
+    # ══════════════════════════════════════════════════════════════════
+
     client = chromadb.PersistentClient(path="./chroma_db")
     collection = client.get_or_create_collection("full_docs")
     initial_count = collection.count()

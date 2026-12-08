@@ -23,6 +23,12 @@ DENY_SOURCE_SUBSTR = (
 
 
 def source_of(doc: Any) -> str:
+    """从一条检索结果里取出它的来源路径，dict 和对象两种形态都兼容。
+
+    三级兜底：顶层 source → metadata.source → 对象属性 source。
+    之所以要这么绕，是因为不同检索后端返回的结构不统一（有的把 source 放在
+    metadata 里，有的直接给具名属性），这里做一次归一化供下游统一判断。
+    """
     if isinstance(doc, dict):
         meta = doc.get("metadata") or {}
         return str(doc.get("source") or meta.get("source") or "")
@@ -30,12 +36,23 @@ def source_of(doc: Any) -> str:
 
 
 def is_denied_source(source: str) -> bool:
+    """判断来源路径是否命中脏源黑名单（子串匹配，不区分大小写）。
+
+    先把反斜杠统一成斜杠，否则 Windows 路径（a\\b\\chat_history.json）
+    会匹配不上黑名单里的正斜杠写法。
+    """
     s = (source or "").replace("\\", "/").lower()
     return any(x in s for x in DENY_SOURCE_SUBSTR)
 
 
 def filter_docs(docs: List[Any]) -> List[Any]:
-    """过滤脏源；若全被滤掉则退回原列表避免空检索。"""
+    """过滤脏源；若全被滤掉则退回原列表避免空检索。
+
+    这里的「全滤掉就退回原列表」是一个**有意的取舍，也有已知代价**：
+    宁可让答案带上概率性的脏源，也不让检索直接空掉导致无法回答。
+    代价是黑名单在极端情况下会失效。若将来要收紧，应改成"全部命中时只保留
+    非 chat_history 的条目"，而不是简单退回。
+    """
     if not docs:
         return docs
     kept = [d for d in docs if not is_denied_source(source_of(d))]

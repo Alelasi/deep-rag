@@ -3,10 +3,22 @@ DeepRAG 主Pipeline — LangGraph状态机（v2.3增强版）
 7层Pipeline + Corrective RAG + Self-RAG + 增强检索模块（v2.2新增） + LLMOps能力（v2.3新增）
 
 v2.2 新增功能：
-1. 问题拒识：前置过滤无效查询，节省15%成本
-2. 多路推理：并行3种检索策略+RRF融合，召回率+10%
-3. 重排序：ColBERT精排，准确率+5-8%
-4. Web兜底：低置信度自动触发，覆盖率100%
+1. 问题拒识：前置过滤无效查询
+2. 多路推理：并行3种检索策略+RRF融合
+3. 重排序：Cross-Encoder 精排（**BGE / bge-reranker-v2-m3**，非 ColBERT）
+4. Web兜底：低置信度自动触发
+
+⚠️ 2026-09-21 更正（两处）：
+  · **删除「ColBERT精排」说法**——`src/` 从未实现 ColBERT：
+    `scripts/experiments/adaptive_retriever.py` 里的
+    `from src.retrieval.reranker import colbert_rerank` 必然 ImportError
+    （该函数全仓不存在），ColBERT 分支永远走 fallback、**从未真正执行**。
+    实际重排器是 `BAAI/bge-reranker-base` / `bge-reranker-v2-m3`（CrossEncoder）。
+  · **删除「节省15%成本 / 召回率+10% / 准确率+5-8% / 覆盖率100%」四个数字**——
+    这些是 v2.2 时期的自报值，**无同批次复测支撑**，与口径表已废弃的那批
+    （60%→92%、幻觉检测92% 等）属同一类，不得对外引用。
+    需要数字请引用 `docs/审计真相表_P0.md` 与
+    `面试/00_口径真相源/唯一真相源_口径表.md`。
 
 v2.3 新增功能（LLMOps）：
 1. 可观测性：LangFuse分布式追踪，定位性能瓶颈

@@ -6,10 +6,17 @@ verify_e2e.py — DeepRAG 检索链路真机端到端验证（写好不自动执
 本脚本验证「W1 混合检索修复 + 真增量 + payload 透传 + 老库只读兼容 + 写保护闸 +
 引用提取」这条活路径。写好即止，本轮不连 Qdrant 执行；主流程统一做真机验证。
 
+📌 本脚本的定位是"写好但**不自动执行**"——真机验证由主流程统一安排。
+   这样设计是因为它需要 Qdrant 可用，放进自动流程会让 CI 依赖外部服务。
+   手工跑之前先确认向量库已起。
+
 安全约束（务必遵守）
 --------------------
-- 开头 load_env() 手动解析项目根 .env（venv 缺 python-dotenv）。
+- 开头 load_env() 手动解析项目根 .env（venv 缺 python-dotenv——
+  少一个依赖比多一个更省事，这个解析逻辑也因此不依赖任何第三方库）。
 - 只建临时集合 `tmp_verify_<timestamp>`，全程不碰任何 `proj_*`。
+  用时间戳命名是为了多次运行互不干扰；proj_* 是正式项目库，
+  任何写入前都会撞上写保护闸（下方还专门断言了这一点）。
 - 无论成功失败都清理临时集合（try/finally + delete_collection）；`--keep` 调试时保留。
 - 对 `proj_*` 只有**只读检索**与**只读列举**，任何写操作前都会触发写保护闸；
   本脚本还会主动断言 force 写入 proj_* 抛 PermissionError（写保护闸自检）。
@@ -20,6 +27,10 @@ verify_e2e.py — DeepRAG 检索链路真机端到端验证（写好不自动执
   2. 增量跳过：同目录二次 index_directory_ex(mode="incremental")，skipped>0 且 added==0
   3. 变更更新：改动一文件后再增量，updated>0
   4. BM25 断链修复：检索结果 metadata['fusion_paths'] 必须含 "bm25"
+     —— 这一项最有价值：历史上修复过一个"混合检索静默退化"的缺陷，
+        当时查询进程的 indexer 从未建过 BM25 索引，导致"混合"实际只跑了
+        向量单路，而日志仍照打 BM25+Vector。用 fusion_paths 断言可以把
+        这种"看起来正常、实际少一路"的退化钉死在测试里。
   5. payload 透传：metadata 能读 chunk_index / content_hash / schema_v
   6. 老库只读兼容：对真实 proj_* 只读检索，返回非空且 is_legacy()==True（严禁写）
   7. 写保护闸：对 proj_* 调 index_directory_ex(mode="force") 断言抛 PermissionError

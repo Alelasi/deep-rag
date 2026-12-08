@@ -61,3 +61,6 @@ def test_answer_relevancy_chinese_not_zero():
         [],
     )
     assert score > 0.0
+
+import pytest
+pytestmark = pytest.mark.L1

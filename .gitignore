@@ -94,3 +94,10 @@ docs/DIAGNOSTIC_LOGS_2026-11-22.md
 
 # 本地下载的 embedding 模型（约 350MB，不入库；需要时按部署文档从 ModelScope 拉取）
 models/
+
+# 隐私清洗前的旧稿（含姓名/账户），只留本地，不入库
+*.bak_pii_*
+# 本地一次性校验脚本与产物
+_verify.py
+test_retrieval_results.json
+.qdrant-initialized

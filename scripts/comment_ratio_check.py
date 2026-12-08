@@ -3,6 +3,15 @@
 用法：
   python scripts/comment_ratio_check.py src/security src/pipeline_routing.py
 要求：目标模块注释率 >= 20%
+
+实现说明：用**逐行状态机**识别 docstring（遇到三引号就翻转 in_doc 标志），
+不做 AST 解析。这对绝大多数文件够用，但有已知盲区：
+    · 字符串字面量里出现的三引号会被误判成 docstring 边界
+    · 多行字符串赋给变量（不是 docstring）会被整段计入注释
+需要精确口径时用 temp/comment_rate_audit.py（基于 AST + tokenize）。
+
+与审计脚本的另一个差别：本脚本对每个文件独立打印 OK/LOW，
+main() 返回非零表示"有文件不达标"，可直接用于 CI 门禁。
 """
 from __future__ import annotations
 

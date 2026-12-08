@@ -2,6 +2,33 @@
 """免费模型精简横向对比（单进程、严格限流、可完成）
 
 每家 1–2 个代表模型 × 6 题；请求间隔大；只允许一个实例。
+
+────────────────────────────────────────────────────────────────────
+这是"免费模型评测"簇里**唯一真正跑全部模型**的脚本
+────────────────────────────────────────────────────────────────────
+同簇其他脚本的定位不同，别混用：
+    run_free_model_compare.py       本文件。真跑全部模型（有单实例锁）
+    run_free_model_compare_rest.py  只测 Silicon/Zhipu/OpenRouter，再与
+                                    已测的 Groq/Cerebras **硬编码结果**合并
+    finalize_free_model_report.py   同样以硬编码 RESULTS 为基础，只补测智谱
+    三者都写同一个输出文件（docs/free_model_benchmark_report_v3.md），
+    **后跑的会覆盖先跑的**——注意运行顺序，否则会把完整结果覆盖成部分结果。
+
+要拿"全部模型同批次、可比"的数据，只用本脚本。
+
+────────────────────────────────────────────────────────────────────
+为什么限流限得这么狠
+────────────────────────────────────────────────────────────────────
+    全免费档跑 6 题 × 最多 11 个模型，任何一家限流都会让整轮结果残缺。
+    因此做了三件事：
+        · **单实例锁**（LOCK 文件）——防止自己跟自己抢配额。
+          两个实例同时跑，等于把每家的 RPM 各砍一半，双双撞 429
+        · 每模型独立的 sleep 间隔（Groq 12-15s，Silicon/Zhipu 4s）
+          ——间隔按各家的实际限流反推
+        · 失败题计入总分分母——跑不通本身就是模型在该环境下的真实表现
+
+⚠️ LOCK 与日志写在 `D:\\文档\\ai提问相关\\哲思灵智\\` 下（不是项目内）。
+   这是历史遗留的绝对路径，换机器/换目录会失效；启动时留意锁文件是否存在。
 """
 from __future__ import annotations
 
@@ -50,6 +77,17 @@ QUESTIONS = [
 
 
 def models():
+    """按已配置的 API Key 组装待测模型清单。
+
+    每项是 6 元组：(provider, model_id, 显示名, base_url, key, sleep秒数)。
+
+    **只收录配了 Key 的平台**——没配的整家不出现。所以报告的模型清单
+    反映的是"本机当时配了哪些 Key"，不是"各平台有哪些免费模型"。
+
+    sleep 值按平台不同：Groq 12-15s（免费档 RPM 最紧），
+    SiliconFlow / Zhipu 4s，OpenRouter 18s（免费额度最苛刻）。
+    新增平台时按该平台的实际限流反推，不要统一填一个数。
+    """
     items = []
     g = os.getenv("GROQ_API_KEY", "").strip()
     if g:
@@ -86,6 +124,15 @@ def models():
 
 
 def call(base, key, model, prompt, provider):
+    """调用 OpenAI 兼容的 chat/completions（最多 4 次尝试）。
+
+    OpenRouter 额外要求两个头（HTTP-Referer / X-Title）：它按这两项做
+    来源标识与配额归属，缺失会导致请求被拒或限流更严。其他平台不需要。
+
+    固定 temperature=0.2 / max_tokens=700——**全模型统一**，
+    否则"谁答得好"可能只是谁抽到了更好的随机数。
+    注意这两个值与 v3（0.3/1000）不同，两份结果不可直接比较。
+    """
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     if provider == "OpenRouter":
         headers["HTTP-Referer"] = "https://localhost/deeprag-bench"
@@ -132,6 +179,18 @@ def call(base, key, model, prompt, provider):
 
 
 def score(q, text, lat, ok):
+    """离线启发式评分，返回 (总分, 逐项明细)。
+
+    与 finalize_free_model_report.py 的 score() 是**同一套算法的副本**
+    （权重 0.36/0.12/0.10/0.12/0.10/0.10/0.10 一致），两份代码没有抽公共模块。
+    改这里时记得同步改那边，否则同一批数据在两份报告里会得到不同分数。
+
+    七项：keyword(子串命中) / length(60~1500字最佳) / structure(排版痕迹) /
+    zh(中文占比) / code(仅代码题) / instruction / latency(阶梯)。
+    其中 instruction 的数学题判据 "x=6" 是**为当前题集硬编码**的。
+
+    失败或空回答返回 (0.0, {})——明细为空字典，调用方取值前需判空。
+    """
     if not ok or not text:
         return 0.0, {}
     kws = q["kw"]
@@ -162,6 +221,25 @@ def score(q, text, lat, ok):
 
 
 def main():
+    """单实例守护 → 建日志 → 逐模型跑题 → 合并出报告。
+
+    ⚠️ 锁的实际行为与注释不符（2026-09-20 复核）：
+        `LOCK.unlink()` 写在 `if age < 7200:` **之外**，所以无论锁是否存在、
+        是否新鲜，都会被无条件删掉然后继续执行。也就是说：
+
+            「lock exists, another run?」只是一句提示，**并不能阻止并发运行**。
+
+        文件头把单实例锁列为"防止自己跟自己抢配额"的第一条措施，但按当前
+        实现它起不到这个作用。真正要防并发，得在检测到新鲜锁时 `return`
+        而不是继续往下走。
+
+        当前的现实风险：若手工并行起两个实例（或上一个进程没退干净），
+        两边会同时打各家免费档，把 RPM 各砍一半，双双撞 429，
+        两轮结果都不完整。
+
+    清理陈旧锁（>2 小时）本身是合理需求——进程被强杀时锁文件会留下；
+    问题只在于"新鲜锁"也没有拦住。
+    """
     if LOCK.exists():
         # stale lock > 2h clear
         age = time.time() - LOCK.stat().st_mtime

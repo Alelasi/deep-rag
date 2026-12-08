@@ -13,8 +13,38 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from src.agents.agentic_rag_agent import AgenticRAGAgent, AgentStatus
 from src.retrieval.agentic_tools import AgenticRAGToolbox, VectorSearchTool
 from src.retrieval.agent_router import RuleBasedRouter
-from src.retrieval.indexer import Indexer
-from src.retrieval.hybrid import HybridRetriever
+# Chroma 的 Indexer/HybridRetriever 已随迁移移除；这里直接用 Qdrant 栈
+from src.retrieval.qdrant_hybrid import QdrantHybridRetriever
+from src.retrieval.qdrant_indexer import QdrantIndexer
+
+
+def _assert_agent_contract(result, max_steps: int, label: str = "") -> None:
+    """校验 Agent 运行结果满足其对外契约（2026-09-24 加）。
+
+    本文件原有 4 个用例只 print + `return result`，**一个断言都没有**——
+    而 pytest 会丢弃返回值，于是它们无论跑出什么结果都"通过"，
+    给通过计数做了贡献却没验任何东西。
+
+    这里补的是**真实契约**（不是人为分数线）：
+      · 状态必须是**终态**——`run()` 只返回 FINISHED / FAILED，
+        停在 THINKING/ACTING 等中间态说明没收敛；
+      · 步数不得超过构造时传入的 `max_steps`——Agent 受预算约束；
+      · `reasoning` 必须是非空字符串——Agent 得给出决策理由。
+    """
+    tag = f"[{label}] " if label else ""
+    status = result["status"]
+    assert status in (AgentStatus.FINISHED, AgentStatus.FAILED), (
+        f"{tag}Agent 未终止：状态为 {getattr(status, 'value', status)}，"
+        f"应为 {AgentStatus.FINISHED.value}/{AgentStatus.FAILED.value}"
+    )
+    n_steps = len(result["steps"])
+    assert n_steps <= max_steps, (
+        f"{tag}步数 {n_steps} 超出 max_steps={max_steps}（预算未被遵守）"
+    )
+    reasoning = result["reasoning"]
+    assert isinstance(reasoning, str) and reasoning.strip(), (
+        f"{tag}reasoning 为空，Agent 未给出决策理由"
+    )
 
 
 def test_simple_query():
@@ -24,8 +54,8 @@ def test_simple_query():
     print("="*80)
 
     # 准备环境
-    indexer = Indexer("test_collection")
-    hybrid = HybridRetriever(indexer)
+    indexer = QdrantIndexer("general_kb")
+    hybrid = QdrantHybridRetriever(indexer)
 
     # 创建工具箱（只注册vector_search）
     toolbox = AgenticRAGToolbox()
@@ -60,6 +90,7 @@ def test_simple_query():
         print(f"  Observation: {step.observation}")
         print(f"  Reflection: {step.reflection}")
 
+    _assert_agent_contract(result, max_steps=5)
     return result
 
 
@@ -70,8 +101,8 @@ def test_complex_query():
     print("="*80)
 
     # 准备环境
-    indexer = Indexer("test_collection")
-    hybrid = HybridRetriever(indexer)
+    indexer = QdrantIndexer("general_kb")
+    hybrid = QdrantHybridRetriever(indexer)
 
     # 创建工具箱
     toolbox = AgenticRAGToolbox()
@@ -107,6 +138,7 @@ def test_complex_query():
         print(f"  Reflection: {step.reflection}")
         print(f"  Status: {step.status.value}")
 
+    _assert_agent_contract(result, max_steps=3)
     return result
 
 
@@ -117,8 +149,8 @@ def test_web_search_query():
     print("="*80)
 
     # 准备环境
-    indexer = Indexer("test_collection")
-    hybrid = HybridRetriever(indexer)
+    indexer = QdrantIndexer("general_kb")
+    hybrid = QdrantHybridRetriever(indexer)
 
     # 创建工具箱
     toolbox = AgenticRAGToolbox()
@@ -153,6 +185,7 @@ def test_web_search_query():
         print(f"  Observation: {step.observation}")
         print(f"  Reflection: {step.reflection}")
 
+    _assert_agent_contract(result, max_steps=3)
     return result
 
 
@@ -170,8 +203,8 @@ def test_agent_decision_showcase():
     print()
 
     # 准备环境
-    indexer = Indexer("test_collection")
-    hybrid = HybridRetriever(indexer)
+    indexer = QdrantIndexer("general_kb")
+    hybrid = QdrantHybridRetriever(indexer)
 
     # 创建工具箱
     toolbox = AgenticRAGToolbox()
@@ -202,6 +235,7 @@ def test_agent_decision_showcase():
         )
 
         result = agent.run(question)
+        _assert_agent_contract(result, max_steps=3, label=name)
 
         print(f"  结果：{result['status'].value}")
         print(f"  步数：{len(result['steps'])}步")
@@ -235,3 +269,6 @@ if __name__ == "__main__":
         print(f"\n❌ 测试失败：{e}")
         import traceback
         traceback.print_exc()
+
+import pytest
+pytestmark = pytest.mark.L2

@@ -6,6 +6,22 @@
 3. 纯LLM（理想上限）
 
 目标：验证LLM是否真正提升准确率，从77% → 85%+
+
+⚠️ 文件头里的 "77% → 85%+" 是**当时设定的目标**，不是当前实测值。
+   当前实测：150 题意图专项集 L1 准确率约 **72%**（见项目评测报告）。
+   对外说数字以实测为准。
+
+⏱️ 本文件**很慢**，属于刻意标注的 L2 层：
+   test_rule_plus_llm 会对 150 道题逐题调用 LLM，全跑一次通常超过
+   150 秒（实测在单文件 150s 超时下会被判为超时）。
+   依赖本地数据集 data/evaluation/evaluation_dataset_150_v5_corrected.json
+   （未入库，缺失时自动 skip）。因此默认的全量回归里建议排除它：
+       pytest tests/ -m "not L2"
+   或用 temp/run_tests_per_file.py 逐文件跑，把它的超时隔离掉。
+
+   2026-09-20 修复：本文件此前含一处 f-string 语法错误
+   （`f"{'真实\\预测'}"`，Python 3.11 不允许 f-string 表达式内出现反斜杠），
+   导致 pytest **完全无法收集该文件**；现已在 3.11/3.13 下均可正常导入。
 """
 
 import json
@@ -13,6 +29,15 @@ import sys
 import os
 import pytest
 from time import time
+
+# 标注为 L2（集成测试，需外部服务）：本文件会真的调用 LLM。
+# 用项目已注册的标记而不是自定义的 slow，避免 "Unknown pytest.mark" 警告，
+# 也便于用 `-m "not L2"` 在快速回归里排除。
+pytestmark = [
+    pytest.mark.L2,
+    # 150 题逐题调 LLM，单跑要几分钟；不显式放宽，会被外层 --timeout 拦腰砍断
+    pytest.mark.timeout(1800),
+]
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../..'))
 
@@ -32,6 +57,45 @@ def load_dataset():
     with open(dataset_path, 'r', encoding='utf-8') as f:
         dataset = json.load(f)
     return dataset
+
+
+def _assert_evaluation_consistent(result: dict, dataset_size: int) -> None:
+    """校验本次评测的**度量表自身**是否自洽（2026-09-24 加）。
+
+    本文件原先只 print 指标、`return result`，**一个断言都没有**——
+    pytest 丢弃返回值，于是它跑成什么样都"通过"。
+
+    这里**不给准确率设人为分数线**（那等于编造判据：多少算合格？没人定过），
+    只验度量表**自身**是否自洽——这才是能真正失败的东西：
+
+      · 混淆矩阵计入的样本数 == 数据集条数
+        （若评测器哪天加了 `continue` 跳样本，准确率会被少数样本"美化"，
+          而这里会立刻失败）
+      · 混淆矩阵对角线 == 报告的正确数
+        （计数器与矩阵是两条独立记账路径，写岔了就报出矛盾的数字）
+
+    准确率数字本身无所谓对错，但**度量它的人不能内部打架**。
+    """
+    total = result["total"]
+    for name, cm_key, correct_key in (
+        ("L1", "confusion_matrix_l1", "l1_correct"),
+        ("L2", "confusion_matrix_l2", "l2_correct"),
+        ("路由", "route_confusion", "route_correct"),
+    ):
+        cm = result[cm_key]
+        n_seen = sum(sum(row.values()) for row in cm.values())
+        assert n_seen == dataset_size, (
+            f"{name}混淆矩阵只计入 {n_seen} 条，数据集是 {dataset_size} 条"
+            f"（有样本被静默跳过，报出的准确率不覆盖全量）"
+        )
+        diagonal = sum(row.get(k, 0) for k, row in cm.items())
+        assert diagonal == result[correct_key], (
+            f"{name}混淆矩阵对角线 {diagonal} ≠ 报告的 {correct_key}={result[correct_key]}"
+            f"（两条记账路径不一致）"
+        )
+        assert 0 <= result[correct_key] <= total, (
+            f"{correct_key}={result[correct_key]} 超出 [0, {total}] 合理区间"
+        )
 
 
 def test_rule_only():
@@ -67,6 +131,7 @@ def test_rule_only():
         print(f"   真实: {case['true_l1']} → {case['true_l2']}")
         print(f"   预测: {case['pred_l1']} → {case['pred_l2']}")
 
+    _assert_evaluation_consistent(result, len(dataset))
     return result
 
 
@@ -107,6 +172,7 @@ def test_rule_plus_llm():
         print(f"   真实: {case['true_l1']} → {case['true_l2']}")
         print(f"   预测: {case['pred_l1']} → {case['pred_l2']}")
 
+    _assert_evaluation_consistent(result, len(dataset))
     return result
 
 
@@ -167,7 +233,10 @@ def analyze_error_patterns(result):
     confusion = result["confusion_matrix_l1"]
 
     print("\n混淆矩阵（L1）：")
-    print(f"{'真实\\预测':<20} {'知识查询':<15} {'实时查询':<15} {'混合查询':<15} {'拒答':<10}")
+    # 表头含反斜杠，必须先在 f-string 外定义：Python 3.11 禁止 f-string 表达式内出现反斜杠，
+    # 直接写 f"{'真实\\预测'}" 会 SyntaxError，导致整个文件无法被 pytest 收集。
+    col_header = "真实\\预测"
+    print(f"{col_header:<20} {'知识查询':<15} {'实时查询':<15} {'混合查询':<15} {'拒答':<10}")
     print("-" * 75)
 
     for true_label in ["知识查询", "实时查询", "知识查询+实时查询", "引导/拒答"]:

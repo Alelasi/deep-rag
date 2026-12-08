@@ -11,7 +11,15 @@
 8. 语言流畅度
 
 用法：
-    python tests/comprehensive_test.py
+    python scripts/comprehensive_test.py
+
+（上面这行是修正后的路径。原文写的是 `python tests/comprehensive_test.py`，
+ 但本文件在 scripts/ 下，tests/ 里没有这个文件——照抄会直接报"文件不存在"。）
+
+⚠️ 与本项目其他评测脚本的口径关系：
+    这里的八个维度和 evaluation/run_multidim_eval.py **不是同一套实现**，
+    判分逻辑各自独立（本脚本用 dataclass 组织、后者用函数式）。引用分数时
+    务必说明来自哪个脚本，否则会出现"同一个 8 维分数两个值"的困惑。
 """
 import argparse
 import json

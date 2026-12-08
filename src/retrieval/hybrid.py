@@ -18,6 +18,13 @@ class HybridRetriever:
     """BM25 + 向量检索，RRF 合并（主路径：传入 Indexer）"""
 
     def __init__(self, indexer: Indexer):
+        """绑定一个 Indexer 作为两路检索的共同数据源。
+
+        注意"混合"的含义：BM25 与向量两路**共用同一个 indexer**（不是两个独立
+        后端），混合体现在**排序融合**（RRF）上，而非数据源异构。
+        另外同名相似类 ParallelHybridRetriever 的构造签名是 (bm25, vector)，
+        与本类不同，导入时别混。
+        """
         self.indexer = indexer
 
     def retrieve(self, query: str, top_k: int = 8,

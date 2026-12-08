@@ -632,7 +632,7 @@ def export_agent_card_json(output_path: str = None) -> Dict[str, Any]:
     agent_card = {
         "schemaVersion": "1.0",
         "name": "deeprag-multi-agent-system",
-        "description": "DeepRAG企业级Multi-Agent RAG系统",
+        "description": "DeepRAG Multi-Agent RAG系统",
         "version": "2.9.2",
         "capabilities": {
             "streaming": False,

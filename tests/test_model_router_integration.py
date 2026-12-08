@@ -2,7 +2,20 @@
 测试模型路由器集成
 
 运行：python tests/test_model_router_integration.py
+
+⚠️ 2026-09-23：本文件**不是 pytest 用例**，是手工运行的诊断脚本——
+   全文**一个测试函数都没有**（0 个），所有代码都在模块顶层，
+   且顶层有 18 处可执行调用（含 `get_llm()` 这类会连模型服务的）。
+   **pytest 收集时会直接执行整个脚本**，轻则白跑一遍、重则卡在网络调用上
+   （这与「`pytest tests/` 跑到约 30% 就阻塞」的现象吻合）。
+
+   标 `__test__ = False` 后 pytest 不再收集本模块；手工运行不受影响：
+       python tests/test_model_router_integration.py
 """
+
+# pytest 官方约定：模块级置 __test__ = False = 本模块不含测试，跳过收集。
+# 不要删——删掉就会恢复"收集时执行整个脚本"的行为。
+__test__ = False
 
 import sys
 from pathlib import Path
@@ -87,3 +100,6 @@ except Exception as e:
 print("\n" + "="*60)
 print("✅ 所有测试完成")
 print("="*60)
+
+import pytest
+pytestmark = pytest.mark.L2

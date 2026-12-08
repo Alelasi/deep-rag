@@ -4,6 +4,8 @@
 run_retrieval_eval.py — 纯检索层指标评测（不调 LLM）
 
 计算并输出语料级检索指标：recall@k（k=1,3,5,10）、MRR@10、nDCG@10、hit_rate@k。
+—— 这几个是检索领域的标准指标，与 RAGAS 那套（faithfulness 等）衡量的
+   不是同一件事：这里只看"该找的文档有没有被排到前面"，不看生成质量。
 
 核心设计
 --------
@@ -12,7 +14,8 @@ run_retrieval_eval.py — 纯检索层指标评测（不调 LLM）
 2. **量化本次修复的价值**：同时跑两种配置对比 ——
      - 混合检索（fusion）：正常注入 BM25（修复后）；
      - 纯向量（vector）：强制 bm25=None，复现「BM25 断链导致退化成单路」的回归态。
-   二者差值即本次修复带来的检索收益。
+   二者差值即本次修复带来的检索收益——这也是本脚本的主要用途：
+   把"改了一行代码到底有没有用"用量化指标说清楚，而不是靠感觉。
 3. 指标函数为**纯函数、零 src 依赖**，位于文件顶部，可被 W3-B 单测直接 import。
 
 用法
@@ -21,6 +24,10 @@ run_retrieval_eval.py — 纯检索层指标评测（不调 LLM）
       --qrels scripts/evaluation/qrels.json --top-k 10
 
 依赖：Qdrant 已起且集合已索引；qrels 由 build_qrels.py 产出（或人工提供同结构 JSON）。
+
+📌 口径提醒：这里输出的是**检索层**指标（recall/MRR/nDCG），与答案质量
+   无关——不调 LLM 正是为了把两个层面分开。引用时必须说清是"检索指标"，
+   不要与端到端问答准确率混为一谈。
 """
 from __future__ import annotations
 

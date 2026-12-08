@@ -20,7 +20,7 @@
        ↓
 ┌──────────────┐
 │ RRF融合      │ ← 优化（倒数排序融合）
-│ Reranking    │ ← 集成（ColBERT/CrossEncoder）
+│ Reranking    │ ← 集成（CrossEncoder / BGE reranker，非 ColBERT）
 └──────┬───────┘
        ↓
 ┌──────────────┐

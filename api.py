@@ -11,6 +11,11 @@ from src.logging_config import configure_logging
 # 这样下游模块内残留的 logging.basicConfig 会因 root 已有 handler 而自动失效。
 configure_logging(getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO))
 
+# 启动自检：默认必须走 GPU，检测不到 CUDA 直接拒绝启动（DEEP_RAG_ALLOW_CPU=1 可显式放行）
+from src.config import assert_gpu_ready  # noqa: E402
+
+assert_gpu_ready("api")
+
 from scripts.api import app  # noqa: E402  (需在日志配置之后导入)
 
 __all__ = ["app"]

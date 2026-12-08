@@ -184,6 +184,26 @@ def node_retrieve(state: RAGState) -> dict:
 
             # v2.7: 缓存文档列表（避免每次HTTP传输数万文档）
             def _fetch_docs():
+                """把整个集合的文档全量拉进内存，供 BM25 建索引使用。
+
+                为什么要全量拉：BM25 是**词频统计**模型，不像向量检索能靠 ANN
+                索引增量查——它必须先把全部文档的倒排表建出来。所以这里的成本和
+                集合大小成正比，这也是它必须被缓存（外层 get_cached_documents）
+                而不是每次查询重建的原因。
+
+                两条分支对应两种后端：
+                    Qdrant   —— 用 scroll 游标分页拉，limit=10000 是一次拉取上限；
+                                不取向量（with_vectors=False），因为 BM25 只用文本，
+                                取向量会让这次传输量暴增数倍。
+                    ChromaDB —— 遍历所有子集合逐个 _batch_get_all。
+                                （大集合拆成多个子集合是 ChromaDB 侧的既定约束）
+
+                任一子集合/分片读取失败都只 warning 不中断：宁可少一部分文档建索引，
+                也不能因为某个子集坏了导致整个检索不可用。
+
+                注意：函数内重复 import logging 是历史写法（上层已有模块级 log），
+                保留是为了避免与调用方的 logger 命名冲突，不影响行为。
+                """
                 import logging as _logging
                 _log = _logging.getLogger("deeprag")
                 bm25_docs = []
@@ -632,9 +652,14 @@ def node_fact_check(state: RAGState) -> dict:
     # 无证据拒答：跳过幻觉重试逻辑，直接视为通过
     if state.get("no_knowledge"):
         log.info("Skip fact-check for no_knowledge refusal")
+        # 注意：这里是**跳过**校验，不是"校验通过"。hallucination_score 写 0.0
+        # 只表示"无证据拒答本身不含幻觉"，**不代表做过校验**——
+        # 故 confidence 置 0.0，让下游能区分（2026-09-21 修复）。
         return {
             "hallucination_score": 0.0,
             "fact_check_passed": True,
+            "fact_check_confidence": 0.0,
+            "fact_check_reason": "skipped_no_knowledge",
             "unsupported_claims": [],
             "current_step": "fact_checked",
             "history": state.get("history", []) + ["Fact check skipped (no_knowledge)"],
@@ -658,6 +683,11 @@ def node_fact_check(state: RAGState) -> dict:
     return {
         "hallucination_score": result["hallucination_score"],
         "fact_check_passed": result["passed"],
+        # 2026-09-21 修复：把 fact_checker 产出的可信度信号带到下游。
+        # 此前这两行缺失，导致「没检查成」（confidence=0.0, passed=True）
+        # 与「真的通过」（confidence=1.0, passed=True）在下游无法区分。
+        "fact_check_confidence": result.get("confidence", 1.0),
+        "fact_check_reason": result.get("reason", ""),
         "unsupported_claims": result["unsupported_claims"],
         "current_step": "fact_checked",
         "history": state.get("history", [])
@@ -736,6 +766,9 @@ def build_graph() -> StateGraph:
     graph.add_node("human_review", node_human_review)
 
     # 流转
+    # 主链（无分支时的一条直线）：
+    #   analyze_query → retrieve → grade_docs → [条件] → generate → fact_check
+    #                                                            → check_conflicts → END
     graph.set_entry_point("analyze_query")
     graph.add_edge("analyze_query", "retrieve")
     graph.add_edge("retrieve", "grade_docs")
@@ -756,6 +789,9 @@ def build_graph() -> StateGraph:
     })
 
     # 改写后重新检索（循环）
+    # 这是 Corrective RAG 的**第一处回环**：grading 判定文档不相关 → 改写查询
+    # → 回到 retrieve。循环次数不由图控制，而由 state["retry_count"] 与
+    # state["max_retries"] 在路由函数里卡（见 route_after_grading）。
     graph.add_edge("rewrite_query", "retrieve")
     # Web搜索后直接生成
     graph.add_edge("web_search", "generate")
@@ -764,6 +800,10 @@ def build_graph() -> StateGraph:
     graph.add_edge("generate", "fact_check")
 
     # Self-RAG分支
+    # 这是**第二处回环**：事实校验不过 → regenerate 回到 generate。
+    # 与上面的改写回环是两回事：上面纠的是"输入不对"，这里纠的是"输出不对"。
+    # 该回环受 ENABLE_SELF_RAG_LOOP 开关控制（默认关），关闭时
+    # route_after_fact_check 恒返回 check_conflicts，回环不会触发。
     graph.add_conditional_edges("fact_check", route_after_fact_check, {
         "check_conflicts": "check_conflicts",
         "regenerate": "generate",  # 重新生成（循环）
@@ -775,6 +815,20 @@ def build_graph() -> StateGraph:
 
 
 def create_app():
+    """编译 LangGraph 应用，返回可直接 stream/invoke 的可执行对象。
+
+    两个关键选项：
+        checkpointer=InMemorySaver()
+            让图具备"状态可回读"能力——入口层因此可以 stream 完再用
+            get_state(config) 取最终状态，而不用自己重放事件流。
+            **注意：InMemorySaver 是进程内存储**，进程一退状态就没了，
+            多进程/多副本部署时不共享。当前单机演示够用，上生产需换持久化实现。
+
+        interrupt_before=["human_review"]
+            在人工审核节点**之前**挂起执行，等外部 resume 才继续。
+            这是 Human-in-the-Loop 的实现方式；配合 route_after_grading_with_hitl
+            使用，让低置信度的检索结果可以等人确认再生成。
+    """
     graph = build_graph()
     checkpointer = InMemorySaver()
     return graph.compile(

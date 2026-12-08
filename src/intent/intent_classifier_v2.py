@@ -1,6 +1,12 @@
 """
 意图识别器（增强版）- 集成本地 LLM
-规则层 + LLM 兜底，目标准确率 ≥90%
+
+两层结构：规则层先判，规则拿不准时交给 LLM 兜底。
+L1 分四类（知识查询 / 实时查询 / 混合 / 拒答），L2 在一级之下再细分子类。
+
+⚠️ 口径澄清（2026-09-20）：「≥90%」是**当初设定的目标值，不是实测值**。
+   当前实测：150 题意图专项集中 L1 准确率约 **72%**（来源：项目评测报告）。
+   对外说数字一律以实测为准，不要说 90%。
 """
 
 import re
@@ -17,6 +23,12 @@ except Exception:
     import logging
 
     def get_logger(n):  # type: ignore
+        """兜底 logger 工厂：src.logging_config 不可用时退回标准 logging。
+
+        为什么需要：本模块要能**脱离项目整体单独 import**（评测脚本会直接
+        加载它做离线跑分），所以不能硬依赖 src.logging_config。
+        签名与 src.logging_config.get_logger 保持一致，调用方无需感知走了哪条路。
+        """
         return logging.getLogger(n)
 
 logger = get_logger(__name__)

@@ -58,16 +58,17 @@ class MessageBus:
                 "data": data,
                 "timestamp": datetime.now().isoformat()
             })
+            handlers = list(self._subscribers.get(event, []))
 
-            # 通知所有订阅者
-            handlers = self._subscribers.get(event, [])
-            for handler in handlers:
-                try:
-                    handler(data)
-                except Exception as e:
-                    logger.error(f"Handler error for event '{event}': {e}")
+        # 回调必须在锁外调用：handler 里只要再碰一次总线（订阅/发布/读状态），
+        # 非重入锁就会把自己锁死，外面看到的是整个 agent 流程挂起。
+        for handler in handlers:
+            try:
+                handler(data)
+            except Exception as e:
+                logger.error(f"Handler error for event '{event}': {e}")
 
-            return len(handlers)
+        return len(handlers)
 
     def subscribe(self, event: str, handler: Callable):
         """
@@ -101,8 +102,8 @@ class MessageBus:
         with self._lock:
             self._shared_state[key] = value
 
-            # 发布状态变更事件
-            self.publish(f"state_changed:{key}", {"key": key, "value": value})
+        # publish 自己也要拿锁，这里必须先放掉，否则非重入锁在同一个线程里自锁
+        self.publish(f"state_changed:{key}", {"key": key, "value": value})
 
     def get_message_history(self, event: str = None) -> List[Dict]:
         """

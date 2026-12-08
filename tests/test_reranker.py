@@ -14,6 +14,8 @@ sys.path.insert(0, PROJECT_ROOT)
 
 import pytest
 
+pytestmark = pytest.mark.L1
+
 import src.retrieval.reranker as reranker_mod
 from src.retrieval.reranker import Reranker
 

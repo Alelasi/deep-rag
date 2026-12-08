@@ -75,6 +75,11 @@ class RAGState(TypedDict):
     # --- 6.事实校验(Self-RAG) ---
     hallucination_score: float             # 幻觉评分 0-1 (0=无幻觉)
     fact_check_passed: bool
+    # 校验可信度：1.0=真做了 LLM 校验 / 0.4=离线词覆盖粗筛 / 0.0=压根没检查成
+    # 2026-09-21 补：此前 fact_checker 产出但 build.py 未传递，导致「没校验成」
+    # 在 UI 上被 default=True 渲染成 ✅ 并通过 1-hallucination_score 显示高可信度。
+    fact_check_confidence: float
+    fact_check_reason: str                 # 机器可读原因码（如 check_unavailable）
     unsupported_claims: list[str]          # 未被文档支持的断言
     regenerate_count: int                  # Self-RAG 重新生成次数（与 Corrective retry_count 分离）
 

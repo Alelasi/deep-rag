@@ -52,3 +52,6 @@ def test_ensure_answer_or_refuse_force_unanswerable():
     )
     assert out.get("no_knowledge") is True
     assert "土豆泥" not in out.get("answer", "")
+
+import pytest
+pytestmark = pytest.mark.L1

@@ -17,6 +17,7 @@ import html as html_lib
 import logging
 import os
 import re
+import threading
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -98,10 +99,20 @@ def _env_flag(name: str) -> Optional[bool]:
 
 
 def _mock_mode_enabled() -> bool:
+    """是否显式开启了 mock 模式（WEB_FALLBACK_MOCK=true）。
+
+    只有显式为真才算开启：未设置或写成其他值都当作**关闭**。
+    这样保证"假数据"必须由人主动打开，不会因为环境变量拼错而悄悄启用。
+    """
     return _env_flag("WEB_FALLBACK_MOCK") is True
 
 
 def _web_fallback_disabled() -> bool:
+    """是否显式关闭了 Web 兜底（ENABLE_WEB_FALLBACK=false）。
+
+    关闭时上层直接返回空列表，而不是退回 mock——关掉就该是"没有"，
+    不能拿假数据顶替"没有"。
+    """
     return _env_flag("ENABLE_WEB_FALLBACK") is False
 
 
@@ -171,13 +182,22 @@ def filter_today_results(
     day=None,
     allow_missing_date: bool = False,
 ) -> List[Dict]:
-    """只保留「今天」（东八区）发布的条目；缺日期默认丢弃。"""
+    """只保留「今天」（东八区）发布的条目；缺日期默认丢弃。
+
+    为什么默认丢弃无日期条目：问"今日新闻"时，一条无法确认发布时间的旧闻
+    比"没有结果"更危险——它会被当成今天的新闻讲给用户。所以宁可少给。
+    确实需要保留无日期条目时（例如做覆盖率实验），显式传 allow_missing_date=True。
+
+    过滤后按发布时间**新→旧**排序，保证下游截断 max_results 时留下的是最新那几条。
+    """
     target = day or today_cn()
     kept: List[Dict] = []
     for it in items or []:
         meta = dict(it.get("metadata") or {})
         raw = meta.get("date") or meta.get("pubDate") or meta.get("published") or ""
-        # 正文/标题兜底解析
+        # 正文/标题兜底解析：很多 RSS 不在结构化字段里给日期，而是把
+        # 「2026-07-18」写在标题或摘要里，只截前 80 字符做解析是够用的
+        # （日期总在开头附近），同时避免全文正则带来的开销。
         blob = f"{raw} {meta.get('title','')} {it.get('content','')}"
         dt = parse_pub_datetime(str(raw)) or parse_pub_datetime(blob[:80])
         if dt is None:
@@ -186,6 +206,8 @@ def filter_today_results(
                 kept.append({**it, "metadata": meta})
             continue
         if is_same_calendar_day(dt, target):
+            # 同时写回三个字段：给人看的 date、给过滤逻辑看的 date_status、
+            # 给排序用的 pub_ts。不要只写其中一个。
             meta["date"] = dt.astimezone(CN_TZ).strftime("%Y-%m-%d %H:%M")
             meta["date_status"] = "today"
             meta["pub_ts"] = dt.timestamp()
@@ -365,7 +387,15 @@ def web_search_today_news(query: str = "今日新闻", max_results: int = 10) ->
 
 
 def _search_auto(query: str, max_results: int) -> List[Dict]:
-    """免费级联：DDG → DDG News → Google News RSS → 公共 RSS →（可选）Tavily/Serper。"""
+    """免费级联：DDG → DDG News → Google News RSS → 公共 RSS →（可选）Tavily/Serper。
+
+    级联顺序按问题类型分两套，差别只在**新闻垂类排第几**：
+        新闻类问题(_NEWS_HINT_RE 命中) → 先 DDG News，因为新闻垂类的时效性
+                                        和来源质量明显好于通用网页搜索；
+        普通问题                       → 先通用 DDG，新闻源只作补充。
+    顺序反了会明显掉质量：拿通用搜索去答"今天发生了什么"，召回的多是
+    门户首页而非具体报道。
+    """
     is_news = bool(_NEWS_HINT_RE.search(query))
     chain: list = []
     if is_news:
@@ -424,6 +454,13 @@ def _search_auto(query: str, max_results: int) -> List[Dict]:
 
 
 def _is_mock_item(item: Dict) -> bool:
+    """判断一条结果是否来自 mock（占位假数据）。
+
+    两个判据取其一即算 mock：metadata 里打了 is_mock / engine=mock 标记，
+    或者 source 用了 mock:// 伪协议。
+    上层靠这个把 mock 结果挡在生成证据之外——宁可少给证据，也不能让模型
+    把编造的"网页内容"当成事实来引用。
+    """
     meta = item.get("metadata") or {}
     if meta.get("is_mock") or meta.get("engine") == "mock":
         return True
@@ -432,6 +469,17 @@ def _is_mock_item(item: Dict) -> bool:
 
 
 def _is_junk_item(item: Dict) -> bool:
+    """判断一条结果是否为明显无用的"垃圾"（登录页、词典页、空壳页）。
+
+    为什么需要：DuckDuckGo 对中文查询经常返回英文词典站、微软登录页这类
+    与问题毫无关系的结果。这类结果会污染 N 个候选位，把真正有用的挤掉，
+    还会让 LLM 基于无关内容硬编答案。
+
+    三道判据（命中任一即判为 junk）：
+        1. 标题命中 _JUNK_TITLE_RE（contact us / sign in / privacy policy …）
+        2. 站点在 _JUNK_HOST 黑名单里
+        3. 正文与标题都短得离谱（正文 <8 字符且标题 <4 字符）——典型空壳页
+    """
     meta = item.get("metadata") or {}
     title = str(meta.get("title") or "")
     body = str(item.get("content") or "")
@@ -451,6 +499,13 @@ def _is_junk_item(item: Dict) -> bool:
 
 
 def _strip_html(text: str) -> str:
+    """剥掉 HTML 标签、还原实体、把连续空白压成单空格。
+
+    RSS 的 description 字段里常带 `<a href=...>` 之类的标签和 `&nbsp;` 实体，
+    直接塞进检索结果会污染后续的相似度计算和 LLM 输入，所以统一在这里洗净。
+    三步顺序不能换：先剥标签（否则实体还原出来的 `<` 会被当成新标签），
+    再还原实体，最后压缩空白。
+    """
     if not text:
         return ""
     t = re.sub(r"<[^>]+>", " ", text)
@@ -459,16 +514,25 @@ def _strip_html(text: str) -> str:
     return t
 
 
+# 防止并发的 web 搜索与 LLM 实例构造同时改全局代理环境变量产生竞态
+_proxy_lock = threading.Lock()
+
+
 def _with_cleared_proxy(fn):
-    """临时清除代理，避免 DDG 被错误代理劫持。"""
+    """临时清除代理，避免 DDG 被错误代理劫持。
+
+    全局 env 切换加锁，避免与 LLM 实例构造/缓存并发改代理产生竞态
+    （曾可能缓存到"无代理"的 Cerebras 实例）。
+    """
     keys = ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"]
-    old = {k: os.environ.pop(k, None) for k in keys}
-    try:
-        return fn()
-    finally:
-        for k, v in old.items():
-            if v is not None:
-                os.environ[k] = v
+    with _proxy_lock:
+        old = {k: os.environ.pop(k, None) for k in keys}
+        try:
+            return fn()
+        finally:
+            for k, v in old.items():
+                if v is not None:
+                    os.environ[k] = v
 
 
 def _search_duckduckgo(query: str, max_results: int) -> List[Dict]:
@@ -478,6 +542,14 @@ def _search_duckduckgo(query: str, max_results: int) -> List[Dict]:
         return []
 
     def _run():
+        """实际发起 DDG 查询（在已清代理的上下文里跑）。
+
+        三种 region 变体依次尝试：wt-wt（全球）→ cn-zh（中文区）→ 默认。
+        顺序是先全球再中文，因为英文技术文档在 wt-wt 下召回更全，而中文补充
+        靠 cn-zh。同一条结果可能在不同变体里重复出现，用 seen 集合按 href 去重。
+        任一变体内部抛异常只 debug 记录并继续下一个变体——单变体失败不该
+        拖垮整个检索。
+        """
         ddgs = DDGS()
         results: List[Dict] = []
         # 中文优先 wt-wt；失败再试 cn-zh
@@ -531,6 +603,12 @@ def _search_duckduckgo_news(query: str, max_results: int) -> List[Dict]:
         return []
 
     def _run():
+        """实际发起 DDG 新闻查询（在已清代理的上下文里跑）。
+
+        与文本搜索的差别：新闻垂类只试 cn-zh → wt-wt 两个 region（少一轮），
+        且额外记录 date / source_name 两个字段——时效性判断和来源展示都依赖它们。
+        这里不做跨 region 去重（新闻条目在中文区和全球区本就可能是不同报道）。
+        """
         ddgs = DDGS()
         results: List[Dict] = []
         for region in ("cn-zh", "wt-wt"):
@@ -572,6 +650,14 @@ def _search_duckduckgo_news(query: str, max_results: int) -> List[Dict]:
 
 
 def _http_get(url: str, timeout: float = 12.0) -> bytes:
+    """带浏览器 UA 的 GET，返回原始字节。
+
+    优先用 requests，没装则退回标准库 urllib——两者都显式带上 Chrome 的
+    User-Agent 和中文语言偏好：RSS 源（尤其国内站点）会对无 UA 的请求返回
+    403，不伪装浏览器拿不到内容。
+    返回 bytes 而不是 str：交给调用方按各源的编码自行解码（RSS 里有 GBK 也有 UTF-8）。
+    注意本函数**不吞异常**，网络失败会抛出，由调用方决定是记日志还是中断级联。
+    """
     if REQUESTS_AVAILABLE:
         r = requests.get(
             url,
@@ -591,6 +677,14 @@ def _http_get(url: str, timeout: float = 12.0) -> bytes:
 
 
 def _parse_rss_items(raw: bytes, limit: int = 20) -> List[Dict]:
+    """把 RSS/Atom 的原始字节解析成统一格式的结果列表。
+
+    只认 `<item>` 节点（RSS 2.0 规范；Atom 的 `<entry>` 不在处理范围内）。
+    pubDate 与 published 互为兜底，因为不同源用的字段名不一样。
+    标题和描述都过一遍 _strip_html，两者全空的条目直接丢弃——
+    没有正文的条目对下游生成毫无价值，只会占位。
+    解析失败返回 []（记 warning），不抛异常：单个源格式坏掉不该炸整条级联链路。
+    """
     try:
         root = ET.fromstring(raw)
     except ET.ParseError as e:
@@ -833,11 +927,22 @@ class WebSearchFallback:
     """
 
     def __init__(self, engine: Optional[str] = None, max_results: int = 3):
+        """初始化。
+
+        引擎优先级：显式传参 > 环境变量 WEB_FALLBACK_ENGINE > "auto"。
+        统一 lower+strip，避免环境变量里带空格或大写导致匹配不上。
+        """
         env_engine = os.getenv("WEB_FALLBACK_ENGINE")
         self.engine = (engine or env_engine or "auto").lower().strip()
         self.max_results = max_results
 
     def search(self, query: str, top_k: Optional[int] = None) -> List[Dict]:
+        """执行一次 Web 兜底检索。
+
+        top_k 给定时覆盖实例的 max_results，方便调用方按场景临时调整条数
+        （例如评测脚本想少拉几条省时间）。返回统一的文档 dict 列表。
+        具体引擎选择与级联、mock/禁用判定都在模块级函数里完成，本方法只做转发。
+        """
         n = top_k if top_k is not None else self.max_results
         return web_search_fallback(query, max_results=n, engine=self.engine)
 

@@ -12,6 +12,11 @@ pytestmark = [pytest.mark.L1, pytest.mark.socket_enabled]
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import os
+
+# 单测不应污染 data/chat_history.json：持久化开关在调用时读取
+os.environ.setdefault("DEEP_RAG_PERSIST_HISTORY", "false")
+
 from fastapi.testclient import TestClient
 
 from api import app
@@ -86,6 +91,8 @@ def test_index_path_denied(tmp_path, monkeypatch):
 
 
 def test_auth_when_key_set(monkeypatch):
+    # conftest 里默认关了网页鉴权（接口用例不验登录层），这条要验鉴权必须自己打开
+    monkeypatch.setenv("DEEP_RAG_WEB_AUTH", "on")
     monkeypatch.setenv("API_KEY", "prod-key-xyz")
     # force re-read
     r = client.get("/collections")
@@ -94,3 +101,119 @@ def test_auth_when_key_set(monkeypatch):
     r2 = client.get("/collections", headers={"X-API-Key": "prod-key-xyz"})
     # may 200 with empty collections
     assert r2.status_code == 200
+
+
+# ── 前端托管与只读端点（2026-12-07 方案 B）────────────────────────────
+
+
+def test_frontend_index_served():
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "text/html" in r.headers.get("content-type", "")
+    assert "DeepRAG" in r.text
+
+
+def test_static_assets_served():
+    css = client.get("/static/style.css")
+    assert css.status_code == 200
+    assert "css" in css.headers.get("content-type", "")
+    js = client.get("/static/app.js")
+    assert js.status_code == 200
+    assert "javascript" in js.headers.get("content-type", "")
+
+
+def test_query_stream_contract_matches_query():
+    """SSE 的 answer 事件必须带齐 /query 的全部字段，否则前端要写两套解析。"""
+    import json as _json
+
+    fake = {
+        "answer": "流式答案",
+        "citations": [{"source": "doc1", "page": 3, "text": "证据"}],
+        "hallucination_score": 0.25,
+        "fact_check_passed": False,
+        "relevant_count": 2,
+        "conflicts": [{"kind": "numeric", "detail": "x"}],
+        "history": ["retrieve ok", "grade ok"],
+        "no_knowledge": False,
+        "used_mock_web": True,
+    }
+    def fake_stream(*_a, **_kw):
+        # 流式端点走 src.pipeline.run.stream_query，最后一个 metadata 事件带整份 state
+        yield {"type": "stage", "name": "retrieve", "label": "检索", "elapsed_ms": 1}
+        yield {"type": "token", "content": "流式"}
+        yield {"type": "metadata", "state": fake}
+
+    with patch("src.pipeline.run.stream_query", fake_stream):
+        with client.stream(
+            "POST",
+            "/query/stream",
+            json={"question": "流式契约测试", "collection_name": "default", "max_retries": 1},
+        ) as resp:
+            assert resp.status_code == 200
+            body = "".join(resp.iter_text())
+
+    events = [_json.loads(line[5:].strip()) for line in body.splitlines() if line.startswith("data:")]
+    answers = [e for e in events if e.get("type") == "answer"]
+    assert answers, body[:300]
+    a = answers[0]
+    for key in (
+        "answer",
+        "citations",
+        "hallucination_score",
+        "fact_check_passed",
+        "relevant_count",
+        "conflicts",
+        "history",
+        "mode",
+        "no_knowledge",
+        "used_mock_web",
+        "request_id",
+    ):
+        assert key in a, f"answer 事件缺字段 {key}"
+    assert a["citations"][0]["source"] == "doc1"
+    assert a["fact_check_passed"] is False
+    assert any(e.get("type") == "step" for e in events)
+
+
+def test_report_detail_and_traversal(tmp_path, monkeypatch):
+    import scripts.api as api_mod
+
+    monkeypatch.setattr(api_mod, "REPORTS_DIR", tmp_path)
+    (tmp_path / "ok.md").write_text("# 报告\n正文", encoding="utf-8")
+
+    good = client.get("/evaluation/reports/ok.md")
+    assert good.status_code == 200
+    assert "报告" in good.json()["content"]
+
+    for bad in ("..%2Fsecret.md", "%2E%2E%2Fsecret.md", "a%2F..%2Fb.md", ".hidden.md"):
+        r = client.get(f"/evaluation/reports/{bad}")
+        assert r.status_code in (400, 403, 404), (bad, r.status_code)
+
+
+def test_dataset_whitelist_blocks_unknown():
+    # 带 %2F 的穿越在路由层就匹配不到 {name}，拿 404；不在白名单的名字拿 400。
+    assert client.get("/evaluation/datasets/..%2F..%2Fetc%2Fpasswd").status_code in (400, 404)
+    assert client.get("/evaluation/datasets/not_in_whitelist.json").status_code == 400
+    listing = client.get("/evaluation/datasets")
+    assert listing.status_code == 200
+    assert "items" in listing.json()
+
+
+def test_collections_all_degrades_without_vector_db(monkeypatch):
+    import src.retrieval.qdrant_retriever as qr
+
+    def boom():
+        raise RuntimeError("vector db down")
+
+    monkeypatch.setattr(qr, "list_collection_stats", boom)
+    r = client.get("/collections/all")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["degraded"] is True
+    assert body["collections"] == []
+
+
+def test_history_endpoint_never_500():
+    r = client.get("/history?limit=5")
+    assert r.status_code == 200
+    assert "items" in r.json()

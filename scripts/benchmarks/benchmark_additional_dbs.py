@@ -1,5 +1,18 @@
 """
 补充测试：pgvector、Elasticsearch、Milvus、Weaviate
+
+"补充"是相对 benchmark_vector_db_write.py 说的：那边测的是 ChromaDB /
+FAISS / LanceDB（本地嵌入式方案），本脚本测的是需要**独立服务**的
+四个数据库——pgvector（Postgres 扩展）、Elasticsearch、Milvus、Weaviate。
+
+⚠️ 与那个脚本同款的测试条件，引用数字时必须一并说明：
+    · BATCH_SIZE=256 × NUM_BATCHES=20 = 5120 条
+    · EMBEDDING_DIM=512，向量是**真实 embedding**（不是随机数）
+    · 计时**不含 embedding 编码**，只是纯 DB 写入吞吐
+    · 文本是合成的（同一句重复），与真实语料的多样性差很远
+
+⚠️ 这四个库都需要各自的服务进程在跑，没起服务时对应段落会失败或跳过。
+   跑之前先确认目标库可用，否则拿到的对比表会有大片空缺。
 """
 import sys
 sys.path.insert(0, '.')
@@ -9,11 +22,13 @@ import numpy as np
 from sentence_transformers import SentenceTransformer
 import torch
 
-# 测试数据
+# 测试数据（与 benchmark_vector_db_write.py 保持同参数，两份结果才可对比）
 BATCH_SIZE = 256
 NUM_BATCHES = 20
-EMBEDDING_DIM = 512
+EMBEDDING_DIM = 512  # bge-small-zh-v1.5 的维度
 
+# 下面开始实际测试：依次尝试四个需要独立服务的数据库，
+# 各自 try/except 包裹，缺服务的库只会让该段失败，不影响其余部分。
 print("=" * 70)
 print("🚀 补充向量数据库性能测试")
 print("=" * 70)

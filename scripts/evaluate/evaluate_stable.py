@@ -2,13 +2,28 @@
 稳定版评测脚本 - 单线程，带重试机制
 
 解决之前批量测试失败的问题
+
+"之前批量测试失败"的根因是**并发压力**而不是模型能力：多个请求同时打
+本地 Ollama，超出处理能力后排队超时或被拒，失败被记进结果，看起来像
+模型答不出来。所以这里改成单线程 + 每步重试。
+
+更保守的版本见 evaluate_ultra_stable.py（间隔更长）。
 """
 import requests
 import time
 import json
+from pathlib import Path   # 2026-10-01 加：产物改写到 evaluation/reports/
 
 def evaluate_model_stable(model, test_cases, output_file):
-    """稳定评测（单线程+重试）"""
+    """单线程 + 最多 3 次重试地评测一个模型，结果写入 output_file。
+
+    内层是"每题重试 3 次"的循环（见下方 for attempt in range(3)）：
+    重试是为了把**瞬时失败**（本地服务排队超时/被拒）与**真实答不出来**
+    区分开。没有重试的话，前者会污染结果，让分数虚低。
+
+    代价是失败题会拖长总耗时（每题最多 3 倍时间），这是换取可信数据的
+    必要成本。
+    """
     url = 'http://localhost:11434/v1/chat/completions'
 
     print(f'稳定评测: {model}')
@@ -18,6 +33,8 @@ def evaluate_model_stable(model, test_cases, output_file):
     results = []
 
     for i, test in enumerate(test_cases, 1):
+        # 打印题号与问题，便于对照日志定位是哪一题失败（评测跑得慢，
+        # 没有进度输出时无法判断是卡住了还是在正常工作）
         print(f'\\n[{i}/{len(test_cases)}] {test["query"]}')
 
         # 重试机制（最多3次）
@@ -107,10 +124,13 @@ if __name__ == '__main__':
     from evaluate_llm_quality import test_cases
 
     # 评测nemotron
+    # 2026-10-01 改：产物不写进 tests/（测试代码目录），统一落 evaluation/reports/。
+    _out_dir = Path('evaluation/reports')
+    _out_dir.mkdir(parents=True, exist_ok=True)
     score = evaluate_model_stable(
         'nvidia/nemotron-3-nano-4b',
         test_cases,
-        'tests/evaluation_results_nvidia-nemotron-stable.json'
+        str(_out_dir / 'evaluation_results_nvidia-nemotron-stable.json')
     )
 
     print(f'\\n最终得分: {score:.1f}/10')

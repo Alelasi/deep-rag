@@ -12,6 +12,10 @@
 import os
 import pytest
 
+# 接口/界面测试不验登录层：关掉网页鉴权，否则每个用例先吃 401，断言全被冲掉。
+# 鉴权自己的用例在 tests/test_security.py，会单独打开。
+os.environ.setdefault("DEEP_RAG_WEB_AUTH", "off")
+
 # pyarrow 预热：规避 sklearn→pandas→pyarrow 在特定加载顺序下的 Windows access violation。
 # 在 pytest 启动早期加载可让其 C 扩展在干净环境下初始化，避免后续崩溃。
 try:

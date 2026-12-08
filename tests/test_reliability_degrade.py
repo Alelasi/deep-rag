@@ -21,3 +21,6 @@ def test_degrade_answer_shape():
     r = degrade_answer("429")
     assert r["degraded"] is True
     assert "不可用" in r["answer"] or "降级" in r["answer"]
+
+import pytest
+pytestmark = pytest.mark.L1

@@ -2,13 +2,26 @@
 # -*- coding: utf-8 -*-
 """
 快速验证 Multi-Agent 优化功能
+
+逐项检查 coordination 模块（MessageBus / SmartRouter / RetryHandler）与
+multi_agent_metrics 是否可import、基本行为是否正确。属于"改完代码先跑一遍"
+的冒烟验证，不是完整测试。
+
+⚠️ 注意 Multi-Agent coordination 在本项目里是**设计完成但未接入主链路**的
+   模块（有单元测试，没挂到问答流程上）。所以本脚本通过 ≠ 主系统用到了它。
+   对外描述时要保持这个口径区分，不要说成"系统已采用多 Agent 协作"。
+
+每个检查项独立打 ✅/❌ 并返回布尔，便于定位是哪一层坏了。
 """
 
 import sys
 import time
 
 def test_imports():
-    """测试导入"""
+    """第 1 项：验证 coordination 模块与 multi_agent_metrics 能否正常 import。
+
+    放在最前是因为后续各项都依赖这些模块——import 就断了，后面测什么都没意义。
+    """
     print("1. 测试导入...")
     try:
         from src.agents.coordination import MessageBus, SmartRouter, RouteStrategy, RetryHandler

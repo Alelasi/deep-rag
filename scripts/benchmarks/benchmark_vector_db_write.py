@@ -1,6 +1,24 @@
 """
 向量数据库写入性能对比测试
 测试 ChromaDB、FAISS、LanceDB 的写入速度
+
+⚠️ 本脚本会创建 `chromadb.PersistentClient(path="./benchmark_chroma")`。
+    项目红线是"禁止在**已有库路径**上创建 PersistentClient"——因为会损坏
+    HNSW 索引。这里指向的是**基准测试专用路径**（且每次运行前先 rmtree
+    重建），不是生产库，因此不属于被禁止的那一类。
+    但**改动 db_path 让它指向真实库，就会立刻变成违规操作**。
+
+📌 数据口径（引用本脚本数字前必读）：
+    · 向量是**真实 embedding**——用 bge-small-zh-v1.5 在 GPU 上编码得到
+      （512 维），不是随机向量
+    · 文本是**合成的**：同一条句子重复 10 遍 × 5120 条，内容高度雷同。
+      这会让所有向量挤在很小的分布范围内，与真实语料的多样性相差很大；
+      对某些库的去重/量化行为可能产生非典型结果
+    · 计时**不含 embedding 编码**——编码时间单独记为 gpu_time，
+      写入计时从 client 建好之后才开始。所以这里的 docs/s 是纯 DB 写吞吐，
+      不能直接换算成"建库速度"
+
+    对外引用时必须连批次规模（BATCH_SIZE × NUM_BATCHES）与上述条件一起说。
 """
 import sys
 sys.path.insert(0, '.')

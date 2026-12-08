@@ -41,6 +41,12 @@ def _heading_level(style_name: str) -> int:
 
 
 def _section_path(stack: list[str], level: int) -> str:
+    """把标题栈的前 level 层拼成层级路径（如「第三章 > 3.2 方法」）。
+
+    stack 是定长标题栈，且**不是每一层都一定有标题**——所以这里要过滤空串，
+    否则会拼出一串连续的分隔符。取前 level 层而不是全栈，是因为深层标题
+    对"这段属于哪一节"的定位没有增量信息，反而让 section 字段过长。
+    """
     return SECTION_SEP.join(s for s in stack[:level] if s)
 
 

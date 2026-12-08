@@ -9,11 +9,29 @@
 5. 可读性（表达是否清晰）
 
 使用方式：
-python tests/evaluate_llm_quality.py --model gemma-3-1b-it --queries 10
+python scripts/evaluate_llm_quality.py --model gemma-3-1b-it --queries 10
+
+（上面这行是修正后的路径。原文写的是 `python tests/evaluate_llm_quality.py`，
+ 但本文件在 scripts/evaluate/ 下，tests/ 里没有它——照抄会直接报文件不存在。）
+
+────────────────────────────────────────────────────────────────────
+定位与口径
+────────────────────────────────────────────────────────────────────
+用于评测**本地 Ollama 模型**的回答质量（对应项目里"本地 LLM 不适合生产"
+那次结论）。每题带 reference（参考答案）与 key_points（要点表），
+评分靠 key_points 的命中情况 + 长度/结构启发式。
+
+⚠️ 与其他评测脚本的关系：这是**又一套独立实现**的评分逻辑，与
+evaluation/run_multidim_eval.py、benchmark_free_models*.py 的判分都不同。
+引用分数时必须说明来自哪个脚本。
+
+⚠️ 本地小模型（1b/4b 级）的分数天然很低（项目历史上最好的也只有 5.2/10），
+这是模型的真实水平，不是脚本判分有问题。
 """
 import requests
 import json
 import time
+from pathlib import Path   # 2026-10-01 加：产物改写到 evaluation/reports/
 
 # 测试查询+标准答案
 test_cases = [
@@ -97,7 +115,22 @@ def call_llm(query, model="gemma-3-1b-it"):
 
 
 def evaluate_response(query, response, reference, key_points):
-    """评估回答质量（1-10分）"""
+    """按 5 个维度给一条回答打 1-10 分（返回各项 + total）。
+
+    五个维度：accuracy / completeness / relevance / professionalism / readability。
+
+    实现手段是**关键词与文本特征启发式**：key_points 的命中情况决定
+    准确性，长度与结构决定完整性和可读性，专业术语表决定专业性。
+    因此：
+
+        · 未使用 reference（参考答案）做语义比对——它只用来看
+          "是不是答到了同一件事"，不做相似度计算
+        · 换一种说法答对同一件事会被判为命中不足（子串匹配的通病）
+        · 空回答直接全 0，与"答得差"区分开
+
+    ⚠️ 这是本项目的**又一套独立评分实现**，与 evaluation/run_multidim_eval.py
+    和 benchmark_free_models*.py 的判分逻辑都不同，分数不可跨脚本比较。
+    """
     if not response:
         return {
             "accuracy": 0,
@@ -252,7 +285,13 @@ def run_evaluation(model="gemma-3-1b-it"):
         print(f"\n等级评定: {grade}")
 
         # 保存结果
-        with open(f'tests/evaluation_results_{model}.json', 'w', encoding='utf-8') as f:
+        # 2026-10-01 改：原先写 `tests/evaluation_results_{model}.json`——
+        # **测试产物写进 tests/ 目录**是卫生问题（tests/ 应只放测试代码）。
+        # 改到 evaluation/reports/ 下，与其它评测产物同处，便于统一清理与查找。
+        out_dir = Path("evaluation/reports")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_path = out_dir / f"evaluation_results_{model}.json"
+        with open(out_path, 'w', encoding='utf-8') as f:
             json.dump({
                 'model': model,
                 'test_cases': len(test_cases),
@@ -262,7 +301,7 @@ def run_evaluation(model="gemma-3-1b-it"):
                 'results': results
             }, f, indent=2, ensure_ascii=False)
 
-        print(f"\n结果已保存到: tests/evaluation_results_{model}.json")
+        print(f"\n结果已保存到: {out_path}")
     else:
         print("❌ 全部失败")
 

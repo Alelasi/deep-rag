@@ -226,12 +226,22 @@ class CostTracker:
         Returns:
             成本（美元）
         """
-        # 查找定价（支持模糊匹配）
-        pricing: Optional[Dict[str, float]] = None
-        for key, value in PRICING.items():
-            if key in model.lower() or model.lower() in key:
-                pricing = value
-                break
+        # 查找定价（三级：精确 → 正向最长子串 → 反向最短子串）
+        # 为什么不能"命中即返回"：表内 "gpt-4" 是 "gpt-4o-mini" 的子串，
+        # 且它在表里排第一 —— 逐键 `in` 判断会让 gpt-4o / gpt-4-turbo /
+        # gpt-4o-mini 全部命中 gpt-4 的价，gpt-4o-mini 被高估 200 倍。
+        # 正向取**最长**：带日期的型号（gpt-4o-mini-2024-07-18）应落到最具体的那条。
+        # 反向取**最短**：模型名比表键更窄时（如 "gpt"），取最接近的表键。
+        name = model.lower()
+        pricing: Optional[Dict[str, float]] = PRICING.get(name)
+        if pricing is None:
+            forward = [k for k in PRICING if k in name]
+            if forward:
+                pricing = PRICING[max(forward, key=len)]
+            else:
+                backward = [k for k in PRICING if name in k]
+                if backward:
+                    pricing = PRICING[min(backward, key=len)]
 
         if not pricing:
             log.warning(f"未知模型定价: {model}，按免费处理")

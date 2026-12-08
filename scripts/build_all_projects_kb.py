@@ -17,6 +17,35 @@
   .venv/Scripts/python.exe scripts/build_all_projects_kb.py
   .venv/Scripts/python.exe scripts/build_all_projects_kb.py --project work --force
   .venv/Scripts/python.exe scripts/build_all_projects_kb.py --dry-run
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+🔴 为什么"必须先起服务器"这条不能省
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ChromaDB 的持久化客户端（PersistentClient）直连已有数据库目录时，
+会在打开库的过程中重写 HNSW 索引文件，**导致索引大规模损坏**——
+本项目历史上已因此损坏 5～6 次。所以本仓库有一条硬规定：
+
+    「绝对禁止在已有数据库路径上创建 PersistentClient —— 包括 chroma run、
+      脚本、验证代码，都会导致 HNSW 索引损坏」
+
+唯一安全的方式是**服务器模式 + HttpClient**：
+    1. 先用 `chroma run --path <中心路径>` 起一个持有该目录的服务进程
+    2. 所有代码通过 get_chroma_client()（src/config.py）拿 HttpClient
+    3. 该服务进程保持常驻，**不要停掉再重启**
+       （重启会用 PersistentClient 重新打开目录，等于踩中红线）
+
+本脚本严格遵守这条：只走 HttpClient(localhost:8000)，不碰 PersistentClient。
+运行前请确认端口 8000 上已经有 chroma run 在跑——没跑的话本脚本会连不上
+而失败，这是**预期行为**，不要为了"让它跑起来"去改成本地直连。
+
+其他约束（同样来自历史教训）：
+    · 验证查询必须用**真实 embedding 向量**，禁止零向量
+      （零向量与任何文档的相似度都退化，能"跑通"却证明不了任何事）
+    · 大集合（>8000 块）须拆成子集合，每子集合 6000 块
+    · HNSW 同步阈值设 50（hnsw:sync_threshold=50）
+
+⚠️ 本脚本是 **Chroma 版**构建器，属于早期路径。当前推荐用 Qdrant
+   （scripts/build_all_projects_qdrant.py）——Qdrant 没有上述损坏问题。
 """
 from __future__ import annotations
 
@@ -133,7 +162,18 @@ def log(msg: str) -> None:
 
 
 def get_http_client():
-    """仅 HttpClient — 禁止 PersistentClient。"""
+    """仅 HttpClient — 禁止 PersistentClient。
+
+    ⚠️ 这个函数是本脚本安全性的**唯一支点**。改成 PersistentClient
+    会立刻踩中项目红线（HNSW 索引大规模损坏），而且损坏往往不是当场
+    报错，而是过一会儿查询开始返回垃圾——排查起来非常费劲。
+
+    写完就调 heartbeat() 探活，是为了**尽早失败**：连不上服务器时
+    在这里立刻抛错，比等到写入一半才发现要安全得多。
+
+    返回的客户端由调用方负责不再关闭——Chroma 服务器进程是常驻的，
+    关客户端不等于关服务，但重复开关会浪费连接。
+    """
     import chromadb
 
     client = chromadb.HttpClient(host=CHROMA_HOST, port=CHROMA_PORT)
@@ -143,7 +183,11 @@ def get_http_client():
 
 
 def should_skip_path(path: Path) -> bool:
-    """路径是否应跳过。"""
+    """路径是否应跳过（排除缓存/版本控制/虚拟环境等目录）。
+
+    判据在 EXCLUDE 相关的常量里。与 Qdrant 版构建器的 should_skip 是
+    两套独立实现，改一处不会影响另一处。
+    """
     parts = set(path.parts)
     if parts & EXCLUDE_DIR_NAMES:
         return True

@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.L1
+
 from src.security.api_auth import is_auth_enabled, verify_api_key
 from src.security.input_guard import sanitize_question, validate_index_path
 from src.security.rate_limiter import RateLimiter

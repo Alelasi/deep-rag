@@ -2,6 +2,8 @@
 测试CodeAgent - 代码生成与执行Agent
 """
 import pytest
+
+pytestmark = pytest.mark.L1
 from unittest.mock import Mock, patch, MagicMock
 from src.agents.code_agent import (
     CodeAgent,

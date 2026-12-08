@@ -1,5 +1,9 @@
 """双Agent精准模式 — v2.8.6 (v2.9: Prompt模板化, v2.9.2: A2A协议集成)
 
+做什么：同一个问题让**两个 Agent 用不同提示词策略各答一遍**，再比对两者
+是否矛盾。矛盾时两个答案都返回，由用户自行分辨——这是刻意的产品选择：
+宁可把分歧摆出来，也不让系统替用户挑一个可能是错的。
+
 核心优化：
 1. 极速模式：跳过LLM对比，用本地关键词启发式检测矛盾（省2-3s）
 2. 双答案展示：矛盾时两个答案都返回，让用户自行分辨
@@ -7,6 +11,10 @@
 4. 每个Agent可指定不同模型（支持交叉配置）
 5. agree时直接取较长答案，跳过merge调用
 6. v2.9.2: A2A协议集成 — 使用Agent Card和Task状态机管理协作
+
+第 5 条是**启发式而非严谨判断**："两个答案一致就取更长的那个"隐含假设
+更长=更完整。对事实型问题这个假设通常成立，对需要精炼回答的问题则可能
+反而更啰嗦。改成按信息量打分成本更高，当前取简单规则。
 """
 import json
 import logging
@@ -20,6 +28,10 @@ from src.state import GradedDocument, Citation
 log = logging.getLogger("deeprag")
 
 # v2.9.2: A2A协议集成
+# 用 try/except 而非直接 import：A2A 是**可选**协作层，缺了它双 Agent 依然能
+# 跑（退化为进程内直接调用），只是失去 Task 状态机的可观测性。
+# 所以这里只把可用性记进 _a2a_available 标志 + 打一条 warning，不让 import 失败
+# 波及整个模块——双 Agent 是本模块的核心能力，不该被一个可选依赖拖垮。
 try:
     from src.agents.a2a_protocol import get_a2a_protocol, TaskStatus
     _a2a_available = True

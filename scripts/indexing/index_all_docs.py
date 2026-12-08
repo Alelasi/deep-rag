@@ -1,4 +1,16 @@
-"""索引 D:\文档 下的所有文档"""
+"""索引 D:\\文档 下的所有文档
+
+⚠️ 已失效（2026-09-20 核实），运行必失败：
+    第 13 行 `from src.local_document_rag import LocalDocumentRAG` 引入的模块
+    在当前仓库中**不存在**（`src/local_document_rag.py` 已移除）。
+    另外第 11 行的 sys.path 拼接是 `Path(__file__).parent / "deep-rag"`，
+    从 scripts/indexing/ 出发会指向 scripts/indexing/deep-rag —— 这个目录
+    也不存在，等于没把项目根加进路径。
+
+    本脚本属于早期本地文档实验的遗留产物，对应的能力后来由
+    scripts/build_all_projects_qdrant.py / scripts/indexing/ 下的新索引器承接。
+    保留仅作历史参考，**不要作为索引入口使用**。
+"""
 import os
 import sys
 from pathlib import Path

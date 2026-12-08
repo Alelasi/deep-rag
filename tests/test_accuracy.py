@@ -144,3 +144,17 @@ if __name__ == "__main__":
         for f in result["failures"][:5]:
             print(f"  Q: {f['question'][:50]}...")
             print(f"  相似度: {f.get('similarity', 'N/A')}")
+
+import pytest
+pytestmark = pytest.mark.L1
+
+def test_answer_similarity_ranks_related_higher():
+    """相似度口径的护栏：同一句话趋近 1，不相关句子明显更低。
+
+    这条用例不需要跑整个测试集，只验证 AccuracyTester 打分逻辑本身没被改坏。
+    """
+    tester = AccuracyTester()
+    same = tester._compute_similarity("牛顿第二定律：F=ma", "牛顿第二定律：F=ma")
+    other = tester._compute_similarity("牛顿第二定律：F=ma", "光合作用把二氧化碳变成氧气")
+    assert same > 0.99, f"identical answers should score ~1, got {same}"
+    assert other < same - 0.1, f"unrelated answers should score much lower, got {other} vs {same}"

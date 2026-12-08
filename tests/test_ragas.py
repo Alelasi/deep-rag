@@ -6,7 +6,8 @@ sys.path.insert(0, PROJECT_ROOT)
 
 from src.evaluation.ragas_evaluator import RAGASEvaluator, evaluate_from_state
 from src.graph import query, get_indexer
-from src.retrieval.indexer import Indexer
+# Chroma Indexer 已随迁移移除，用 Qdrant 现役库
+from src.retrieval.qdrant_indexer import QdrantIndexer
 
 DOCS_DIR = str(Path(PROJECT_ROOT) / "data/sample_docs")
 
@@ -139,15 +140,15 @@ def test_ragas_with_real_pipeline():
     """测试与真实Pipeline集成"""
     print("=== 测试3: 与真实Pipeline集成 ===")
 
-    # 索引文档
-    indexer = Indexer("test_kb")
-    indexer.clear()
-    count = indexer.index_directory(DOCS_DIR)
-    print(f"  已索引 {count} 个文档块")
+    # 直接用现役库，不再现建：演示库 general_kb 已有 7000+ 块
+    indexer = QdrantIndexer("general_kb")
+    count = indexer.retriever.count()
+    print(f"  现役库块数 {count}")
+    assert count > 0, "general_kb 为空，先建库"
 
     # 运行查询
-    question = "INTJ的主导功能是什么"
-    state = query(question, "test_kb")
+    question = "通货膨胀是什么"
+    state = query(question, "general_kb")
 
     # 使用RAGAS评估
     result = evaluate_from_state(state)
@@ -241,3 +242,6 @@ def run_all_tests():
 
 if __name__ == "__main__":
     run_all_tests()
+
+import pytest
+pytestmark = pytest.mark.L2

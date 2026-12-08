@@ -1,6 +1,19 @@
 """
 统一迁移到 LanceDB
 将所有 ChromaDB 数据迁移到 LanceDB
+
+🔴 违反项目红线，禁止运行（2026-09-20 复核）
+    第 79 行 `chromadb.PersistentClient(path=str(chroma_path))` 对下面
+    MIGRATIONS 里列出的**真实库路径**建直连。CLAUDE.md 规定：任何在已有库
+    路径上创建 PersistentClient 的行为都会损坏 HNSW 索引（已发生 5～6 次），
+    读取也不例外。
+
+⚠️ 路径基准陷阱：下面的 chroma_path 写的是 "./deep-rag/chroma_db" 这种形式，
+    只有**工作目录是项目上级**时才指向项目内的库；在别处运行会指向完全
+    不同的位置——而脚本的行为是"迁移并可能清源"，配错基准的后果不可逆。
+
+正确做法：把 Chroma 库整体复制到临时目录，对副本建 PersistentClient。
+当前生产默认后端是 Qdrant，LanceDB 属于历史路径。
 """
 import sys
 sys.path.insert(0, '.')
@@ -19,6 +32,8 @@ print("=" * 70)
 print()
 
 # 配置
+# 待迁移的库清单：每条给出「源 Chroma 路径/集合」与「目标 Lance 路径/表」。
+# 路径均为相对路径，解析基准见文件头"路径基准陷阱"。
 MIGRATIONS = [
     {
         "name": "核心数据库",
@@ -54,10 +69,14 @@ schema = pa.schema([
 ])
 
 # 迁移每个数据库
+# 逐个处理 MIGRATIONS 里的条目：找不到源库就跳过（打警告，不中断整批），
+# 这样部分库存在、部分库已清理的环境也能跑通。
 for migration in MIGRATIONS:
     print(f"📊 迁移: {migration['name']}")
     print("-" * 70)
 
+    # 注意：这两个 Path 都是**相对当前工作目录**解析的（见文件头"路径基准陷阱"）。
+    # 同一个脚本在不同目录下运行，指向的库完全不同。
     chroma_path = Path(migration["chroma_path"])
     lance_path = Path(migration["lance_path"])
 
@@ -74,6 +93,24 @@ for migration in MIGRATIONS:
         continue
 
     try:
+        # ══════════════════════════════════════════════════════════════
+        # 🔴 运行守卫（2026-09-20 加）：禁止在真实 Chroma 库上建 PersistentClient
+        # 该操作会损坏 HNSW 索引（项目已因此损坏 5～6 次，见 CLAUDE.md 红线），
+        # **读取同样会触发**——建立客户端本身就会写索引文件。
+        # ══════════════════════════════════════════════════════════════
+        import os as _os
+        import sys as _sys
+
+        if _os.getenv("ALLOW_LEGACY_CHROMA_DIRECT") != "1":
+            _sys.exit(
+                "[已停用] 本脚本会在真实 Chroma 库上创建 PersistentClient，"
+                "会损坏 HNSW 索引。\n"
+                "  正确做法：先把库整体复制到临时目录，改脚本指向副本；\n"
+                "  当前后端推荐 Qdrant（scripts/build_all_projects_qdrant.py）。\n"
+                "  确需强制执行：设 ALLOW_LEGACY_CHROMA_DIRECT=1（自负风险）。"
+            )
+        # ══════════════════════════════════════════════════════════════
+
         # 加载 ChromaDB
         print(f"📦 加载 ChromaDB: {chroma_path}")
         chroma_client = chromadb.PersistentClient(path=str(chroma_path))

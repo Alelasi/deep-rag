@@ -27,7 +27,7 @@ os.environ.setdefault("LLM_MODEL", "glm-4-flash")
 # 测试结果收集
 results = []
 
-def test(name, func, critical=True):
+def _run_case(name, func, critical=True):
     """运行测试并记录结果"""
     print(f"\n{'='*60}")
     print(f"  TEST: {name}")
@@ -74,7 +74,22 @@ def test_llm_zhipu():
     assert llm is not None, "LLM is None, check ZHIPU_API_KEY"
 
     from langchain_core.messages import HumanMessage
-    resp = llm.invoke([HumanMessage(content="回复'连接成功'四个字")])
+    import time as _time
+
+    # 免费档会间歇性回 1305「访问量过大」，一次 429 不代表链路坏了。
+    # 退避重试三次仍失败才算真问题。
+    last_exc = None
+    for attempt in range(3):
+        try:
+            resp = llm.invoke([HumanMessage(content="回复'连接成功'四个字")])
+            break
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+            print(f"  attempt {attempt + 1} failed: {str(exc)[:80]}")
+            _time.sleep(4 * (attempt + 1))
+    else:
+        raise last_exc
+
     text = resp.content if hasattr(resp, "content") else str(resp)
     assert len(text) > 0, "Empty response"
     print(f"  LLM response: {text[:100]}")
@@ -404,7 +419,7 @@ if __name__ == "__main__":
     ]
 
     for name, func, critical in all_tests:
-        test(name, func, critical)
+        _run_case(name, func, critical)
 
     # 汇总
     print("\n" + "="*60)
@@ -425,3 +440,6 @@ if __name__ == "__main__":
     print("="*60)
 
     sys.exit(0 if critical_fail == 0 else 1)
+
+import pytest
+pytestmark = pytest.mark.L2

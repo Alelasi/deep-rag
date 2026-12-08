@@ -1,10 +1,21 @@
 """
 DeepRAG 守卫逻辑（从 god-module src/graph.py 抽出）
 
+本模块是**防答非所问的最后一道墙**。RAG 系统最难看的一类失败不是"答不出"，
+而是"自信地答错了另一件事"——比如拿毕业论文库去回答 MBTI 人格问题。
+四个守卫各拦一类：
+
 - 错库自动纠正（_auto_route_collection）
+      入口处拦截：问题域和当前库对不上，先换库再检索。
 - 域不匹配强制拒答（_guard_domain_mismatch）
+      出口处拦截：检索都做完了，但结果跟问题根本不沾边 → 宁可拒答。
 - 实时/今日新闻守卫（_query_realtime_web / _format_today_news_answer）
+      不走本地库，只认带当天日期的公开新闻源。
 - 空答案最后兜底拒答（_ensure_answer_or_refuse）
+      任何分支漏出空答案，在这里统一补成结构化拒答。
+
+设计原则：**所有守卫都必须是非破坏性的**——捕获异常时返回原 result 而不是抛错。
+守卫本身出故障，最多是"没拦住"，绝不能变成"把正常结果搞坏"。
 """
 import logging
 
@@ -12,7 +23,15 @@ log = logging.getLogger("deeprag")
 
 
 def _auto_route_collection(question: str, collection_name: str) -> tuple[str, list]:
-    """错库自动纠正：人格/MBTI 等问题禁止落到 thesis 等库。"""
+    """错库自动纠正：人格/MBTI 等问题禁止落到 thesis 等库。
+
+    只在**检测到冲突且路由给出了不同的建议库**时才换，其余情况原样返回。
+    换库动作会写进 notes，最终随 history 一起返回给前端——
+    用户能看到"系统自动换了库"，而不是默默换掉让人莫名其妙。
+
+    返回 (最终使用的库名, 说明列表)。任何异常都吞掉并保留原库：
+    路由判断失败不该导致查询整个失败。
+    """
     notes = []
     try:
         from src.retrieval.collection_router import collection_conflicts_with_query
@@ -27,11 +46,23 @@ def _auto_route_collection(question: str, collection_name: str) -> tuple[str, li
 
 
 def _guard_domain_mismatch(question: str, result: dict) -> dict:
-    """检索结果与问题域完全不沾边 → 强制拒答，防止论文段答 INTJ。"""
+    """检索结果与问题域完全不沾边 → 强制拒答，防止论文段答 INTJ。
+
+    在**检索已经跑完之后**做最后一道判断，因此属于昂贵的兜底（前面的路由
+    守卫应该已经拦掉大部分）。放在这里是因为路由靠关键词猜，可能漏；
+    而"检索回来的东西到底沾不沾边"只有拿到真实结果才知道。
+
+    与 _ensure_answer_or_refuse 的分工：本函数管"答了但答的是另一件事"，
+    后者管"压根没答出内容"。
+    """
     try:
         from src.retrieval.collection_router import docs_match_query_domain
         docs = result.get("graded_docs") or result.get("retrieved_docs") or []
         # 只取 relevant
+        # 注意这里的 `or docs` 兜底：如果所有文档都在评分阶段被判为 irrelevant，
+        # 上面的列表推导会得到空列表，而此时**不能**就此认定"域不匹配"——
+        # 无结果和结果不沾边是两回事。退回全量 docs 交给 docs_match_query_domain
+        # 自己判断，避免把"没检索到"误报成"答非所问"。
         rel = [
             d for d in docs
             if (d.get("grade") if isinstance(d, dict) else None) in (None, "relevant", "ambiguous")
@@ -121,6 +152,9 @@ def _query_realtime_web(
     log.info("[v2.9.3] realtime today-only: %s day=%s", question[:60], day_str)
 
     # 1) 专用今日新闻源 2) auto+today_only 兜底
+    # 两级召回：先用最对口的新闻源，不足 3 条再用通用引擎（仍强制 today_only）补。
+    # 阈值定在 3 是因为新闻类问题给 1～2 条很难说出"今日要点"，而 >=3 条时
+    # 再花时间调通用引擎的收益不大。
     results = web_search_today_news(question, max_results=12) or []
     if len(results) < 3:
         extra = web_search_fallback(question, max_results=15, engine="auto", today_only=True) or []
@@ -131,6 +165,10 @@ def _query_realtime_web(
                 results.append(e)
                 seen.add(k)
 
+    # 两道过滤叠加：先滤掉 mock/明显假结果，再强制"必须是今天"。
+    # allow_missing_date=False 是这套逻辑的关键——没有可确认日期的条目一律丢，
+    # 因为"用旧闻冒充今日"比"今天没搜到"严重得多。
+    # used_mock 记录"有原始结果但全是假的"这种情况，用于对外如实说明。
     real = filter_today_results(filter_real_web_results(results), day=day, allow_missing_date=False)
     used_mock = bool(results) and not real
 
@@ -223,6 +261,12 @@ def _query_realtime_web(
         log.warning("realtime generate failed: %s, use structured list", e)
         notes.append(f"[v2.9.3] generate failed → list: {e}")
 
+    # 最后的质量闸：即便前面的所有过滤都过了，LLM 仍可能从训练记忆里
+    # 把**本项目的内部痕迹**（工作日志、版本号、内部模块名）带进"今日新闻"里——
+    # 这是最荒唐也最致命的失败：用户问今天发生了什么，答出来的是我的开发日志。
+    # 这里用一份硬编码黑名单做最后拦截，命中即整个换回结构化列表。
+    # 代价：黑名单是手写的，覆盖不全。但它只做"降级"不做"篡改"，
+    # 误判的后果是答案变保守，可以接受。
     bad_local = any(
         w in (answer or "")
         for w in ("工作日志", "1500行", "v2.4", "心理计算器", "交叉验证UI", "docs/工作日志")
@@ -259,12 +303,25 @@ def _query_realtime_web(
 
 
 def _ensure_answer_or_refuse(question: str, result: dict) -> dict:
-    """空答案 / 全不相关检索 的最后兜底：输出统一拒答，避免评测 answer_len=0。"""
+    """空答案 / 全不相关检索 的最后兜底：输出统一拒答，避免评测 answer_len=0。
+
+    这是所有查询路径的共同出口，职责只有一件：**保证返回值里一定有非空 answer**。
+    空答案会同时坏掉两件事——前端显示空白，评测脚本的 answer_len 记 0 分，
+    看起来像"系统挂了"而不是"这个题答不了"。统一在这里补成结构化拒答，
+    让"答不了"也成为一个明确、可解释的结果。
+
+    判定优先级（顺序不能换）：
+        1. 问题本身不可答（荒诞/虚构/探测知识库）→ 拒绝，哪怕模型编出了答案
+        2. 已有非空答案 → 原样放行
+        3. 答案为空 → 按有无相关文档给不同的拒答理由
+    """
     from src.agents.query_analyzer import make_refuse_answer, is_unanswerable_query
 
     ans = (result.get("answer") or "").strip()
     rel = int(result.get("relevant_count") or 0)
     # 显式不可答：无论是否编出答案，强制拒识
+    # 注意这一条排在最前——它优先于"已有答案"，因为探测类问题（例如问知识库里
+    # 某个不存在的东西）最容易被模型顺着编出一个看似合理的答案。
     bad, why = is_unanswerable_query(question)
     if bad:
         hist = list(result.get("history") or [])

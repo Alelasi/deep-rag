@@ -1,6 +1,14 @@
 """
 RAG检索性能基准测试
 测试延迟、吞吐量、准确率
+
+测的是**检索环节**（UnifiedRetriever），不含生成——所以这里的延迟
+只反映"找到相关文档"有多快，不是端到端问答耗时。两者别混着说。
+
+⚠️ 需要向量库可用且目标集合有数据。空库时延迟测出来会很好看
+   （检索不到东西自然快），是典型的假基准——跑之前先确认库非空。
+
+⚠️ 依赖相对路径 sys.path.insert(0, '.')，须在项目根目录下运行。
 """
 import sys
 sys.path.insert(0, '.')
@@ -10,10 +18,16 @@ from src.retrieval.unified_retriever import UnifiedRetriever
 
 
 def benchmark_latency(retriever, queries, top_k=5):
-    """测试延迟"""
+    """逐条查询并记录耗时，最后算平均值（毫秒）。
+
+    用固定 mode="simple" 单路检索，是为了让不同批次的结果可比；
+    混用 enhanced/agentic 会让延迟差异变成"模式差异"而非"性能差异"。
+    """
     print("🔍 延迟测试")
     print("-" * 50)
 
+    # 每条查询单独计时并保留原始样本（不只是平均值）——
+    # 只报均值会被个别慢查询拉偏，看分布才知道是否稳定。
     latencies = []
 
     for query in queries:

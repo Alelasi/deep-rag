@@ -1,6 +1,17 @@
 """
 自适应检索器测试脚本
 演示四大方案的切换和使用
+
+用途：演示 AdaptiveRetriever（src/retrieval/adaptive_retriever.py）如何按
+问题特征自动在多种检索策略间切换，而不是固定用某一种。
+
+⚠️ 这是**演示脚本**：它自己往 "demo" 集合里塞了几条示例文档，只为把
+切换过程跑给人看。所以：
+    · 它展示的检索质量不代表真实知识库的表现（语料只有几行）
+    · 数字（耗时、命中数）只反映本机此刻的状态，不是可对比的基准
+    · 要评估自适应策略的真实收益，请用 evaluation/ 下的评测脚本
+
+运行前需要向量库可用；连不上后端时会在初始化阶段失败。
 """
 import sys
 from pathlib import Path
@@ -8,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.retrieval.indexer import Indexer
 from src.retrieval.adaptive_retriever import AdaptiveRetriever
-import time
+import time  # 仅用于统计各策略的检索耗时，做对比展示
 
 
 def demo_strategy_switching():
@@ -18,11 +29,17 @@ def demo_strategy_switching():
     print("=" * 80)
     print()
 
-    # 1. 初始化
+    # 1. 初始化索引器
+    # 集合名固定为 "demo"：与生产库物理隔离，重复运行也只是覆盖演示数据，
+    # 不会碰到真实知识库。改这个名字前请先确认新名字不会撞上正式集合。
     print("📦 初始化索引器...")
     indexer = Indexer("demo")
 
     # 索引一些示例文档
+    # 这 5 条是**演示用**的极小语料（覆盖深度学习/RAG/HNSW/向量库/Agent
+    # 五个主题词），只为了让"策略切换"的过程有东西可检索。
+    # 它们会被写进名为 "demo" 的集合——注意这是个独立的演示库，
+    # 不要和正式知识库混为一谈，更不要拿这里的检索结果评估系统效果。
     sample_docs = [
         {"content": "深度学习是机器学习的一个分支，使用多层神经网络进行学习。", "source": "demo", "page": 1},
         {"content": "RAG（检索增强生成）结合了检索和生成两种技术。", "source": "demo", "page": 2},
@@ -37,12 +54,16 @@ def demo_strategy_switching():
     print()
 
     # 2. 创建自适应检索器
+    # AdaptiveRetriever 会按问题特征（长度、是否含专有名词等）自动选择
+    # 检索策略，而不是固定走某一路——本演示要展示的就是这个切换过程。
     print("🔧 创建自适应检索器...")
     retriever = AdaptiveRetriever(indexer, collection_name="demo")
     print("✅ 检索器已就绪")
     print()
 
-    # 测试查询
+    # 测试查询：选一个语料里确实有对应文档的问题，才能看到检索有结果。
+    # 换查询词时若语料里没有相关文档，会看到"自适应切换"但检索为空，
+    # 看起来像功能坏了——其实是语料太小。
     query = "什么是深度学习？"
     print(f"🔍 查询：{query}")
     print()

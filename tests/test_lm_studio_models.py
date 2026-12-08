@@ -1,4 +1,23 @@
-"""测试不同LM Studio模型的意图分类能力"""
+"""测试不同LM Studio模型的意图分类能力
+
+⚠️ 本文件**不是 pytest 测试**，而是一个**交互式手工脚本**：
+    它靠 `input()` 等用户先在 LM Studio 里加载模型、再手输模型名，
+    无法在自动化环境里运行。
+
+    但它的辅助函数叫 `test_model(...)`，正好符合 pytest 的收集命名约定，
+    于是被当成测试收走，并因参数 `model_name` / `query` 被当作 fixture
+    解析而报 `fixture 'model_name' not found` —— **每次全量跑测试都会
+    贡献 1 个 error，实际却什么都没测**。
+
+    修法用 `__test__ = False`（pytest 的官方约定：模块级置此标志则跳过
+    整个模块的收集）。这样既不用改函数名、不影响手工运行，
+    又让 pytest 不再误收。
+"""
+
+# pytest 约定：模块级 __test__ = False 表示"本模块不含测试"，直接跳过收集。
+# 不要删这一行——删掉就会恢复那个「假 error」。
+__test__ = False
+
 import httpx
 import json
 import time
@@ -132,3 +151,6 @@ if __name__ == "__main__":
     print()
     print("=" * 60)
     print("测试完成！")
+
+import pytest
+pytestmark = pytest.mark.L2

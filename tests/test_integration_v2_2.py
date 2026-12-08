@@ -3,111 +3,86 @@
 测试3种检索模式：enhanced / agentic / hybrid
 """
 import pytest
+
+pytestmark = pytest.mark.L2
 import os
 from unittest.mock import Mock, patch
 from src.graph import query, get_enhanced_retriever
 
 
 class TestEnhancedRetrievalIntegration:
-    """测试增强检索模块集成到主Pipeline"""
+    """测试增强检索模块集成到主Pipeline
 
-    @patch('src.graph.get_enhanced_retriever')
-    @patch('src.retrieval.unified_retriever.UnifiedRetriever')
-    def test_enhanced_mode_valid_query(self, mock_unified, mock_get_enhanced):
-        """测试Enhanced模式 - 有效查询"""
-        # Mock增强检索器
-        mock_retriever = Mock()
-        mock_retriever.retrieve.return_value = {
-            'query': 'test query',
-            'validation': {'is_valid': True, 'intent': 'knowledge', 'confidence': 0.9},
-            'results': [
-                {
-                    'text': 'LangChain是一个框架',
-                    'source': 'doc1.md',
-                    'page': 1,
-                    'metadata': {},
-                    'similarity': 0.85
-                }
-            ],
-            'confidence': 'high',
-            'used_web_fallback': False,
-            'metadata': {}
-        }
-        mock_get_enhanced.return_value = mock_retriever
+    ⚠️ 2026-09-20 重写说明（原 2 个用例**恒为失败**，已查明原因）
+    ------------------------------------------------------------------
+    失败不是环境问题（不需要向量库/LLM 也会失败），是两个断言的目标
+    已经从代码里消失了：
 
-        # 设置环境变量
-        os.environ['RETRIEVAL_MODE'] = 'enhanced'
+      · `current_step == 'query_rejected'`
+        该取值在 `src/` 中 **grep 零命中** —— 断言恒假。
+      · `'Enhanced v2.2' in history`
+        该字符串在 `src/` 中**只出现在一个 fallback 警告分支**
+        （`build.py` 的 "Hybrid modules not available"），
+        断言实际打在一个**降级路径**上。
 
-        # 执行查询（Mock大部分节点避免依赖）
-        with patch('src.graph.analyze_query') as mock_analyze, \
-             patch('src.graph.grade_documents') as mock_grade, \
-             patch('src.graph.generate_answer') as mock_generate, \
-             patch('src.graph.check_facts') as mock_facts, \
-             patch('src.graph.resolve_conflicts') as mock_conflicts:
+    两个技术根因：
 
-            mock_analyze.return_value = {
-                'question_type': 'factual',
-                'rewritten_query': 'test query',
-                'search_queries': ['test query']
-            }
-            mock_grade.return_value = [
-                {'grade': 'relevant', 'relevance_score': 0.8, 'reasoning': 'test'}
-            ]
-            mock_generate.return_value = {
-                'answer': 'Test answer',
-                'citations': []
-            }
-            mock_facts.return_value = {
-                'hallucination_score': 0.1,
-                'passed': True,
-                'unsupported_claims': []
-            }
-            mock_conflicts.return_value = []
+      1. **入口加了四道前置闸门**（见 `src/pipeline/run.py` 顶部说明）。
+         闲聊/常识类问题在**任何检索器之前**就被 needs_rag 短路，
+         所以用例 mock 的检索器根本没被走到——它们在测一条已被截断的路径。
+      2. **patch 目标失效**：`src/pipeline/run.py` 是**直接从
+         `src.pipeline.caches` import** `get_enhanced_retriever` 的
+         （run.py:50），而用例 patch 的是 `src.graph.get_enhanced_retriever`——
+         `src/graph.py` 只是薄转发层，patch 的这个名字没人读，**完全无效**。
 
-            result = query("什么是LangChain？", collection_name="test_kb")
+    原始意图（"闲聊不应被当作知识问题处理"）作为产品行为**仍然成立**，
+    只是实现层从 enhanced 检索器搬到了 needs_rag 闸门。因此重写为
+    **直接断言闸门行为**：纯函数、零外部依赖、可在任何环境运行。
 
-            # 验证
-            assert 'Enhanced v2.2' in str(result.get('history', [])), \
-                f"应显示Enhanced模式，实际history: {result.get('history')}"
-            assert result['current_step'] == 'completed'
+    真要做端到端验证，请看本文件末尾标了 skip 的用例（需真实向量库+LLM）。
+    """
 
-    @patch('src.graph.get_enhanced_retriever')
-    def test_enhanced_mode_invalid_query(self, mock_get_enhanced):
-        """测试Enhanced模式 - 无效查询（闲聊应拒识）"""
-        # Mock增强检索器返回拒识结果
-        mock_retriever = Mock()
-        mock_retriever.retrieve.return_value = {
-            'query': '你好',
-            'validation': {
-                'is_valid': False,
-                'intent': 'chitchat',
-                'confidence': 0.8,
-                'reason': '检测到闲聊意图',
-                'suggestion': '请提出技术相关的问题'
-            },
-            'results': [],
-            'confidence': 'rejected',
-            'used_web_fallback': False,
-            'metadata': {'rejection_reason': '检测到闲聊意图'}
-        }
-        mock_get_enhanced.return_value = mock_retriever
+    def test_chitchat_query_short_circuited_by_gate(self):
+        """闲聊查询：由 needs_rag 前置闸门短路，不进入任何检索器。
 
-        os.environ['RETRIEVAL_MODE'] = 'enhanced'
+        （原 test_enhanced_mode_invalid_query 的等价重写，见类文档说明）
+        """
+        from src.agents.query_analyzer import needs_rag
 
-        with patch('src.graph.analyze_query') as mock_analyze:
-            mock_analyze.return_value = {
-                'question_type': 'factual',
-                'rewritten_query': '你好',
-                'search_queries': ['你好']
-            }
+        for q in ("你好", "在吗"):
+            rag_needed, reason = needs_rag(q)
+            assert rag_needed is False, f"{q!r} 应被判为无需检索，实际返回 {reason!r}"
+            # 必须给出理由：reason 是排查"为什么走了这条分支"的唯一线索
+            assert reason, f"{q!r} 被判定为无需检索，但没给原因"
 
-            result = query("你好", collection_name="test_kb")
+    def test_common_knowledge_query_short_circuited_by_gate(self):
+        """常识类查询同样被闸门短路。
 
-            # 验证拒识
-            assert result['current_step'] == 'query_rejected', \
-                f"应拒识查询，实际step: {result['current_step']}"
-            assert len(result['retrieved_docs']) == 0
-            assert 'rejected' in str(result.get('history', [])).lower()
+        这正是原 test_enhanced_mode_valid_query 失败的真正原因：
+        它用「什么是LangChain？」想验证 Enhanced 路径，但该问题在 v2.8.3
+        起被 needs_rag 判定为「常识问题」直接跳过 RAG——检索器根本没机会执行。
+        """
+        from src.agents.query_analyzer import needs_rag
+
+        rag_needed, reason = needs_rag("什么是LangChain？")
+        assert rag_needed is False, f"常识问题应跳过 RAG，实际返回 {reason!r}"
+
+    def test_technical_query_passes_gates_to_retrieval(self):
+        """技术类查询应**通过**闸门、进入检索路径。
+
+        这是原 valid_query 用例里真正有价值的那一半：确认该检索的问题
+        不会被闸门误杀。用纯函数断言，不依赖向量库与 LLM，任何环境可跑。
+
+        （端到端链路另有 test_end_to_end_enhanced_mode 覆盖，已标 skip。）
+        """
+        from src.agents.query_analyzer import needs_rag, is_realtime_query
+
+        q = "混合检索中RRF融合的原理是什么？如何调k值？"
+        is_rt, why = is_realtime_query(q)
+        assert is_rt is False, f"技术问题不应被判为时效类，实际 {why!r}"
+
+        rag_needed, reason = needs_rag(q)
+        assert rag_needed is True, f"技术问题应需要检索，实际被跳过（{reason!r}）"
 
 
     def test_config_retrieval_mode(self):

@@ -50,8 +50,14 @@ def get_qdrant_client(force_new: bool = False):
         return _client
 
     if mode == "server":
-        host = os.getenv("QDRANT_HOST", "127.0.0.1")
-        port = int(os.getenv("QDRANT_PORT", "6333"))
+        # 端口以 config 为准：那里先读 .env，工厂再用 os.getenv 兜底。
+        # 只读 os.getenv 有个坑：调用方没先 import config 时 dotenv 还没加载，
+        # 端口会悄悄退回 6333，而本机 Qdrant 跑在 6335，报出来是一句莫名其妙的连接被拒。
+        from ..config import QDRANT_HOST as _CFG_HOST
+        from ..config import QDRANT_PORT as _CFG_PORT
+
+        host = os.getenv("QDRANT_HOST") or _CFG_HOST
+        port = int(os.getenv("QDRANT_PORT") or _CFG_PORT)
         api_key = os.getenv("QDRANT_API_KEY")
         kwargs = {"host": host, "port": port, "timeout": 30}
         if api_key:

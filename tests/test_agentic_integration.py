@@ -1,6 +1,8 @@
 """Agentic RAG 集成测试 - 验证 ENABLE_AGENTIC_RAG=true 时主 Pipeline 正常工作"""
 import os
 import pytest
+
+pytestmark = pytest.mark.L2
 from src.graph import query, get_indexer
 
 

@@ -167,6 +167,26 @@ class TestTrackBehaviour:
         t.track("prompt", "answer", "lmstudio")
         assert t.get_summary()["total_cost"] == 0.0
 
+    def test_pricing_lookup_prefers_most_specific_key(self):
+        """回归：gpt-4 是 gpt-4o-mini 的子串、且排在定价表首位，不能被抢先命中。
+
+        修复前逐键 `key in model` 命中即 break，导致 gpt-4-turbo / gpt-4o /
+        gpt-4o-mini 全部按 gpt-4 计价 —— gpt-4o-mini 被高估 200 倍
+        （输入 0.00015 → 0.03 /1K）。本测试锁住三级匹配（精确 → 正向最长 → 反向最短）。
+        """
+        t = _make_tracker()
+        # 1K 输入 + 1K 输出，逐模型对齐 PRICING 原值
+        assert t.calculate_cost(1000, 1000, "gpt-4") == pytest.approx(0.03 + 0.06)
+        assert t.calculate_cost(1000, 1000, "gpt-4-turbo") == pytest.approx(0.01 + 0.03)
+        assert t.calculate_cost(1000, 1000, "gpt-4o") == pytest.approx(0.005 + 0.015)
+        assert t.calculate_cost(1000, 1000, "gpt-4o-mini") == pytest.approx(0.00015 + 0.0006)
+        # 带日期的型号应落到最具体的那条，而不是 gpt-4
+        assert t.calculate_cost(1000, 1000, "gpt-4o-mini-2024-07-18") == pytest.approx(
+            0.00015 + 0.0006
+        )
+        # 未知模型按免费处理：不抛异常，也不能误命中任何表键
+        assert t.calculate_cost(1000, 1000, "qwen2.5-7b") == 0.0
+
 
 # ==================== 内存有界性 ====================
 

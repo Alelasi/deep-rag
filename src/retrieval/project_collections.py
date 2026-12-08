@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import os
 from typing import Dict, List, Optional
 
 # 逻辑项目名 → Qdrant collection
@@ -35,9 +36,13 @@ PROJECT_LABELS: Dict[str, str] = {
     "api_router": "api-router-ui",
 }
 
-# 默认检索库（构建完成后 deep-rag 主问答优先工作区）
+# 默认检索库：优先用 config 里已读好 .env 的 QDRANT_COLLECTION。
+# 直接读 os.getenv 有个坑——本模块可能先于 config 被导入，那时 dotenv 还没加载，
+# 会静默退回 proj_work（0 向量），表现成"库是空的、检索全拒答"。
+from ..config import QDRANT_COLLECTION as _CFG_COLLECTION  # noqa: E402
+
 DEFAULT_PROJECT = "work"
-DEFAULT_COLLECTION = PROJECT_COLLECTIONS[DEFAULT_PROJECT]
+DEFAULT_COLLECTION = _CFG_COLLECTION or PROJECT_COLLECTIONS[DEFAULT_PROJECT]
 
 
 def resolve_collection(project_or_collection: Optional[str] = None) -> str:

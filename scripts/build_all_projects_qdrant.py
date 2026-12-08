@@ -19,6 +19,27 @@ GPU：
   .venv/Scripts/python.exe scripts/build_all_projects_qdrant.py --dry-run
   .venv/Scripts/python.exe scripts/build_all_projects_qdrant.py --project work
   .venv/Scripts/python.exe scripts/build_all_projects_qdrant.py --project all --force
+
+────────────────────────────────────────────────────────────────────
+这是当前**推荐**的知识库构建入口（替代早期的 Chroma 版与 LanceDB 版）
+────────────────────────────────────────────────────────────────────
+选 Qdrant 是有明确原因的：ChromaDB 在本项目的使用强度下反复出现 HNSW
+索引损坏（历史累计 5～6 次），且一旦损坏几乎无法修复，只能重建。
+Qdrant 在这方面稳定得多，所以成为默认后端。
+
+⚠️ 模式选择要留意一处**容易踩的坑**：
+    local 模式在**进程内**打开数据库文件，同一数据目录**不能并发写**。
+    而 server 模式（Docker）由独立服务进程持有文件，多客户端安全。
+    所以：跑 --mode local 之前，必须确认没有别的进程（含之前没退干净的
+    构建脚本）也在碰同一个目录，否则可能损坏数据。
+    日常建议用 server 模式。
+
+⚠️ --force 是破坏性选项：会对目标集合整体重建。
+    不加 --force 时按增量逻辑走（已存在且未变的内容跳过）。
+
+环境变量已在本文件顶部统一压低线程数（OMP/MKL/OPENBLAS/NUMEXPR 各 2 线程，
+TOKENIZERS_PARALLELISM=false）：不这样做会出现"GPU 在跑但 CPU 100% 卡死"
+的假象——底层 BLAS 会自作主张开满全部核心去争抢同一个任务。
 """
 from __future__ import annotations
 
@@ -63,8 +84,13 @@ PROJECTS = {
     "zhesi": {"path": r"D:\文档\ai提问相关\哲思灵智", "collection": "proj_zhesi"},
     "ideas": {"path": r"D:\文档\ai提问相关\奇思妙想", "collection": "proj_ideas"},
     "assistant": {"path": r"D:\文档\ai提问相关\助理", "collection": "proj_assistant"},
-    "tools": {"path": r"D:\文档\ai提问相关\工具", "collection": "proj_tools"},
-    "worklog": {"path": r"D:\文档\ai提问相关\工作日志", "collection": "proj_worklog"},
+    # 🔴 2026-10-01 停用两条（路径已失效）：
+    #   tools   → `ai提问相关\工具`       顶层不存在（09-29 目录大整理后失效）
+    #   worklog → `ai提问相关\工作日志`   同上；实际存在的是各项目**内部**的
+    #             `心理人际\工作日志` / `论文\工作日志` 等，语义上已被各自项目覆盖。
+    #   保留注释而不是删除，是为了留痕：这两条曾是有效配置，将来若重建顶层目录可再启用。
+    # "tools": {"path": r"D:\文档\ai提问相关\工具", "collection": "proj_tools"},
+    # "worklog": {"path": r"D:\文档\ai提问相关\工作日志", "collection": "proj_worklog"},
     "api_router": {"path": r"D:\文档\ai提问相关\api-router-ui", "collection": "proj_api_router"},
 }
 
@@ -74,10 +100,24 @@ EXCLUDE_DIR_NAMES = {
     "向量数据库", "qdrant_data", "chroma_db",
     "site-packages", ".tox", "vendor", ".uploads",
     "trae_聊天记录", "rag-docs-全盘",  # 重复/超大体量，书籍不在这些目录
+    # 2026-10-01 补两条（实测发现会误收录）：
+    #   qdrant_storage —— `工作\deep-rag\qdrant_storage\` 是**向量库自己的内部文件**
+    #     （raft_state.json / segment.json 等）。原清单只排了 `qdrant_data`，
+    #     建 `work` 项目时会把 45 个库内部文件当语料吃进去。
+    #   legacy_projects —— `奇思妙想\archive\legacy_projects\ai-town\` 是个**前端工程项目**
+    #     （28 万 json + 1.6 万 js + ts/map），是代码不是知识；
+    #     实测它让 projects 的估算从 2 小时级别涨到 19 小时。
+    "qdrant_storage", "legacy_projects",
+    # 2026-10-01 补（zhesi 实测）：_trash＝本目录回收站（大量 pyc/去重残留）；
+    #   rag-docs＝各项目文稿的转换副本（与源文档重复；zhesi 树里 5.6k+ 份）。
+    "_trash", "rag-docs",
 }
 EXCLUDE_SUBSTR = [
     "向量数据库", "qdrant_data", ".venv", "node_modules",
     "垃圾桶_待确认删除", "site-packages", "\\dist\\", "/dist/",
+    # 2026-10-01 补：向量库内部文件 + 前端工程存档（见上方 EXCLUDE_DIR_NAMES 的说明）
+    "qdrant_storage", "legacy_projects",
+    "_trash", "rag-docs",
 ]
 SUPPORTED_EXTS = {".md", ".txt", ".py", ".json", ".yaml", ".yml", ".html", ".mdx"}
 # 普通代码/笔记 2MB；「书籍」目录放宽到 48MB（名著合辑 md 可达数十 MB）
@@ -114,6 +154,10 @@ THROTTLE_SLEEP = float(os.getenv("THROTTLE_SLEEP", str(_p["throttle"])))
 UPSERT_BATCH = int(os.getenv("UPSERT_BATCH", str(_p["upsert_bs"])))
 UPSERT_SLEEP = float(os.getenv("UPSERT_SLEEP", str(_p["upsert_sleep"])))
 TORCH_THREADS = int(os.getenv("TORCH_THREADS", str(_p["threads"])))
+# === L2 让路旗（2026-10-01 卡顿案）：build 在批次边界读它，旗在 → 原地等（非挂起） ===
+# 为何放在 build 里而不是靠外层包装器：挂起 GPU 忙进程已被当晚实验证伪（三连阴性＋
+# "挂后 GPU 仍 100%"实测）；批次边界让路＝不再提交新活＋在飞工作自然排空。
+PAUSE_FLAG = Path(r"D:\Temp\gpu_pause")
 
 
 _LOG_FP = None
@@ -131,6 +175,14 @@ def _init_file_log() -> None:
 
 
 def log(msg: str) -> None:
+    """同时输出到控制台与日志文件。
+
+    双写的原因：构建过程动辄几十分钟，用户可能开着头就去做别的事，
+    控制台滚丢了还能翻日志文件复盘。flush=True 必不可少——构建脚本常被
+    重定向到文件运行，不 flush 就看不到实时进度，只能等进程结束。
+
+    文件写入失败被吞掉：日志是旁路，不能因为它把构建搞挂。
+    """
     print(msg, flush=True)
     if _LOG_FP is not None:
         try:
@@ -155,9 +207,24 @@ def _fmt_eta(seconds: float) -> str:
 
 
 def should_skip(path: Path) -> bool:
+    """判断某路径是否应被排除在索引范围外。
+
+    两套判据，粒度不同、各司其职：
+        EXCLUDE_DIR_NAMES —— 按**目录名**精确匹配（大小写不敏感）。
+                             用于 .git / node_modules / __pycache__ 这类
+                             走到哪都该跳过的目录
+        EXCLUDE_SUBSTR    —— 按**整条路径的子串**匹配。
+                             用于只出现在特定位置、或名字带可变后缀的目录
+                             （如各种缓存/临时目录）
+
+    为什么两套都要：只用目录名匹配会漏掉带版本后缀的目录；
+    只用子串匹配又容易误伤路径里恰好含这些词的正常目录。
+    """
     parts_l = {p.lower() for p in path.parts}
     if parts_l & {x.lower() for x in EXCLUDE_DIR_NAMES}:
         return True
+
+
     s = str(path)
     return any(x in s for x in EXCLUDE_SUBSTR)
 
@@ -243,6 +310,21 @@ def iter_files(root: Path):
 
 
 def split_text(text: str) -> list[str]:
+    """按固定字符窗口切块，相邻块之间保留 CHUNK_OVERLAP 的重叠。
+
+    注意这是**字符级**切分，不做语义边界识别（不像 src/retrieval/indexer.py
+    里的 RecursiveCharacterTextSplitter 会优先按标题/段落切）。
+    本脚本（构建整盘知识库）优先考虑吞吐与可预测性，字符窗口足够；
+    问答链路上那条切分才是需要保语义完整性的地方。
+
+    重叠的作用：防止答案正好被切断在两个块之间导致检索不到。
+
+    Args:
+        text: 待切分的全文
+
+    Returns:
+        切分后的块列表；输入短于 CHUNK_SIZE 时原样返回单元素列表。
+    """
     if len(text) <= CHUNK_SIZE:
         return [text]
     out, start, n = [], 0, len(text)
@@ -296,6 +378,15 @@ def load_embedder():
 
 
 def ensure_collection(client, name: str, force: bool) -> None:
+    """确保集合存在；force=True 时先删后建（**破坏性**）。
+
+    流程：取现有集合名单 → 若 force 且已存在则先删除 → 不存在则创建。
+
+    集合固定用 COSINE 距离，且向量维度由 VECTOR_SIZE 决定。
+    ⚠️ 维度一旦定下就不能随便改——换 embedding 模型（如从 768 维的
+    bge-base-zh 换成 512 维的 bge-small-zh）会让新旧向量无法比较，
+    必须重建整个集合。这正是侧边栏"切换 Embedding"要求清缓存的原因。
+    """
     from qdrant_client.models import Distance, VectorParams
 
     names = [c.name for c in client.get_collections().collections]
@@ -312,6 +403,12 @@ def ensure_collection(client, name: str, force: bool) -> None:
 
 
 def collection_count(client, name: str) -> int:
+    """取集合内点数；查询失败时返回 0。
+
+    ⚠️ 返回 0 有二义性：既可能是"集合真的是空的"，也可能是"服务连不上/
+    集合不存在"。调用方若要用它做"是否跳过重建"的判断，需自行区分这两种
+    情况——否则会把"连不上库"误判成"库是空的"，从而触发一次全量重建。
+    """
     try:
         return int(client.get_collection(name).points_count or 0)
     except Exception:
@@ -326,6 +423,7 @@ def _ckpt_dir() -> Path:
 
 
 def _ckpt_path(collection: str) -> Path:
+    """某个集合的断点文件路径（每集合一份，互不干扰）。"""
     return _ckpt_dir() / f"{collection}.json"
 
 
@@ -354,6 +452,12 @@ def save_checkpoint(collection: str, next_start: int, total: int) -> None:
 
 
 def clear_checkpoint(collection: str) -> None:
+    """删除某集合的断点文件（构建成功收尾时调用）。
+
+    不清断点会怎样：下次运行会以为"还有剩活没干完"，跳过已完成的文件，
+    导致新加的内容不被索引。所以构建完整跑完必须清。
+    文件不存在时静默返回——重复清理是正常情况。
+    """
     p = _ckpt_path(collection)
     if p.exists():
         p.unlink()
@@ -507,6 +611,13 @@ def index_project(client, embedder, device: str, key: str, cfg: dict, force: boo
 
     done_this = 0
     for start in range(start0, n, UPSERT_BATCH):
+        # L2 让路（2026-10-01 卡顿案）：批次边界读旗——旗在则原地等（非挂起），旗撤自动续
+        if PAUSE_FLAG.exists():
+            log(f"[{key}] ⏸ 检测到卡顿旗，批次边界让路…（{start}/{n}）")
+            _t_wait = time.time()
+            while PAUSE_FLAG.exists():
+                time.sleep(1.0)
+            log(f"[{key}] ▶ 旗已撤，继续（让路 {time.time() - _t_wait:.0f}s）")
         end = min(n, start + UPSERT_BATCH)
         part = chunks[start:end]
         docs = [p[1] for p in part]
@@ -517,8 +628,10 @@ def index_project(client, embedder, device: str, key: str, cfg: dict, force: boo
             convert_to_numpy=True,
             normalize_embeddings=True,
         )
-        if THROTTLE_SLEEP > 0:
-            time.sleep(THROTTLE_SLEEP)
+        # 2026-10-01 优化（用户令"低延迟同时找速度"）：本批"GPU 空出窗"起表——
+        # 点构造（CPU）与 upsert（IO）都发生在 GPU 休息期，末尾只补睡剩余量，
+        # 消除"睡 0.8 + 干活 + 睡 0.3"式的双份休息墙钟浪费。
+        _gap_t0 = time.time()
 
         points = []
         for j, (doc_id, content, rel, page) in enumerate(part):
@@ -552,8 +665,12 @@ def index_project(client, embedder, device: str, key: str, cfg: dict, force: boo
         done_this += batch_n
         del emb, points, docs
         save_checkpoint(col, end, n)
-        if UPSERT_SLEEP > 0:
-            time.sleep(UPSERT_SLEEP)
+        # 休息窗总长 = THROTTLE_SLEEP + UPSERT_SLEEP（下限不变；已用掉的 CPU/IO 时间不重复睡）
+        _gap_target = THROTTLE_SLEEP + UPSERT_SLEEP
+        if _gap_target > 0:
+            _remain = _gap_target - (time.time() - _gap_t0)
+            if _remain > 0:
+                time.sleep(_remain)
 
         if bar is not None:
             bar.update(batch_n)
@@ -606,7 +723,9 @@ def main() -> int:
     ap.add_argument(
         "--desktop",
         action="store_true",
-        help="桌面可用档（目标占用约40-60%，推荐边用电脑边建库）",
+        # 注意：help 里的字面百分号必须转义成 %%——argparse 对 help 做 %-格式化，
+        # 裸 % 后跟非格式字符（这里是中文逗号）会抛 ValueError，导致 --help 直接崩。
+        help="桌面可用档（目标占用约40-60%%，推荐边用电脑边建库）",
     )
     ap.add_argument(
         "--status",

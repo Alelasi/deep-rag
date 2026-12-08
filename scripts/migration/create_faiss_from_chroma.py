@@ -1,6 +1,17 @@
 """
 从核心 ChromaDB 筛选常用文档到 FAISS
 根据文件类型和路径筛选最常用的文档
+
+🔴 违反项目红线，禁止运行（2026-09-20 复核）
+    第 55 行 `chromadb.PersistentClient(path=CHROMA_DB_PATH)` 直连真实库
+    `./chroma_db`。按 CLAUDE.md 的规定，**在任何已有库路径上创建
+    PersistentClient 都会损坏 HNSW 索引**（本项目已因此损坏 5～6 次），
+    只读也不行——建立客户端本身就会写索引文件。
+
+    若确实需要从 Chroma 抽数据：先复制整库到临时目录，对副本操作。
+
+    用途背景：这是"三层检索架构"（FAISS 热缓存 ~1ms → LanceDB 核心库 ~28ms）
+    的实验脚本。该架构与 LanceDB 一样属于历史路径，当前生产默认是 Qdrant。
 """
 import sys
 sys.path.insert(0, '.')
@@ -52,6 +63,24 @@ print()
 
 # 加载 ChromaDB
 print("📦 加载核心数据库...")
+# ══════════════════════════════════════════════════════════════════════
+# 🔴 运行守卫（2026-09-20 加）：禁止在真实 Chroma 库上创建 PersistentClient
+# 该操作会损坏 HNSW 索引（项目已因此损坏 5～6 次，见 CLAUDE.md 红线），
+# **读取同样会触发**——建立客户端本身就会写索引文件。
+# ══════════════════════════════════════════════════════════════════════
+import os as _os
+import sys as _sys
+
+if _os.getenv("ALLOW_LEGACY_CHROMA_DIRECT") != "1":
+    _sys.exit(
+        "[已停用] 本脚本会在真实 Chroma 库上创建 PersistentClient，"
+        "会损坏 HNSW 索引。\n"
+        "  正确做法：先把库整体复制到临时目录，改脚本指向副本；\n"
+        "  当前后端推荐 Qdrant（scripts/build_all_projects_qdrant.py）。\n"
+        "  确需强制执行：设 ALLOW_LEGACY_CHROMA_DIRECT=1（自负风险）。"
+    )
+# ══════════════════════════════════════════════════════════════════════
+
 client = chromadb.PersistentClient(path=CHROMA_DB_PATH)
 collection = client.get_collection("full_docs")
 total_docs = collection.count()

@@ -6,6 +6,20 @@
 3. 总压缩比: 6 × 32 = 192:1
 
 15 GB 文本 → ~80 MB 索引
+
+⚠️ 当前**跑不起来**（2026-09-20 核实）：
+    第 21 行 `from src.pq_compressor import PQCompressor` 指向的模块
+    在 src/ 下**不存在**——PQCompressor 的实际位置是同目录的
+    scripts/experiments/pq_compressor.py。
+    （语法本身没问题，是 import 时才会报 ModuleNotFoundError。）
+
+    要跑起来需把 import 改成 `from pq_compressor import PQCompressor`
+    并把本目录加进 sys.path。保留原样是为了不改动历史实验代码——
+    这里记录问题即可。
+
+📌 口径提醒：docstring 里的 "192:1 压缩比 / 15GB→80MB" 是**该实验当时
+    的测量结果**，属于历史存档。这个方案没有进入生产链路（当前默认后端
+    是 Qdrant，压缩方案是实验性质），对外引用时必须说明这一点。
 """
 
 import hashlib
@@ -22,7 +36,12 @@ from src.pq_compressor import PQCompressor
 
 
 class MatryoshkaPQRAG:
-    """Matryoshka + PQ 极致压缩RAG"""
+    """Matryoshka + PQ 极致压缩RAG。
+
+    两步压缩：先用 Matryoshka 把向量维度砍到 64，再用 PQ 把每段量化成
+    字节码。前者是有损降维（保留粗粒度语义），后者是有损量化（保留近似
+    距离关系），叠加后压缩比很高但检索精度会下降。
+    """
 
     def __init__(
         self,

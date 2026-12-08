@@ -287,7 +287,8 @@ def query(question: str, collection_name: str = "default",
 
 def stream_query(question: str, collection_name: str = "default",
                  max_retries: int = 2, mode: str = None,
-                 prior_context: str = "", dialog_turns: list = None):
+                 prior_context: str = "", dialog_turns: list = None,
+                 top_k: int = 8, run_checks: bool = True, allow_web: bool = True):
     """流式执行RAG查询，生成阶段逐token yield
 
     与同步版 query() 的关系：
@@ -316,6 +317,7 @@ def stream_query(question: str, collection_name: str = "default",
         except Exception:
             pass
     _stage("START")
+    _t_start = _t.time()
     from src.agents.generator import generate_answer_stream, generate_direct_answer_stream
     from src.agents.query_analyzer import analyze_query_offline as analyze_query, needs_rag
     from src.agents.doc_grader import grade_documents_offline as grade_documents, check_confidence
@@ -430,6 +432,8 @@ def stream_query(question: str, collection_name: str = "default",
     _stage("ANALYZE_START")
     analyze_result = analyze_query(question)
     _stage("ANALYZE_DONE")
+    yield {"type": "stage", "name": "analyze", "label": "分析问题",
+           "elapsed_ms": int((_t.time() - _t_start) * 1000)}
     rewritten_query = analyze_result["rewritten_query"] or question
 
     # 2. 检索
@@ -441,7 +445,7 @@ def stream_query(question: str, collection_name: str = "default",
     _stage("RETRIEVE_START")
     if actual_mode == "enhanced":
         retriever = get_enhanced_retriever(collection_name)
-        retrieve_result = retriever.retrieve(query_to_retrieve, top_k=8, mode="enhanced")
+        retrieve_result = retriever.retrieve(query_to_retrieve, top_k=int(top_k), mode="enhanced")
         # 归一化：把各后端的字段名统一成下游（评分/生成/引用）认的这一套。
         # content 与 text 互为兜底，是因为不同后端只管填其中一个。
         docs = [
@@ -459,8 +463,10 @@ def stream_query(question: str, collection_name: str = "default",
     else:
         indexer = get_indexer(collection_name)
         retriever_obj = QdrantHybridRetriever(indexer) if USE_QDRANT else HybridRetriever(indexer)
-        docs = retriever_obj.retrieve(query_to_retrieve, top_k=8)
+        docs = retriever_obj.retrieve(query_to_retrieve, top_k=int(top_k))
     _stage("RETRIEVE_DONE")
+    yield {"type": "stage", "name": "retrieve", "label": f"检索到 {len(docs)} 篇",
+           "elapsed_ms": int((_t.time() - _t_start) * 1000)}
 
     log.info(f"[Stream] Retrieved {len(docs)} docs")
 
@@ -472,10 +478,12 @@ def stream_query(question: str, collection_name: str = "default",
 
     log.info(f"[Stream] Graded: {relevant_count} relevant")
     _stage("GRADE_DONE")
+    yield {"type": "stage", "name": "grade", "label": f"筛出 {relevant_count} 篇可用",
+           "elapsed_ms": int((_t.time() - _t_start) * 1000)}
 
     # 4. 如果无相关文档，尝试web兜底
     web_results = []
-    if relevant_count == 0 and max_retries > 0:
+    if allow_web and relevant_count == 0 and max_retries > 0:
         from src.pipeline_routing import filter_real_web_results
         web_results = filter_real_web_results(web_search_fallback(question))
         for wr in web_results:
@@ -496,6 +504,8 @@ def stream_query(question: str, collection_name: str = "default",
         ] + source_docs
     log.info(f"[Stream] Generating answer (streaming)... prior={bool(prior_context)}")
     _stage("GENERATE_START")
+    yield {"type": "stage", "name": "generate", "label": "生成答案",
+           "elapsed_ms": int((_t.time() - _t_start) * 1000)}
     answer_parts = []
     _tok_n = 0
     for token in generate_answer_stream(
@@ -513,12 +523,23 @@ def stream_query(question: str, collection_name: str = "default",
 
     # 6. 事实校验
     _stage("FACTS_START")
-    fact_result = check_facts(answer, source_docs)
+    if run_checks:
+        fact_result = check_facts(answer, source_docs)
+    else:
+        # 快速档：跳过逐句事实校验，明确标 skipped，不伪造通过。
+        # 键名必须与 check_facts 返回一致（hallucination_score 而非 score），
+        # 否则 final_state 取值会 KeyError——这里踩过一次。
+        fact_result = {
+            "passed": True,
+            "hallucination_score": 0.0,
+            "unsupported_claims": [],
+            "skipped": True,
+        }
 
     # 7. 冲突检测
     relevant_graded = [d for d in graded if d["grade"] == "relevant"]
     _stage("CONFLICTS_START")
-    conflicts = resolve_conflicts(question, relevant_graded)
+    conflicts = resolve_conflicts(question, relevant_graded) if run_checks else []
     _stage("CONFLICTS_DONE")
 
     # 8. 提取引用
@@ -560,6 +581,7 @@ def stream_query(question: str, collection_name: str = "default",
         "citations": citations,
         "hallucination_score": fact_result["hallucination_score"],
         "fact_check_passed": fact_result["passed"],
+        "fact_check_skipped": bool(fact_result.get("skipped")),
         "unsupported_claims": fact_result["unsupported_claims"],
         "conflicts": conflicts,
         "web_results": web_results,
@@ -573,7 +595,8 @@ def stream_query(question: str, collection_name: str = "default",
             f"Retrieved {len(docs)} docs",
             f"Graded: {relevant_count} relevant",
             f"Generated {len(answer)} chars",
-            f"Fact check: {fact_result['hallucination_score']:.2f}",
+            ("Fact check: skipped" if fact_result.get("skipped")
+             else f"Fact check: {fact_result['hallucination_score']:.2f}"),
         ],
         "used_tools": [],
         "agent_reason": "",
@@ -928,6 +951,7 @@ def precision_query(question: str, collection_name: str = "default",
         "citations": precision_result["citations"],
         "hallucination_score": fact_result["hallucination_score"],
         "fact_check_passed": fact_result["passed"],
+        "fact_check_skipped": bool(fact_result.get("skipped")),
         "unsupported_claims": fact_result["unsupported_claims"],
         "conflicts": conflicts,
         "web_results": web_results,
@@ -941,7 +965,8 @@ def precision_query(question: str, collection_name: str = "default",
             f"Retrieved {len(docs)} docs",
             f"Graded: {relevant_count} relevant",
         ] + precision_result["history"] + [
-            f"Fact check: {fact_result['hallucination_score']:.2f}",
+            ("Fact check: skipped" if fact_result.get("skipped")
+             else f"Fact check: {fact_result['hallucination_score']:.2f}"),
             f"Total: {elapsed}s",
         ],
         # 精准模式专属元数据

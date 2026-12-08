@@ -5,10 +5,30 @@
 1. 每次调用间隔3秒
 2. 失败重试3次
 3. 降低并发压力
+
+────────────────────────────────────────────────────────────────────
+"稳定"是这套脚本（本文件 + evaluate_stable.py）存在的全部理由
+────────────────────────────────────────────────────────────────────
+背景：早期评测并发打本地 Ollama，结果大量失败。排查下来不是模型的问题，
+而是**并发压力**——多个请求同时挤一个本地推理服务，超出它的处理能力后
+要么排队超时、要么直接拒绝。失败被记进结果里，看起来就像"模型答不出来"，
+把评测结论整体带偏了。
+
+对策就是这三条：拉大间隔（3 秒）＋ 失败重试（3 次）＋ 不并发。
+代价是跑得慢很多，但**拿到的是可信数据**——对评测来说，慢而准远好过
+快而脏。
+
+两个脚本的分工：
+    evaluate_stable.py        单线程 + 重试的基础版
+    evaluate_ultra_stable.py  本文件，间隔更长、更保守的版本
+
+⚠️ 依赖本机 Ollama（localhost:11434）与特定模型；环境不具备时会全部失败。
+   这是本地评测脚本，不是可移植的基准测试。
 """
 import requests
 import time
 import json
+from pathlib import Path   # 2026-10-01 加：产物改写到 evaluation/reports/
 
 # 测试用例
 test_cases = [
@@ -139,7 +159,10 @@ def evaluate_model_ultra_stable(model):
             'results': results
         }
 
-        filename = f'tests/evaluation_results_{model.replace("/", "_")}_stable.json'
+        # 2026-10-01 改：产物不写进 tests/（测试代码目录），统一落 evaluation/reports/。
+        _out_dir = Path('evaluation/reports')
+        _out_dir.mkdir(parents=True, exist_ok=True)
+        filename = _out_dir / f'evaluation_results_{model.replace("/", "_")}_stable.json'
         with open(filename, 'w', encoding='utf-8') as f:
             json.dump(output, f, indent=2, ensure_ascii=False)
 

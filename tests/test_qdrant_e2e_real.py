@@ -124,3 +124,6 @@ if __name__ == "__main__":
         print("\nTEST FAILED:")
         traceback.print_exc()
         sys.exit(1)
+
+import pytest
+pytestmark = pytest.mark.L2

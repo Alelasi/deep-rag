@@ -32,6 +32,48 @@ try:
 except ImportError:
     DEVICE = "cpu"
 
+
+def gpu_policy() -> str:
+    """GPU 策略：require（没卡就拒启）| prefer（没卡就警告后退回 CPU）。
+
+    .env 里 DEEP_RAG_GPU_POLICY=require 只写在有 4060 的这台机器上；
+    .env 不入库，别人 clone 下来没有这行，默认就是 prefer，不会因为没显卡起不来。
+    """
+    return os.getenv("DEEP_RAG_GPU_POLICY", "prefer").strip().lower()
+
+
+def assert_gpu_ready(label: str = "service") -> str:
+    """启动自检：有卡必走卡；没卡按策略决定拒启还是降级。"""
+    import logging
+
+    log = logging.getLogger(__name__)
+    try:
+        import torch as _torch
+    except ImportError:
+        ready, why, name = False, "没装 torch", "-"
+    else:
+        ready = _torch.cuda.is_available()
+        why = "torch 是 CPU 版或驱动不可用" if not ready else ""
+        name = _torch.cuda.get_device_name(0) if ready else "-"
+
+    if ready:
+        log.info("[startup:%s] GPU 自检通过：%s，DEVICE=%s", label, name, DEVICE)
+        return "cuda"
+
+    allow_cpu = os.getenv("DEEP_RAG_ALLOW_CPU", "").strip().lower() in ("1", "true", "yes", "on")
+    if gpu_policy() == "require" and not allow_cpu:
+        raise RuntimeError(
+            f"[startup:{label}] GPU 自检失败：{why}。"
+            "本机策略 DEEP_RAG_GPU_POLICY=require（.env），如确需 CPU 请设 DEEP_RAG_ALLOW_CPU=1；"
+            "没有显卡的机器请删掉该行或改成 prefer。"
+        )
+
+    log.warning(
+        "[startup:%s] 未检测到 CUDA（%s），按 GPU 策略 prefer 退回 CPU；嵌入会慢约一个数量级", label, why
+    )
+    return "cpu"
+
+
 # ChromaDB 数据目录（仅 chroma run --path 使用；代码禁止 PersistentClient）
 # 默认中心：项目内 data/chroma（可用 CHROMA_DB_PATH 或 DEEP_RAG_HOME 覆盖）
 # 旧默认曾指向个人目录「哲思灵智/向量数据库」，现改项目相对路径以避免硬编码绝对路径
@@ -260,6 +302,14 @@ def _build_openai_compatible(
         # 显式请求超时：避免后端（如直连中国 IP 的 Cerebras 或缺失密钥的备用链）
         # 挂起而不抛错导致整条 failover 链"无反应/卡死"。超时后异常会触发 failover 降级。
         kwargs["request_timeout"] = float(os.getenv("LLM_REQUEST_TIMEOUT", "60"))
+        # OpenRouter 上的 reasoning 模型默认先思考再答，实测同一模型同一上下文
+        # 首字 39s → 关推理后 1.1s。思考过程对最终答案没帮助，只是把等待时间拉长。
+        if backend == "openrouter":
+            kwargs["extra_body"] = {"reasoning": {"enabled": False}}
+        # 智谱 GLM-4.5 及以上默认开思考：思考 token 会吃掉 max_tokens，
+        # 表现为「HTTP 200 但 content 为空」。关掉思考后 glm-4.5-flash 才正常出字。
+        elif backend == "zhipu" and model.startswith(("glm-4.5", "glm-4.6", "glm-4.7")):
+            kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
         return ChatOpenAI(**kwargs)
 
     return get_cached_llm(backend, model, temp, _factory)
@@ -278,8 +328,8 @@ def _build_anthropic(temp: float) -> Any:
 
 
 def _build_zhipu(temp: float) -> Any:
-    # 免费档实测优于 4.5-flash
-    model = LLM_MODEL or "glm-4.7-flash"  # 免费档，2026-01 起替代 glm-4-flash
+    # 默认用 glm-4.5-flash（2026-12-07 实测可用；官方未公布参数量，别按 355B 宣传）
+    model = LLM_MODEL or "glm-4.5-flash"
     return _build_openai_compatible(
         "zhipu", temp, model, ZHIPU_API_KEY, "https://open.bigmodel.cn/api/paas/v4"
     )
@@ -292,12 +342,19 @@ def _build_ollama(temp: float) -> Any:
     def _factory() -> Any:
         from langchain_ollama import ChatOllama
 
-        return ChatOllama(
+        kwargs = dict(
             model=model,
             temperature=temp,
             base_url="http://localhost:11434",
             num_predict=300,  # v2.8.1: 禁用思考后300 token足够
         )
+        # qwen3.5 这类 thinking 模型默认先想十几秒再出字，首字延迟 17s；
+        # 关掉思考后热态首字 0.8–1.4s。慢与快差在这里，不在检索。
+        try:
+            return ChatOllama(**kwargs, reasoning=False)
+        except TypeError:
+            # 老版本 langchain-ollama 没有 reasoning 参数，退回原行为
+            return ChatOllama(**kwargs)
 
     return get_cached_llm("ollama", model, temp, _factory)
 
@@ -448,6 +505,73 @@ def _build_runtime_failover(temp: float, primary_llm: Any) -> Any:
     return RuntimeFailoverLLM(chain)
 
 
+# ── 运行时模型切换（2026-12-07，前端模型选择器）──────────────────────
+# 说明：这是**全局**设置，切一次影响所有请求；单实例演示足够。
+# 为什么直接改模块级常量：各后端 builder 在函数体里读的就是 LLM_MODEL 这个名字，
+# 改它立即生效；另存一份覆盖值反而要改九个 builder。
+_RUNTIME_LLM: Dict[str, str] = {}
+
+
+def _load_runtime_llm() -> None:
+    """进程启动时恢复上次选择，避免重启后悄悄回到 .env 的默认值。"""
+    global LLM_BACKEND, LLM_MODEL
+    try:
+        import json as _json
+        from pathlib import Path as _P
+
+        fp = _P(__file__).resolve().parent.parent / "data" / "runtime_llm.json"
+        if fp.is_file():
+            data = _json.loads(fp.read_text(encoding="utf-8"))
+            backend = str(data.get("backend") or "").strip().lower()
+            model = str(data.get("model") or "").strip()
+            if backend:
+                LLM_BACKEND = backend
+                _RUNTIME_LLM["backend"] = backend
+            if model:
+                LLM_MODEL = model
+                _RUNTIME_LLM["model"] = model
+    except Exception:
+        pass
+
+
+def get_runtime_llm_info() -> Dict[str, str]:
+    return {"backend": LLM_BACKEND, "model": LLM_MODEL}
+
+
+def llm_fallback_chain() -> list:
+    """当前后端会依次尝试的模型名，前端用来显示降级链。"""
+    if LLM_BACKEND != "zhipu":
+        return [LLM_MODEL or LLM_BACKEND]
+    model = LLM_MODEL or "glm-4.5-flash"
+    return [model] + [m for m in ("glm-4.7-flash", "glm-4.5-flash", "glm-4-flash") if m != model]
+
+
+def set_runtime_llm(backend: str, model: str = "") -> tuple:
+    """切换后端与模型。返回 (ok, 错误信息)。
+
+    只做注册表校验，不发网络请求：凭据问题留给第一次真实查询暴露，
+    前端能看到 401/402 的具体原因。
+    """
+    global LLM_BACKEND, LLM_MODEL
+    b = (backend or "").strip().lower()
+    if b not in LLM_REGISTRY and b != "auto":
+        return False, f"未知后端：{backend}"
+    LLM_BACKEND = b
+    _RUNTIME_LLM["backend"] = b
+    if model and model.strip():
+        LLM_MODEL = model.strip()
+        _RUNTIME_LLM["model"] = LLM_MODEL
+    else:
+        # 切后端时没给模型：必须清掉上一个后端的模型名，否则会把
+        # qwen3.5:2b 这种名字带给 zhipu，直接 404（已实测踩过）。
+        LLM_MODEL = ""
+        _RUNTIME_LLM.pop("model", None)
+    return True, ""
+
+
+_load_runtime_llm()
+
+
 def get_llm(temperature: float = None) -> Optional[Any]:
     """
     统一LLM工厂 — 支持多后端切换（注册表分发，v2.7：实例缓存 + 限流重试）
@@ -483,6 +607,30 @@ def get_llm(temperature: float = None) -> Optional[Any]:
     # Cerebras 主后端：包装为运行时故障转移（Cerebras 优先 + 自动降级）
     if backend == "cerebras" and llm is not None:
         return _build_runtime_failover(temp, llm)
+    # 智谱免费档：4.7-flash 经常"访问量过大"429，4.5-flash 次之，最后落到 4-flash。
+    # 不依次降级的话，撞上一次拥堵整次问答就报错。
+    if backend == "zhipu" and llm is not None:
+        from .llm.failover import RuntimeFailoverLLM
+
+        model = LLM_MODEL or "glm-4.5-flash"
+        # 顺序固定：谁当主就排第一，其余按 4.7 → 4.5 → 4 兜底。
+        # 4.7 免费但常撞"访问量过大"，放它在主位会让每次问答先吃一次 429。
+        preference = [model] + [m for m in ("glm-4.7-flash", "glm-4.5-flash", "glm-4-flash")
+                                if m != model]
+        chain: list = [(model, lambda: llm)]
+        for fallback in preference[1:]:
+            if not ZHIPU_API_KEY:
+                continue
+            chain.append(
+                (
+                    fallback,
+                    lambda m=fallback: _build_openai_compatible(
+                        "zhipu", temp, m,
+                        ZHIPU_API_KEY, "https://open.bigmodel.cn/api/paas/v4",
+                    ),
+                )
+            )
+        return RuntimeFailoverLLM(chain)
     return llm
 
 

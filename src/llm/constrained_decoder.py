@@ -2,9 +2,16 @@
 
 强制LLM输出特定格式（JSON），消除正则解析失败风险。
 
+要解决的问题：让 LLM "输出 JSON" 通常只是提示词层面的请求，模型随时可能
+多写一句解释、少一个引号、用上中文引号——下游的正则或 json.loads 就崩。
+受约束解码把格式约束下沉到**解码层**，由模型/框架保证输出合法。
+
 两种模式：
-- Ollama: 使用 format="json" 参数
-- API后端: 使用 LangChain with_structured_output()
+- Ollama: 使用 format="json" 参数（推理引擎在采样阶段约束）
+- API后端: 使用 LangChain with_structured_output()（靠 function calling schema）
+
+关键区别：这**不是**"先自由生成、再校验、失败重试"，而是从源头让非法输出
+根本产生不了。所以它比"生成完再解析+重试"更可靠，也不浪费 token。
 """
 import json
 import logging
@@ -143,11 +150,29 @@ class StructuredOllamaWrapper:
     """
 
     def __init__(self, llm, schema: dict):
+        """绑定底层 LLM 与目标 schema。
+
+        schema 用 JSON Schema 形式描述期望结构（示例见文件顶部的
+        HALLUCINATION_SCHEMA / DOC_GRADE_SCHEMA）。它被存下来供两处使用：
+        invoke 之后按它校验并补默认值，_default_value 按它造兜底对象。
+        """
         self.llm = llm
         self.schema = schema
 
     def invoke(self, messages, **kwargs) -> dict:
-        """调用LLM并返回结构化dict"""
+        """调用 LLM 并把返回值规整成符合 schema 的 dict。
+
+        三级兜底，可靠性依次下降但都不会抛异常给上层：
+            1. 带 format="json" 调 —— 首选，由引擎在采样层保证输出是 JSON
+            2. 该参数不被支持（TypeError）→ 退化为普通调用再手工解析
+               （用 try/except TypeError 探测而非判断类型，因为不同版本的
+                LangChain/Ollama 封装对 format 的支持不一致）
+            3. 手工解析也失败 → 从 markdown 代码块里抠 JSON；
+               仍失败则返回 _default_value()（结构完整但内容为空的安全值）
+
+        返回**永远是 dict**，不会返回 None 或抛错——调用方无需做 None 判断。
+        代价是解析失败会被静默降级成默认值，只在日志里留 warning。
+        """
         # 方法1: 如果llm是ChatOllama，使用format参数
         try:
             response = self.llm.invoke(messages, format="json", **kwargs)

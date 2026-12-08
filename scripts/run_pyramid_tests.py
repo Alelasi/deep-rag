@@ -6,6 +6,18 @@
     python scripts/run_pyramid_tests.py --level L1         # 只运行单元测试
     python scripts/run_pyramid_tests.py --level L3 --html  # 端到端测试+HTML报告
     python scripts/run_pyramid_tests.py --level all --cov  # 全部测试+覆盖率
+
+关于分层：金字塔的本意是**越底层越多、越快**——
+    L1 单元测试        最多，纯函数级，不碰网络与数据库，秒级
+    L2 集成测试        中等，跨模块但仍在进程内
+    L3 端到端测试      少，真跑完整链路，依赖外部服务
+    L4 全量/回归       最少，最慢
+按层跑的意义在于：改完代码先跑 L1（几秒出结果），只在提交前才跑 L3/L4。
+
+⚠️ 现实提醒：本仓部分 L3 测试会真发 LLM/HTTP 请求且缺少统一超时，
+   单会话 `pytest tests/` 实测会跑到约 30% 后卡死（见
+   temp/run_tests_per_file.py 里的记录）。要拿全量结果请用那个逐文件脚本，
+   它用子进程超时把挂死文件隔离掉。
 """
 import argparse
 import json

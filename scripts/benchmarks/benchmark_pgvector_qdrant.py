@@ -1,5 +1,14 @@
 """
 测试 pgvector 和 Qdrant 持久化模式性能
+
+"持久化模式"是重点：本地嵌入模式（Qdrant local）与服务端模式的写入
+表现差别很大，本脚本测的是后者（数据真正落盘/落服务），更接近生产。
+
+测试条件与同目录的另两个基准脚本一致（BATCH_SIZE=256、NUM_BATCHES=20、
+512 维真实 embedding、计时不含编码），三份结果可横向对比。
+
+⚠️ 需要 pgvector（Postgres）与 Qdrant 服务同时可用；缺任一都会在该段落
+   失败或跳过，最终对比表出现空缺。
 """
 import sys
 sys.path.insert(0, '.')
@@ -9,17 +18,20 @@ import numpy as np
 from sentence_transformers import SentenceTransformer
 import torch
 
-# 测试数据
+# 测试数据（三个基准脚本共用同一组参数，保证结果可横向对比）
 BATCH_SIZE = 256
 NUM_BATCHES = 20
-EMBEDDING_DIM = 512
+EMBEDDING_DIM = 512  # bge-small-zh-v1.5 的维度
 
+# 下面是实际测试：两个库各自独立跑，缺服务的那个只影响自己的段落。
 print("=" * 70)
 print("🚀 pgvector & Qdrant 持久化性能测试")
 print("=" * 70)
 print(f"批次大小: {BATCH_SIZE}")
 print(f"批次数量: {NUM_BATCHES}")
 print(f"总文档数: {BATCH_SIZE * NUM_BATCHES:,}")
+# 先打印测试条件再跑，保证结果落盘时自带上下文（否则事后再也说不清
+# 这批数字是在什么规模下测出来的）。
 print()
 
 # 加载模型

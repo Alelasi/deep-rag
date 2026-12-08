@@ -57,3 +57,6 @@ def test_no_contradiction_same_stack():
 
 def test_type_codes():
     assert "INTJ" in extract_type_codes("请比较 INTJ 与 ENTJ")
+
+import pytest
+pytestmark = pytest.mark.L1

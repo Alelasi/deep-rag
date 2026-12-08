@@ -1,5 +1,5 @@
 """
-Agent执行器 v2.0 - 企业级增强版
+Agent执行器 v2.0 - 增强版
 集成5大核心能力：规划/记忆/日志/Prompt管理/重试
 """
 
@@ -29,7 +29,7 @@ logger = get_logger(__name__)
 
 class AgentExecutorV2:
     """
-    Agent执行器 v2.0（企业级增强版）
+    Agent执行器 v2.0（增强版）
 
     🆕 v2.0 新增能力：
     1. ✅ 任务规划（Planning）- 支持多步骤复杂查询

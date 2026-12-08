@@ -33,11 +33,22 @@ def test_is_realtime_negative():
 
 
 def test_stream_and_query_share_branch():
-    """query / stream_query 都应优先调 is_realtime（源码静态检查）"""
+    """query / stream_query 都应优先调 is_realtime（源码静态检查）。
+
+    2026-09-20 修正：原先读的是 `src/graph.py`，但该文件已重构为**薄转发层**
+    （只做符号再导出，不再含实现），于是这个静态检查恒为假。真正实现已拆到
+    `src/pipeline/run.py`，两处调用（query 与 stream_query 各一次）都在那里。
+
+    测试**意图不变**：确保两条链路都先过时效闸门——这是刻意用源码静态检查
+    而非行为测试的原因，行为测试很难同时覆盖两个入口的分支一致性。
+    """
     from pathlib import Path
 
-    text = Path("src/graph.py").read_text(encoding="utf-8")
+    text = Path("src/pipeline/run.py").read_text(encoding="utf-8")
     assert "is_realtime_query(question)" in text
     # stream 与 query 至少各出现一次调用
     assert text.count("is_realtime_query(question)") >= 2
     assert "_query_realtime_web" in text
+
+import pytest
+pytestmark = pytest.mark.L2

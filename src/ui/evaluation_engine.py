@@ -1,4 +1,18 @@
-"""22指标综合评估引擎 — 整合所有评估模块，加权评分"""
+"""22指标综合评估引擎 — 整合所有评估模块，加权评分
+
+⚠️ 权重是**人工设定**的，不是从标注数据里拟合出来的（见 METRIC_WEIGHTS）。
+   它的作用是让综合分体现"项目认为什么重要"，而不是客观最优权重。
+   引用综合分时务必说明这一点，不要暗示权重有数据支撑。
+
+分组与占比：
+    生成质量 42%  —— 最高，因为"答案对不对"是用户唯一真正在意的事
+    检索质量 34%  —— 次之，它是生成质量的上游因
+    详细评分 10% / 可靠性 7% / 效率 5% / Multi-Agent 1.5% / 意图 0.5%
+
+后三组加起来只有 7%，是**刻意压低**的：它们衡量的是工程完备性，
+对"这一次回答好不好"的边际影响确实小。若按等权算，Multi-Agent 这类
+跟单次问答无关的维度会严重稀释真正重要的指标。
+"""
 import time
 from typing import Dict, List, Optional
 
@@ -118,8 +132,20 @@ class EvaluationEngine:
                 metrics["response_time"] = round(1.0 - (response_time - 2) / 8, 3)
 
         # === 4. 事实检查 ===
-        fact_checker_result = state.get("fact_check_result", {})
-        metrics["fact_check_passed"] = 1.0 if fact_checker_result.get("passed", True) else 0.0
+        # 2026-09-21 修复：原代码读 `state.get("fact_check_result")`，
+        # 而该键**全仓从未被写入**（RAGState 里叫 fact_check_passed）。
+        # 于是 `.get(..., {})` 恒为 {} → `.get("passed", True)` 恒为 True
+        # → 本指标**恒等于 1.0**：无论校验通过/失败/没跑，都报满分。
+        #
+        # 现改为读真实存在的键，并三分：通过 / 未通过 / 未校验（不给分）。
+        _fc_conf = state.get("fact_check_confidence", None)
+        if _fc_conf is not None and float(_fc_conf) <= 0.0:
+            metrics["fact_check_passed"] = 0.0
+            metrics["fact_check_note"] = "unchecked"      # 保留"没跑成"与"跑失败"的区别
+        elif state.get("fact_check_passed", False):
+            metrics["fact_check_passed"] = 1.0
+        else:
+            metrics["fact_check_passed"] = 0.0
 
         # === 5. Multi-Agent 指标 ===
         try:

@@ -159,7 +159,7 @@ class TestEvaluateGeneration:
         assert result["has_conflicts"] is False
 
     def test_empty_answer(self):
-        """空答案不报错"""
+        """空答案不计分：标 api_empty，避免把失败样本算成满分"""
         from src.evaluation.metrics import evaluate_generation
         result = evaluate_generation(
             hallucination_score=0.5,
@@ -168,7 +168,8 @@ class TestEvaluateGeneration:
             conflicts=[],
         )
         assert result["answer_length"] == 0
-        assert result["faithfulness"] == 0.5
+        assert result["faithfulness"] is None
+        assert result["api_empty"] is True
 
     def test_citation_density_capped_at_1(self):
         """引用密度上限为1.0"""

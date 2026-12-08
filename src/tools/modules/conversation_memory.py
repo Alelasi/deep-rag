@@ -3,7 +3,7 @@
 支持多轮对话上下文管理
 """
 
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Callable
 import json
 from datetime import datetime
 
@@ -33,16 +33,24 @@ class ConversationMemory:
     第2轮: "那年龄最大的是谁？" → 自动带上第1轮上下文
     """
 
-    def __init__(self, max_history: int = 10, context_window: int = 3):
+    def __init__(
+        self,
+        max_history: int = 10,
+        context_window: int = 3,
+        summarizer: Optional[Callable[[List[Dict[str, Any]]], str]] = None,
+    ):
         """
         初始化记忆管理器
 
         Args:
             max_history: 最大保存历史条数
             context_window: 默认上下文窗口大小（最近K轮）
+            summarizer: 可选的摘要压缩回调（输入历史列表，返回压缩文本）。
+                        注入即启用「记忆减脂」；不注入则回落到 get_summary 的文本法（默认行为不变）。
         """
         self.max_history = max_history
         self.context_window = context_window
+        self.summarizer = summarizer
         self.history: List[Dict[str, Any]] = []
 
     def add(
@@ -192,6 +200,23 @@ class ConversationMemory:
             summary_lines.append(f"{i}. {record['query']}")
 
         return "\n".join(summary_lines)
+
+    def summarize(self) -> str:
+        """记忆减脂（2026-10-19 加）：对话超长时把历史压缩成一段摘要。
+
+        注入了 summarizer 回调就走 LLM 压缩（交给另一个模型总结，保留关键信息、
+        剔除寒暄）；否则回落到 get_summary 的文本罗列（向后兼容，默认不启 LLM，
+        无模型环境也能跑）。借鉴 LangChain 记忆分层里的「记忆减脂」：上下文窗口
+        快满时，把旧对话交给另一个模型总结，只留有用信息。
+        """
+        if self.summarizer is not None:
+            try:
+                compressed = self.summarizer(self.history)
+                if compressed and compressed.strip():
+                    return compressed.strip()
+            except Exception as e:  # 压缩失败不阻塞主流程，回落文本法
+                logger.warning("[Memory] summarizer 失败，回落文本摘要: %s", e)
+        return self.get_summary()
 
     def to_dict(self) -> Dict[str, Any]:
         """

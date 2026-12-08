@@ -1,5 +1,23 @@
-"""Web Fallback 模块测试"""
+"""Web Fallback 模块测试
+
+2026-09-20 修正说明：本文件有 4 个用例原本断言"失败时返回 2 条 mock 结果"
+（未知引擎 / Tavily 无 Key / Serper 无 Key / 空查询）。那是 **v2.9.x 之前**
+的"静默造假"行为，已被刻意移除：
+
+    src/retrieval/web_fallback.py 顶部写着——
+    「除非显式开启 mock，否则绝不静默返回假数据；真实检索失败时明确报错
+      （返回 [] 并记录 error 日志）」
+
+静默返回 mock 的危害很实际：调用方拿到 2 条"结果"，会把它们当作真实网页
+证据喂给生成模型，产出一条看起来有据可查、实际全是编的答案。
+所以现在的正确行为是**返回空列表**，让"没搜到"这件事如实暴露。
+
+4 个用例已按新行为改写，并保留各分支的等价覆盖（显式 mock 路径由
+test_mock_results 与 patch 了检索函数的用例覆盖）。
+"""
 import pytest
+
+pytestmark = pytest.mark.L2
 from unittest.mock import Mock, patch
 from src.retrieval.web_fallback import (
     web_search_fallback,
@@ -39,11 +57,16 @@ class TestWebFallback:
             assert all(isinstance(r, dict) for r in results)
 
     def test_web_search_fallback_unknown_engine(self):
-        """测试：未知搜索引擎使用 mock"""
+        """测试：未知引擎 → 返回空列表（不伪造结果）。
+
+        显式传了 engine 就属于"调用方明确指定"，不属于"未配置"，
+        因此不会走离线占位分支，而是报错并返回 []。
+        """
         results = web_search_fallback("test query", max_results=2, engine="unknown")
 
-        assert len(results) == 2
-        assert all(r["metadata"]["engine"] == "mock" for r in results)
+        assert results == []
+        # 明确断言"没有假数据"：这是本次改写要守住的不变量
+        assert not any(r.get("metadata", {}).get("engine") == "mock" for r in results)
 
     @pytest.mark.skipif(not DDGS_AVAILABLE, reason="duckduckgo-search not installed")
     def test_search_duckduckgo_structure(self):
@@ -61,21 +84,21 @@ class TestWebFallback:
 
     @pytest.mark.skipif(not REQUESTS_AVAILABLE, reason="requests not installed")
     def test_search_tavily_no_api_key(self):
-        """测试：Tavily 无 API Key 时使用 mock"""
+        """测试：Tavily 无 API Key → 返回空列表（不伪造结果）。
+
+        没配 Key 就调不了付费接口，此时正确做法是"没有结果"，
+        而不是造几条占位数据冒充搜索结果。
+        """
         with patch.dict('os.environ', {}, clear=True):
             results = _search_tavily("test query", max_results=2)
-
-            assert len(results) == 2
-            assert all(r["metadata"]["engine"] == "mock" for r in results)
+            assert results == []
 
     @pytest.mark.skipif(not REQUESTS_AVAILABLE, reason="requests not installed")
     def test_search_serper_no_api_key(self):
-        """测试：Serper 无 API Key 时使用 mock"""
+        """测试：Serper 无 API Key → 返回空列表（不伪造结果）。同上。"""
         with patch.dict('os.environ', {}, clear=True):
             results = _search_serper("test query", max_results=2)
-
-            assert len(results) == 2
-            assert all(r["metadata"]["engine"] == "mock" for r in results)
+            assert results == []
 
     def test_result_format(self):
         """测试：结果格式一致性"""
@@ -110,10 +133,17 @@ class TestWebFallback:
                 assert len(results) == max_results
 
     def test_empty_query(self):
-        """测试：空查询"""
+        """测试：空查询 → 立即返回空列表。
+
+        web_search_fallback 开头就是 `if not q: return []`（去空白后为空即返回），
+        既不打网络也不进任何引擎分支——空查询本来就没有可检索的内容，
+        返回占位结果只会让上游以为"搜到了东西"。
+        """
         results = web_search_fallback("", max_results=2)
         assert isinstance(results, list)
-        assert len(results) == 2
+        assert results == []
+        # 纯空白同样应被视为空查询
+        assert web_search_fallback("   ", max_results=2) == []
 
     def test_chinese_query(self):
         """测试：中文查询"""

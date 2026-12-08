@@ -1,5 +1,34 @@
 """免费 LLM 模型全面评测系统
 测试维度：响应质量、速度、稳定性、中文能力、逻辑推理等 30+ 个指标
+
+────────────────────────────────────────────────────────────────────
+这是**最早的一版（v1）**，已被 v2 / v3 取代，保留作历史参考
+────────────────────────────────────────────────────────────────────
+    benchmark_free_models.py      本文件，v1。无重试机制
+    benchmark_free_models_v2.py   v2。加了重试/退避与更细的维度分组
+    benchmark_free_models_v3.py   v3。题集与权重都精简过，跑得更快
+    run_free_model_compare*.py    另一条线：精简 6 题版，带限流控制
+
+    ⚠️ 四个脚本**各自独立实现**（没有抽公共模块），评分函数是同源复制，
+    改一处不会自动生效到别处。要改判分口径，必须逐个文件检查。
+
+────────────────────────────────────────────────────────────────────
+v1 的已知局限（这也是 v2/v3 存在的原因）
+────────────────────────────────────────────────────────────────────
+    1. **没有重试**：call_llm 只调一次，撞上 429 就直接记失败。
+       免费档限流很常见，所以 v1 的"成功率/稳定性"分数明显偏低——
+       那更多反映限流环境，而不是模型真实稳定性。
+       v2 起才加了重试与退避。
+    2. 维度多但判得粗：下面 EVAL_DIMENSIONS 有 26 项，但每项都只能靠
+       关键词/长度/标点这类启发式近似（详见 v2 里对该表的说明）。
+    3. 10 题 × 每模型一遍，样本量小，分数波动大。
+
+────────────────────────────────────────────────────────────────────
+口径声明
+────────────────────────────────────────────────────────────────────
+    全部评分为**离线启发式**，无人工标注、无语义判分；权重人工设定。
+    引用本脚本产出的任何分数时，必须说明来自 v1 且未含重试机制——
+    否则会低估被测模型的实际表现。
 """
 import os
 import sys
@@ -19,6 +48,9 @@ OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 
 # ==================== 测试问题（10个，覆盖不同场景）====================
 
+# 10 道题覆盖知识 / 逻辑 / 代码 / 中文 / 抽取等场景，每题只跑一遍。
+# 题量小，所以分数波动大——它是快速横评而非精确基准。
+# expected_keywords 是评分依据（子串命中），不是标准答案。
 TEST_QUESTIONS = [
     {
         "id": 1,
@@ -95,6 +127,11 @@ TEST_QUESTIONS = [
 
 # ==================== 评估维度（30个）====================
 
+# 评测维度表：26 项分 5 组（内容质量 / 格式规范 / 语言能力 / 响应特性等），
+# 每项带 weight 作为相对重要度（不是百分比）。
+# 权重人工设定：accuracy / latency / no_hallucination 给 3（底线项），
+# creativity / examples 等锦上添花项给 1。改权重 = 改口径。
+# 注意 desc 写的是"应该评什么"，实际实现只是启发式近似。
 EVAL_DIMENSIONS = {
     # 内容质量（10个）
     "accuracy": {"name": "准确性", "weight": 3, "desc": "事实正确、无错误信息"},
@@ -140,6 +177,11 @@ EVAL_DIMENSIONS = {
 
 # ==================== 模型配置 ====================
 
+# ⚠️ 这里的 api_key 取自文件顶部的 os.getenv(...)，是**导入时的一次性快照**。
+# 后果：若在导入之后才设置环境变量（比如运行时才 load .env），
+# 这里拿到的仍是空串，对应模型会被静默跳过。
+# v2/v3 改成了调用时现取，本文件保持旧写法。
+# 另外模型 ID 会随平台下架而失效，404 时先查平台 /models 再怀疑代码。
 MODELS_TO_TEST = [
     # Groq 模型
     {
@@ -234,6 +276,12 @@ class ModelBenchmark:
 
 
 def call_llm(base_url: str, api_key: str, model: str, prompt: str) -> Dict[str, Any]:
+    """调用一次 OpenAI 兼容接口（**无重试**，v1 的局限）。
+
+    与 v2 的 call_llm 相比少了 max_retries 参数与退避逻辑：这里撞上 429
+    会直接把该题记为失败。所以 v1 的"成功率/稳定性"偏低是限流环境的
+    产物，解读时不要当成模型的真实稳定性。
+    """
     """调用 LLM API"""
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -286,6 +334,16 @@ def call_llm(base_url: str, api_key: str, model: str, prompt: str) -> Dict[str, 
 
 
 def evaluate_response(question: Dict, response: str, latency_ms: float, speed: float) -> Dict[str, float]:
+    """按 EVAL_DIMENSIONS 对一条回答打分（纯规则，不用 LLM 判分）。
+
+    不用 LLM-as-Judge 的理由：判分模型本身也在被评测之列，让它给自己或
+    同类打分既不公平也难以复现。规则判分粗糙，但**同一回答每次得分相同**，
+    这在横向对比里比精度更重要。
+
+    各维度的实现手段有限（关键词命中、长度、标点、JSON 可解析性、
+    中文字符占比等），所以这 26 项的**精度参差不齐**：
+    json_format 这类能判得很准，"深度""创意性"只能靠长度和特征词近似。
+    """
     """评估回答质量（基于规则的自动评分）"""
     scores = {}
 
@@ -476,6 +534,11 @@ def evaluate_response(question: Dict, response: str, latency_ms: float, speed: f
 
 
 def test_model(model_config: Dict) -> ModelBenchmark:
+    """把一个模型跑完全部题目并汇总。
+
+    ⚠️ v1 没有重试：任何一次 429 都会直接变成该题的失败记录，
+    所以这里的 success 计数天然比 v2/v3 低。跨版本比较成功率是没有意义的。
+    """
     """测试单个模型的所有问题"""
     print(f"\n{'='*80}")
     print(f"测试模型: {model_config['display_name']}")
@@ -579,6 +642,7 @@ def test_model(model_config: Dict) -> ModelBenchmark:
 
 
 def generate_report(results: List[ModelBenchmark]) -> str:
+    """把各模型结果渲染成 Markdown 报告字符串（只拼文本，不写盘）。"""
     """生成评测报告"""
     report = []
     report.append("# 免费 LLM 模型全面评测报告")
@@ -697,7 +761,12 @@ def generate_report(results: List[ModelBenchmark]) -> str:
 
 
 def main():
-    """主函数"""
+    """入口：逐模型跑完 10 题，打印进度，写出 Markdown 报告与 JSON 数据。
+
+    因为没配 Key 的平台对应的条目 api_key 为空串，test_model 会快速返回
+    失败记录——所以本机只配一家 Key 时，报告里其余几家会显示为全失败。
+    那不是模型的问题，是没配 Key。
+    """
     print("="*80)
     print("免费 LLM 模型全面评测系统")
     print(f"测试问题: {len(TEST_QUESTIONS)} 个")

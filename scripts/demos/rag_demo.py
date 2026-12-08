@@ -1,6 +1,17 @@
 """
 RAG知识库应用示例
 展示完整的检索功能
+
+演示 UnifiedRetriever 的能力：查询优化 + 幻觉检测 + 相似度阈值，
+配置里显式打开了 enable_query_optimization 与 enable_hallucination_detection。
+
+⚠️ 集合名写死为 'full_docs'、设备写死为 'cuda'：
+    · 'full_docs' 是历史的全量文档集合，当前项目按项目分库
+      （proj_work / proj_psychology 等），该集合可能不存在
+    · 没有 GPU 的机器上 device='cuda' 会直接失败
+    所以这个脚本**不是开箱即用**的，需要按本机环境调整这两处。
+
+    它属于早期示例代码，当前更完整的演示入口是项目根的 app.py。
 """
 import sys
 sys.path.insert(0, '.')

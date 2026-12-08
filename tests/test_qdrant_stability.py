@@ -28,8 +28,8 @@ sys.path.insert(0, '.')
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, VectorParams, PointStruct
 
-QDRANT_HOST = "localhost"
-QDRANT_PORT = 6333
+# 端口跟部署走：写死 6333 时，本机 Qdrant 起在 6335 就全组红（报"连接被拒"）
+from src.config import QDRANT_HOST, QDRANT_PORT  # noqa: E402
 TEST_COLLECTION = "stability_test"
 VECTOR_SIZE = 768
 
@@ -138,11 +138,10 @@ def test_2_restart_persistence():
             return True
         else:
             print(f"❌ 失败 (查询返回 {len(results.points)} 条)")
-            return False
+            assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
     else:
         print(f"❌ 失败 (重启前 {count_before}, 重启后 {count_after})")
-        return False
-
+        assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
 def test_3_large_batch():
     """测试3：大批量写入（6000+ 条）"""
     print("\n[测试3] 大批量写入 (6000条)...", end=" ")
@@ -175,8 +174,7 @@ def test_3_large_batch():
         return True
     else:
         print(f"❌ 失败 (期望 {total}, 实际 {count})")
-        return False
-
+        assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
 def test_4_concurrent_write():
     """测试4：并发写入"""
     print("\n[测试4] 并发写入...", end=" ")
@@ -219,8 +217,7 @@ def test_4_concurrent_write():
         return True
     else:
         print(f"❌ 失败 ({len(errors)} 个错误: {errors[:2]})")
-        return False
-
+        assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
 def test_5_kill_recovery():
     """测试5：强制杀进程后恢复"""
     print("\n[测试5] 强制杀进程后恢复...", end=" ")
@@ -240,7 +237,7 @@ from qdrant_client import QdrantClient
 from qdrant_client.models import PointStruct
 import numpy as np
 
-client = QdrantClient(host='localhost', port=6333)
+client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT)
 for i in range(100):
     vectors = np.random.randn(10, 768).tolist()
     points = [
@@ -286,8 +283,7 @@ for i in range(100):
         return True
     else:
         print(f"❌ 失败 (杀进程前 {count_before}, 杀进程后 {count_after}, 查询 {query_ok})")
-        return False
-
+        assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
 def test_6_delete_recreate():
     """测试6：删除集合后重建"""
     print("\n[测试6] 删除集合后重建...", end=" ")
@@ -318,8 +314,7 @@ def test_6_delete_recreate():
         return True
     else:
         print(f"❌ 失败 (期望 50, 实际 {info.points_count})")
-        return False
-
+        assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
 def test_7_query_during_write():
     """测试7：写入期间查询"""
     print("\n[测试7] 写入期间查询...", end=" ")
@@ -374,7 +369,23 @@ def test_7_query_during_write():
         return True
     else:
         print(f"❌ 失败 ({len(errors)} 个错误: {errors[:2]})")
+        assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
+
+def _safe(fn, name: str) -> bool:
+    """跑一个检查并用布尔回报；断言失败不让脚本模式的汇总中断。
+
+    2026-09-24 加。背景：本文件的检查原本只 `return False`，
+    而 **pytest 丢弃返回值**——于是它们在被收集时"永远通过"，
+    哪怕屏幕上打的是「❌ 失败」。给失败路径补了 `assert False` 之后，
+    pytest 能正确判失败；这里再把断言翻回 False，
+    好让 `main()` 的汇总表照常往下走（脚本跑法行为不变）。
+    """
+    try:
+        return bool(fn())
+    except AssertionError as e:
+        print(f"    （{name} 断言失败：{e}）")
         return False
+
 
 def main():
     print("=" * 60)
@@ -382,13 +393,13 @@ def main():
     print("=" * 60)
 
     results = []
-    results.append(("基础读写", test_1_basic_rw()))
-    results.append(("重启持久化", test_2_restart_persistence()))
-    results.append(("大批量写入", test_3_large_batch()))
-    results.append(("并发写入", test_4_concurrent_write()))
-    results.append(("强制杀进程恢复", test_5_kill_recovery()))
-    results.append(("删除重建", test_6_delete_recreate()))
-    results.append(("写入期间查询", test_7_query_during_write()))
+    results.append(("基础读写", _safe(test_1_basic_rw, "基础读写")))
+    results.append(("重启持久化", _safe(test_2_restart_persistence, "重启持久化")))
+    results.append(("大批量写入", _safe(test_3_large_batch, "大批量写入")))
+    results.append(("并发写入", _safe(test_4_concurrent_write, "并发写入")))
+    results.append(("强制杀进程恢复", _safe(test_5_kill_recovery, "强制杀进程恢复")))
+    results.append(("删除重建", _safe(test_6_delete_recreate, "删除重建")))
+    results.append(("写入期间查询", _safe(test_7_query_during_write, "写入期间查询")))
 
     # 清理
     cleanup()
@@ -413,3 +424,6 @@ def main():
 if __name__ == "__main__":
     success = main()
     sys.exit(0 if success else 1)
+
+import pytest
+pytestmark = pytest.mark.L2

@@ -1,4 +1,17 @@
-"""从 xlsx 构建测试集 — 提取非闲聊问题，80/20划分训练/验证集"""
+"""从 xlsx 构建测试集 — 提取非闲聊问题，80/20划分训练/验证集
+
+用途：把人工整理的意图标注表（xlsx）转成评测用的 JSON 题集，
+按 80/20 切成训练/验证集。
+
+⚠️ 第 128 行会创建 `chromadb.PersistentClient`。按项目红线，直连**已有库
+   路径**会损坏 HNSW 索引（本项目已因此损坏 5～6 次）。运行前请确认
+   CHROMA_DB_PATH 指向的是**本脚本自建的临时库**，而不是生产库。
+
+✅ 可复现：采样固定了 `random_state=42`，同一份 xlsx 重复运行得到同一划分。
+   所以重跑脚本不会改变题集，评测结果之间可以横向比较。
+   （注意：改动 sample_size 或 xlsx 内容会破坏这种可比性——题集变了，
+     历史分数就不该再拿来对比。要做版本对比，请保留每次生成的 JSON。）
+"""
 import json
 import random
 from pathlib import Path
@@ -124,6 +137,26 @@ def import_xlsx_to_chromadb(xlsx_path: str, collection_name: str = "knowledge_ba
     # 筛选有效问答
     valid = df.dropna(subset=[query_col])
     valid = valid[valid[query_col].astype(str).str.len() > 5]
+
+    # ══════════════════════════════════════════════════════════════════════
+    # 🔴 运行守卫（2026-09-20 加）：禁止在真实 Chroma 库上创建 PersistentClient
+    # 该操作会损坏 HNSW 索引（项目已因此损坏 5～6 次，见 CLAUDE.md 红线），
+    # **读取同样会触发**——建立客户端本身就会写索引文件。
+    # CHROMA_DB_PATH 当前指向 data/chroma（项目内路径）；一旦该目录变成
+    # 真实库，本脚本就会成为损坏源，所以必须设闸。
+    # ══════════════════════════════════════════════════════════════════════
+    import os as _os
+    import sys as _sys
+
+    if _os.getenv("ALLOW_LEGACY_CHROMA_DIRECT") != "1":
+        _sys.exit(
+            "[已停用] 本脚本会在 Chroma 库上创建 PersistentClient，"
+            "会损坏 HNSW 索引。\n"
+            "  正确做法：先把库整体复制到临时目录，改脚本指向副本；\n"
+            "  当前后端推荐 Qdrant（scripts/build_all_projects_qdrant.py）。\n"
+            "  确需强制执行：设 ALLOW_LEGACY_CHROMA_DIRECT=1（自负风险）。"
+        )
+    # ══════════════════════════════════════════════════════════════════════
 
     client = chromadb.PersistentClient(path=CHROMA_DB_PATH)
     try:

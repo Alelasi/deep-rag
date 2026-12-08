@@ -31,6 +31,12 @@ _FAILOVER_MARKERS = (
     "403",
     "unauthorized",
     "401",
+    "402",
+    "payment_required",
+    "payment required",
+    "payment",
+    "quota",
+    "insufficient_quota",
     "invalid_api_key",
     "proxy",
     "tunnel",
@@ -137,7 +143,11 @@ class RuntimeFailoverLLM:
             return len(self._chain) - self._idx
 
     def _current(self) -> Any:
-        """获取当前后端模型实例（惰性构建并缓存）。"""
+        """获取当前后端模型实例（惰性构建并缓存）。
+
+        竞态说明：多线程首次访问同一 idx 可能各自构建一次（后构建覆盖前者）。
+        影响：仅浪费一次构建开销，不影响正确性（实例等价、无状态泄漏风险）。
+        """
         with self._lock:
             idx = self._idx
         if self._instances[idx] is None:

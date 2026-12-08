@@ -187,7 +187,9 @@ class CommunicationMetrics:
                 "cost_usd": 总成本（美元）,
             }
         """
-        if not self.token_logs:
+        # 只有 token 和 api 都空才返回零值：只记了 API 调用没记 token 时，
+        # 旧逻辑会把 api_calls 也一并抹成 0，指标直接失真
+        if not self.token_logs and not self.api_call_logs:
             return {
                 "total_tokens": 0,
                 "input_tokens": 0,

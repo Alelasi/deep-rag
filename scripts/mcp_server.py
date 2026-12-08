@@ -7,10 +7,30 @@
     python -m src.tools.mcp_server
 
 本文件仅保留兼容旧客户端；新集成请使用 src.tools.mcp_server（2025-03-26）。
+
+────────────────────────────────────────────────────────────────────
+为什么有两个 MCP Server 实现
+────────────────────────────────────────────────────────────────────
+    scripts/mcp_server.py     本文件，LEGACY。手写 JSON-RPC，走 stdio，
+                              对应 **2024-11-05** 版协议
+    src/tools/mcp_server.py   现行实现。支持 stdio + Streamable HTTP，
+                              对应 **2025-03-26** 版协议
+
+两版协议的关键差别在传输层：2025-03-26 用**单端点 Streamable HTTP**
+取代了 2024-11-05 的"HTTP + SSE 双端点"方案。所以这不是"同一个服务的
+新旧版本"，而是**两套不同的传输约定**——老客户端只会说 2024-11-05，
+新客户端默认按 2025-03-26 说，混用会连不上。
+
+保留本文件纯粹是为了**兼容还在用旧协议的客户端**。新集成一律用
+src/tools/mcp_server.py；本文件不会再增加新能力。
+
+⚠️ 注意本文件把日志写进了当前工作目录的 mcp_server.log（见下方
+   logging.basicConfig 的 filename）——stdio 模式下 stdout 是协议通道，
+   绝对不能混入日志输出，所以只能落文件。这是 stdio 类服务端的通用约束。
 """
 import sys
 import json
-import logging
+import logging  # 输出重定向到 mcp_server.log——stdio 模式下 stdout 归协议独占
 from typing import Any
 
 logging.basicConfig(level=logging.WARNING, filename="mcp_server.log")
@@ -25,9 +45,31 @@ from src.retrieval.hybrid import HybridRetriever
 
 
 class MCPServer:
-    """MCP Server - JSON-RPC 2.0 over stdio"""
+    """MCP Server - JSON-RPC 2.0 over stdio（LEGACY 实现）。
+
+    实现的是 MCP 协议的服务端一侧：读 stdin 上的 JSON-RPC 请求，
+    在 stdout 写回应。因为 stdio 被协议独占，**任何调试输出都不能走
+    stdout**——这就是本文件把日志重定向到 mcp_server.log 的原因。
+    """
 
     def __init__(self):
+        """在内存里声明本服务对客户端暴露的工具清单（即 MCP 的 Tools 能力）。
+
+        每个工具是一条 **JSON Schema** 描述，三部分组成：
+            name        工具名，客户端按它调用（必须与路由里的键一致）
+            description 自然语言说明。这是**给模型看的**——模型靠它判断
+                        什么时候该用哪个工具，所以写得越具体越好，
+                        别写成"检索工具"这种等于没说的描述
+            inputSchema 参数结构。除了类型，还标了 `default` 与 `required`，
+                        模型据此知道哪些参数可以省略
+
+        此外还声明 required 字段：模型漏填必填参数时，Schema 校验会直接
+        拒绝该次调用，而不是把缺参的请求放进业务层——**校验前移**能避免
+        一大堆"参数为 None 导致的 AttributeError"。
+
+        这些定义是**纯静态**的，构造时不连数据库、不加载模型，
+        所以实例化很便宜。真正干活的逻辑在下面 tools/call 的处理器里。
+        """
         self.tools = {
             "vector_search": {
                 "name": "vector_search",

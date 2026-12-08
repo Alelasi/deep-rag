@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.L1
+
 PROJECT_ROOT = Path(__file__).parent.parent
 # 入口脚本：start_mcp_server.py（旧 mcp_server.py 已迁入 src/tools/）
 MCP_SCRIPT = PROJECT_ROOT / "start_mcp_server.py"

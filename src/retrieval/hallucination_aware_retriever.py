@@ -18,6 +18,22 @@ class HallucinationAwareRetriever:
         device: str = None,
         similarity_threshold: float = 0.5
     ):
+        """初始化检索器并选定后端（Qdrant 优先，Chroma 兜底）。
+
+        后端由配置 VECTOR_DB 决定，默认 qdrant：
+            qdrant   —— 取全局 Qdrant 检索器单例
+            chromadb —— 走 HttpClient 拿集合对象。
+                        ⚠️ Chroma **只允许 HttpClient 服务器模式**，
+                        严禁用 PersistentClient 直连已有库——会大规模损坏
+                        HNSW 索引（本项目历史上已因此损坏 6 次）。
+
+        两条分支都用 try/except 包住，失败时把句柄置 None 而**不抛异常**：
+        "后端连不上"应该在真正检索时才暴露，不该让构造阶段就崩，
+        否则上层失去优雅降级的机会（例如改走其他检索路径）。
+
+        similarity_threshold 是幻觉检测的判据之一：低于该相似度的召回
+        视为证据不足，默认 0.5。
+        """
         name = model_name or EMBEDDING_MODEL
         from src.ui.model_cache import get_embedding_model
         self.model = get_embedding_model(name, device or DEVICE)

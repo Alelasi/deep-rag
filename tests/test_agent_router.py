@@ -289,3 +289,6 @@ if __name__ == "__main__":
     print(f"Results: {passed}/{len(tests)} passed, {failed} failed")
     print(f"{'='*50}")
     sys.exit(0 if failed == 0 else 1)
+
+import pytest
+pytestmark = pytest.mark.L2

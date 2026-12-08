@@ -2,6 +2,8 @@
 测试增强版知识检索模块
 """
 import pytest
+
+pytestmark = pytest.mark.L1
 from unittest.mock import Mock, patch
 from src.retrieval.enhanced_knowledge_retrieval import (
     QueryValidator,
