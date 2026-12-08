@@ -27,9 +27,9 @@ import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 VERIFY_SCRIPT = PROJECT_ROOT / "scripts" / "verify_streamlit_ui.py"
-NODE_EXE = Path("C:/Users/[user]/.workbuddy/binaries/node/versions/22.22.2/node.exe")
+NODE_EXE = Path.home() / ".workbuddy/binaries/node/versions/22.22.2/node.exe"
 AGENT_BROWSER_JS = Path(
-    "C:/Users/[user]/.workbuddy/binaries/node/workspace/node_modules/agent-browser/bin/agent-browser.js"
+    Path.home() / ".workbuddy/binaries/node/workspace/node_modules/agent-browser/bin/agent-browser.js"
 )
 
 
