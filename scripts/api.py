@@ -1349,8 +1349,8 @@ def _enforce_budget_or_429(request_id: str, client: str) -> None:
 # 速度档：参数是真实生效的，不是 UI 装饰。
 # fast 跳过事实校验与冲突检测，答案会标注 skipped，不会假装校验通过。
 _PROFILE_PRESETS = {
-    "fast": {"top_k": 4, "checks": False, "web": False, "retries": 0, "mode": "auto",
-             "label": "快速", "note": "跳过事实校验与冲突检测"},
+    "fast": {"top_k": 4, "checks": False, "web": False, "retries": 0, "mode": "simple",
+             "label": "快速", "note": "简化检索，跳过事实校验与冲突检测"},
     "balanced": {"top_k": 8, "checks": True, "web": True, "retries": 1, "mode": "auto",
                  "label": "均衡", "note": "默认链路"},
     "precise": {"top_k": 12, "checks": True, "web": True, "retries": 2, "mode": "auto",
