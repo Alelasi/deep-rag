@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""扩展 multidim_cases：每个学科细化分支补 1 题（已存在 id 跳过）。"""
+"""扩展 multidim_cases：每个学科细化分支补 1 题（已存在 id 跳过）。
+
+为什么要补：原来每个学科只有寥寥几道题，一旦按 subdiscipline（细分学科）
+切片，每组样本就只有一两题——通过率非 0% 即 100%，数字毫无稳定性可言。
+补题的目标是让每个细分分支至少够 1 题，使切片的通过率有意义。
+
+幂等性：按 id 去重，已存在的题不会重复加入。所以本脚本可以反复运行，
+不会让题集无限膨胀——**这一点很关键**，题集规模一变，历史评测口径
+就跟着变了，报告之间就没法比较。
+"""
 from __future__ import annotations
 
 import json
@@ -21,6 +30,16 @@ def case(
     difficulty: str = "medium",
     allow_refuse: bool = True,
 ) -> dict:
+    """构造一道评测题的字典（把字段拼装集中在一处，避免手写 dict 漏字段）。
+
+    默认 allow_refuse=True：新补的题一律接受"拒答"作为合法结果。
+    这是**保守设定**——新题多半是细分领域，知识库里未必有；
+    若默认不允许拒答，等于逼模型对没把握的问题硬答，反而拉高幻觉。
+    确实要求必须作答的题，调用时显式传 allow_refuse=False。
+
+    必填的定位字段：collection（去哪查）、discipline/subdiscipline（切片维度）。
+    这三个字段缺失会让题目在分组统计里落到 "na" 组，等于白加。
+    """
     return {
         "id": id,
         "question": question,

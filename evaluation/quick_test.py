@@ -14,7 +14,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from src.tools.agent_executor_v2 import AgentExecutorV2
 
 def test_evaluation_system():
-    """测试评估系统"""
+    """评估系统的冒烟测试：只跑数据集前 5 条，确认链路能通。
+
+    依赖本地 Ollama（localhost:11434）且模型名写死为 gemma-3-4b-it；
+    环境里没有这个模型时会失败——这是**预期内的**，它的用途是在改完
+    评估代码后快速确认"还能跑起来"，不是可重复的基准测试。
+    完整评估见 evaluation/run_evaluation.py。
+    """
     print("="*60)
     print("评估系统快速测试（前5个查询）")
     print("="*60)

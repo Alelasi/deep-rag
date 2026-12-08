@@ -112,6 +112,38 @@ jobs:
         LLM_BACKEND: none
         GITHUB_ACTIONS: "true"
 
+  # 评测门禁：对**已入库的评测报告**卡阈值，防止把跌破阈值的报告合进 main。
+  #
+  # 为什么是"读报告"而不是"跑评测"：
+  #   跑 e2e_20 要走真实链路（Qdrant ＋ 重排 ＋ LLM），成本高、稳定性差——
+  #   仓库里那份 1/20（5%）的报告就是"Qdrant 没起来"跑出来的，同一套题环境配齐后是 19/20。
+  #   所以本 job 卡的是**证据文件**，不是实时链路。实时链路另有 qdrant-integration
+  #   与手动触发的 cerebras-integration 两个 job 覆盖。
+  #
+  # 为什么显式 --file 钉住文件名：
+  #   脚本不带 --file 时会"按文件名排序取最后一份"，那是启发式——换一份命名不同的报告
+  #   就可能选错。参照跑必须是人指定的，不是排序凑出来的。
+  eval-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: test
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.12'
+
+    - name: Check evaluation gate (threshold 0.90)
+      run: |
+        # 纯标准库脚本，无需装依赖。
+        # 换参照跑时改这里的文件名——改它是一次显式动作，会留在 git 历史里。
+        python scripts/check_eval_gate.py \
+          --file evaluation/reports/e2e_20_20260722_qdrant_up.md \
+          --threshold 0.90
+
   lint:
     runs-on: ubuntu-latest
 

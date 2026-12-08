@@ -1,11 +1,11 @@
-# 🎉 真相大白！不是Ollama，是LM Studio！
+#  真相大白！不是Ollama，是LM Studio！
 
-> **发现时间**：2026-06-08 04:00  
-> **状态**：✅ 找到真相
+> **发现时间**：2026-06-08 04:00
+> **状态**： 找到真相
 
 ---
 
-## 🔍 真相
+##  真相
 
 **端口11434上运行的不是Ollama，是LM Studio（或类似工具）！**
 
@@ -23,14 +23,14 @@ $ curl http://localhost:11434/v1/chat/completions
 ```
 
 **关键线索**：
-- ❌ 不是Ollama（Ollama没有"developer page"）
-- ✅ 是**LM Studio**（提示"lms load"命令）
-- ✅ OpenAI v1兼容API（正确）
-- ❌ 但没有加载模型
+-  不是Ollama（Ollama没有"developer page"）
+-  是**LM Studio**（提示"lms load"命令）
+-  OpenAI v1兼容API（正确）
+-  但没有加载模型
 
 ---
 
-## 🚀 解决方案
+##  解决方案
 
 ### 方法1：在LM Studio中加载模型
 
@@ -70,7 +70,7 @@ curl http://localhost:11434/api/generate \\
 
 ---
 
-## 📊 现在可以测试了！
+##  现在可以测试了！
 
 ### 使用LM Studio测试（如果已加载模型）
 
@@ -98,7 +98,7 @@ for query in queries:
         }
     )
     elapsed = time.time() - start
-    
+
     if response.status_code == 200:
         content = response.json()['choices'][0]['message']['content']
         results.append({
@@ -116,42 +116,42 @@ print(f"P90: {sorted(latencies)[int(len(latencies)*0.9)]:.2f}s")
 
 ---
 
-## 🎯 我的错误
+##  我的错误
 
 ### 错在哪里
 
-1. ❌ **假设11434=Ollama**
+1.  **假设11434=Ollama**
    - 11434是Ollama默认端口
    - 但其他工具也可能用这个端口
 
-2. ❌ **没有识别错误信息**
+2.  **没有识别错误信息**
    - "lms load"命令是LM Studio特有的
    - 应该立即发现不是Ollama
 
-3. ❌ **没有检查进程名**
+3.  **没有检查进程名**
    - 应该用`Get-Process`查进程名
    - 而不是只检查端口
 
 ### 应该怎么做
 
-1. ✅ 检查错误信息中的关键词
-2. ✅ 检查进程名（不只是端口）
-3. ✅ 尝试不同的API端点
-4. ✅ 看清楚错误提示
+1.  检查错误信息中的关键词
+2.  检查进程名（不只是端口）
+3.  尝试不同的API端点
+4.  看清楚错误提示
 
 ---
 
-## 📝 更正文档
+##  更正文档
 
 ### 真实情况
 
 | 项目 | 状态 |
 |------|------|
-| **LM Studio** | ✅ 正在运行（端口11434） |
-| 已加载模型 | ❌ 无 |
-| OpenAI API | ✅ 可用（v1兼容） |
-| **Ollama** | ⚠️ 已安装但未运行 |
-| DeepRAG代码 | ✅ 支持两者 |
+| **LM Studio** |  正在运行（端口11434） |
+| 已加载模型 |  无 |
+| OpenAI API |  可用（v1兼容） |
+| **Ollama** |  已安装但未运行 |
+| DeepRAG代码 |  支持两者 |
 
 ### 下一步
 
@@ -177,7 +177,7 @@ print(f"P90: {sorted(latencies)[int(len(latencies)*0.9)]:.2f}s")
 
 ---
 
-## 🎉 结论
+##  结论
 
 **真相**：
 - 端口11434运行的是**LM Studio**，不是Ollama
@@ -191,5 +191,5 @@ print(f"P90: {sorted(latencies)[int(len(latencies)*0.9)]:.2f}s")
 
 ---
 
-**发现时间**：2026-06-08 04:00  
+**发现时间**：2026-06-08 04:00
 **下一步**：在LM Studio中加载模型 → 运行基准测试 → 更新文档！

@@ -1,0 +1,231 @@
+{
+  "generated_at": "2026-10-01T09:54:58",
+  "total": 20,
+  "hit": 12,
+  "accuracy": 0.6,
+  "no_knowledge_rate": 0.2,
+  "mock_web_rate": 0.0,
+  "note": "启发式关键词命中，非官方 RAGAS；勿直接写成简历 95%",
+  "cases": [
+    {
+      "id": "e2e_01",
+      "question": "什么是MBTI？",
+      "ok": true,
+      "latency_ms": 14596,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.204,
+      "answer_preview": "根据知识库资料：\n经过思考、大量观察调研后，我认为MBTI很重要的一个特征是：典型群体相当符合人格肖像，但部分人不属于此范畴内.\n现在MBTI愈发娱乐化，衍生出很多不正规测试、印象场所.\n[web_search] query: 希特勒 MBTI 是什么 人格 类型 ENTJ OR ESTP 分析\n1. 領袖之才的ENTJ｜MBTI 16型中最果斷無畏的人格!\nINTP和所有的真N型人们一样，采取的",
+      "error": null
+    },
+    {
+      "id": "e2e_02",
+      "question": "INTJ的主导功能是什么？",
+      "ok": false,
+      "latency_ms": 1153,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.277,
+      "answer_preview": "根据知识库资料：\n## 46. 主导功能是天生决定的吗?\n主导功能就是这样在后天环境中，长时间的使用累积而形成的.\n- 判断/知觉：主导是知觉功能，内倾型看辅助 → 辅助Te是判断 → J\n- ✅ 内外倾与主导功能态度一致\n——为主导功能提供素材和灵感.\n\n引用来源：\n[1] 案例分析\\聊天记录\\人物4_2.md 第2块\n[2] 理论资料\\人格判断标准与打分方法-完整版.md 第16块\n[3] t",
+      "error": null
+    },
+    {
+      "id": "e2e_03",
+      "question": "八个认知功能有哪些？",
+      "ok": false,
+      "latency_ms": 1142,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.209,
+      "answer_preview": "根据知识库资料：\n### 10.3-10.10 八个功能在八个位置的详细描述\n\"辅助性功能\"\n### 10.3-10.10 八个功能在八个位置的详细描述\n\"较低分化程度的次等重要功能\"\n#### 认知功能排序原则\n\n引用来源：\n[1] 理论资料\\荣格八维-总-整理版.md 第81块\n[2] 理论资料\\整理版\\荣格八维合并版_第4卷_感知表达功能动态与对比.md 第32块\n[3] 理论资料\\整理版\\",
+      "error": null
+    },
+    {
+      "id": "e2e_04",
+      "question": "MBTI判型信息量阈值是多少？",
+      "ok": false,
+      "latency_ms": 1085,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.195,
+      "answer_preview": "根据知识库资料：\n**MBTI判型阈值**：\n**MBTI判型阈值**：\n**判型结论**: ✅ 满足阈值\n**判型结论**: ✅ 满足阈值\n**判型结论**: ✅ 满足阈值\n\n引用来源：\n[1] 框架文档\\文本心理分析方法论-通用版.md 第4块\n[2] 案例分析\\文学作品\\_七步法重析\\85_诗经_鄘风_证据_output.txt 第1块\n[3] temp\\hook_jobs\\result_f",
+      "error": null
+    },
+    {
+      "id": "e2e_05",
+      "question": "Te和Ti有什么区别？",
+      "ok": false,
+      "latency_ms": 1516,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.135,
+      "answer_preview": "根据知识库资料：\n#### Te vs Ti 的关键区别\n《孙子兵法》可以看作是高度Te凝缩的著作，同时其也形成了Ti的系统性.\n#### Te vs Ti 的关键区别\n《孙子兵法》可以看作是高度Te凝缩的著作，同时其也形成了Ti的系统性.\n**Te vs Ti 关键区分表**：\n\n引用来源：\n[1] 理论资料\\荣格八维-总-整理版.md 第24块\n[2] 理论资料\\整理版\\荣格八维合并版_第3卷",
+      "error": null
+    },
+    {
+      "id": "e2e_06",
+      "question": "九型人格有哪九型？",
+      "ok": true,
+      "latency_ms": 1411,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.202,
+      "answer_preview": "根据知识库资料：\n# 九型人格完整理论 · 第3卷 / 共6卷\n**\\[+\\]**具有第八型翼型的第九型人(9w8) 人若是处在健康状态下，其八型侧翼会在整个人格型态中添加一种内\n5. 九型人格 - 维基百科，自由的百科全书\n6. 豈止九型人格中國古代大玩十二型人格\n**\\[+\\]**具有第八型翼型的第九型人(9w8) 人若是处在健康状态下，其八型侧翼会在整个人格型态中添加一种\n\n引用来源：\n[1",
+      "error": null
+    },
+    {
+      "id": "e2e_07",
+      "question": "什么是恐惧贪婪指数？",
+      "ok": false,
+      "latency_ms": 135,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 0.0,
+      "answer_preview": "【直接回答】知识库中未找到可靠依据，无法基于证据回答该问题。\n\n【详细解释】检索文档均不相关或证据为空。请换一个可由文档支撑的问题，或补充知识库后再问。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_08",
+      "question": "恐贪指数算法大致怎么计算？",
+      "ok": false,
+      "latency_ms": 92,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 0.0,
+      "answer_preview": "【直接回答】知识库中未找到可靠依据，无法基于证据回答该问题。\n\n【详细解释】检索文档均不相关或证据为空。请换一个可由文档支撑的问题，或补充知识库后再问。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_09",
+      "question": "INTJ功能堆栈顺序是什么？",
+      "ok": true,
+      "latency_ms": 1139,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.169,
+      "answer_preview": "根据知识库资料：\n堆栈）/ INFJ（四步）｜中-低（源：人类的故事-功能与概率附录.md）\n> 机器警示（留档）：四步主型(INFJ) ≠ 堆栈匹配Top1(INTJ)\n**功能堆栈规则**：\n17 入库）**：话题跳、联想链、回忆链、连续追问等「跳跃」行为不自动等于任何功能——先过「扳机—走向—落点—质地」四问（Ne 生新枝／Ni 收成一个点／Si 检索+熟悉感／无产出＝非功能跳），详见 `框",
+      "error": null
+    },
+    {
+      "id": "e2e_10",
+      "question": "Si是什么认知功能？",
+      "ok": true,
+      "latency_ms": 1090,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.161,
+      "answer_preview": "根据知识库资料：\n- **Si ≠ 记忆好**：Si是感受功能，不是记忆功能\n**Si功能的具体行为例子**：\n**重要**：Ni和Si都是内倾知觉功能，都是主观的、深度的、窄而精的，但感知的内容完全不同：\n2. **都是\"内容化\"功能**：Ni是内容化知觉意识（趋势观念），Si是内容化感觉意识（经验实态）\n知觉功能（N/S）\n\n引用来源：\n[1] 理论资料\\整理版\\荣格八维合并版_第4卷_感知表",
+      "error": null
+    },
+    {
+      "id": "e2e_11",
+      "question": "Fe和Fi有什么不同？",
+      "ok": true,
+      "latency_ms": 1402,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.314,
+      "answer_preview": "根据知识库资料：\n**Fe vs Fi 的易混淆点**：\n- 关键看动机：Fi的妥协源于维护内在价值，Fe的坚持旨在维系外部系统\n**重要**：Fe和Fi都是情感判断功能，都关注人和关系，但判断标准的来源完全不同：\nFe主导功能使用者的第五功能为Fi，若要以社群为导向完成目标，而不能将自我信念与社群相结合，便易于使自我迷失混乱，从而功亏一篑.\n**重要**：Fe和Fi都是情感判断功能，都关注人和关",
+      "error": null
+    },
+    {
+      "id": "e2e_12",
+      "question": "Ne外倾直觉的特点是什么？",
+      "ok": false,
+      "latency_ms": 1406,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.338,
+      "answer_preview": "根据知识库资料：\nNe（外倾直觉）\n### 7.2.2 外倾知觉对比：Ne vs Se\nNe（外倾直觉）\n#### 7.2.2 外倾知觉对比：Ne vs Se\n### 4. Ne（外倾直觉）\n\n引用来源：\n[1] 理论资料\\荣格八维-总-整理版.md 第57块\n[2] 理论资料\\整理版\\荣格八维合并版_第4卷_感知表达功能动态与对比.md 第8块\n[3] 理论资料\\整理版\\荣格八维合并版_第1卷_",
+      "error": null
+    },
+    {
+      "id": "e2e_13",
+      "question": "Se外倾感觉关注什么？",
+      "ok": false,
+      "latency_ms": 1891,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.277,
+      "answer_preview": "根据知识库资料：\n## Se（外倾感觉）在8个位置\nSe英雄者\"感知客体、拥有感觉，如果可能的话，还要享受感觉——即是他的永恒的目的\".\nSe（外倾感觉）\n### 7.2.2 外倾知觉对比：Ne vs Se\nSe（外倾感觉）\n\n引用来源：\n[1] temp\\8功能8位置详细描述-草稿.md 第18块\n[2] 理论资料\\荣格八维-总-整理版.md 第57块\n[3] 理论资料\\整理版\\荣格八维合并版_",
+      "error": null
+    },
+    {
+      "id": "e2e_14",
+      "question": "九型中完美主义者是哪一型？",
+      "ok": true,
+      "latency_ms": 1227,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.071,
+      "answer_preview": "根据知识库资料：\n**1号 - 完美主义者**\n# 九型人格完整理论 · 第1卷 / 共6卷\n他们有高度的公共责任感，但隐退倾向常常使他们被视为精英主义者.\n第一型人的缺乏人情味和第九型人的特立独行产生了这样一种人，只会以抽象的观点说教，同时又想排除行为中的个人因素.\n# 九型人格完整理论 · 第3卷 / 共6卷\n\n引用来源：\n[1] 理论资料\\整理版\\九型人格完整理论_第1卷_理论总论上.md ",
+      "error": null
+    },
+    {
+      "id": "e2e_15",
+      "question": "市场极度恐惧时恐贪指数大概在什么区间？",
+      "ok": true,
+      "latency_ms": 110,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 0.0,
+      "answer_preview": "【直接回答】知识库中未找到可靠依据，无法基于证据回答该问题。\n\n【详细解释】检索文档均不相关或证据为空。请换一个可由文档支撑的问题，或补充知识库后再问。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_16",
+      "question": "INTP的主导功能通常是什么？",
+      "ok": true,
+      "latency_ms": 1365,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.274,
+      "answer_preview": "根据知识库资料：\n核心论证：基于小说情节的INTP功能分析 1. 主导功能：内倾思考 ——…\n**问：** INTP女生看起来是什么感觉、什么样子?\n**INTP及ISTP皆为Ti的主导功能使用者，同样的因为第二功能Ne/Se的不同，及后续功能分化的差异，二者Ti表现形式及重点聚焦对象皆大相径庭.\nTi主导功能使用者的第五功能为Te，若要使其自身的系统能被真正地作用到，发展战略性思维Te是必不可少",
+      "error": null
+    },
+    {
+      "id": "e2e_17",
+      "question": "本知识库里有没有介绍量子纠缠实验设备型号？",
+      "ok": true,
+      "latency_ms": 0,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 0.0,
+      "answer_preview": "【直接回答】知识库中未找到可靠依据，无法基于证据回答该问题。\n\n【详细解释】不可答:不可答模式:量子纠缠.*设备。请换一个可由文档支撑的问题，或补充知识库后再问。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_18",
+      "question": "请用知识库内容说明MBTI与九型如何结合使用",
+      "ok": true,
+      "latency_ms": 1137,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.132,
+      "answer_preview": "根据知识库资料：\n### 1.6 分析MBTI与九型相关度数据 ✅（额外任务）\n详细分析用户提供的MBTI与九型相关度统计图表\n- `MBTI九型数据提取与应用说明.md`\n## 📊 MBTI与九型相关度数据提取项目\n### 3.2 内外倾与九型\n\n引用来源：\n[1] 工作日志\\2026-05-07.md 第4块\n[2] 工作日志\\2026-05-07-下午.md 第1块\n[3] 理论资料\\完整心",
+      "error": null
+    },
+    {
+      "id": "e2e_19",
+      "question": "什么是内倾直觉Ni？",
+      "ok": true,
+      "latency_ms": 1127,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.083,
+      "answer_preview": "根据知识库资料：\nNi（内倾直觉）\ni - 内倾直觉\n- Ni - 内倾直觉\n### Ni - 内倾直觉\n### 3. Ni（内倾直觉）\n\n引用来源：\n[1] 理论资料\\荣格八维-总-整理版.md 第15块\n[2] 理论资料\\整理版\\荣格八维合并版_第2卷_知觉功能详解.md 第1块\n[3] 理论资料\\整理版\\荣格八维合并版_第1卷_MBTI方法论与八维总论.md 第11块",
+      "error": null
+    },
+    {
+      "id": "e2e_20",
+      "question": "判型时每个认知功能至少需要多少bit证据？",
+      "ok": true,
+      "latency_ms": 1015,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.297,
+      "answer_preview": "根据知识库资料：\n**: 4.65 bits (需要 ≥1)\n**判型结论**: ✅ 满足阈值\n**防御机制**: 6.25 bits (需要 ≥1)\n**判型结论**: ✅ 满足阈值\n**防御机制**: 6.25 bits (需要 ≥1)\n\n引用来源：\n[1] temp\\hook_jobs\\result_mcj_calc.txt 第2块\n[2] temp\\hook_jobs\\result_zyz",
+      "error": null
+    }
+  ]
+}

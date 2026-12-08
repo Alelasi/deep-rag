@@ -6,6 +6,15 @@
   幻觉分、事实校验通过率、拒识正确率、no_knowledge、
   检索相关文档数、延迟分位、分类/难度拆分、错误率等。
 
+⚠️ 口径声明（对外引用本报告里任何数字之前必读）：
+    本评测走**真实链路**（不是 mock），但**判分方式是离线启发式**——
+    关键词子串命中、答案长度、标点符号，没有语义判分，也没有人工标注。
+    因此：
+      · 这些分数**不是**官方 RAGAS 云分数，也**不是**生产 SLA
+      · 必须连同题集规模与学科分布一起说；单独抛一个百分比没有意义
+      · 综合分的权重是人工设定的（见 score_case 的 weights），
+        改权重就等于改口径，必须同步更新对外结论
+
 用法：
   cd deep-rag
   set QDRANT_MODE=server
@@ -54,6 +63,8 @@ def free_web_answer(question: str, timeout: int = 90, max_results: int = 5) -> d
     生成：src.config.get_llm / get_llm_with_fallback（.env 里十几个免费模型链路）
     """
     # 1) 免费网页检索
+    # 默认用 DuckDuckGo（不需要 Key）。可用 EVAL_WEB_ENGINE 环境变量换引擎，
+    # 方便对比不同搜索源对评测结果的影响。
     hits: List[dict] = []
     engine = os.environ.get("EVAL_WEB_ENGINE") or "duckduckgo"
     try:
@@ -61,12 +72,17 @@ def free_web_answer(question: str, timeout: int = 90, max_results: int = 5) -> d
 
         hits = web_search_fallback(question, max_results=max_results, engine=engine) or []
     except Exception as e:
+        # 检索失败不中断评测：记为 search_err 继续往下走，
+        # 让该题以"无联网证据"的形态被打分，而不是整题报错。
+        # 这样评测能跑完全程，失败信息以字段形式留在结果里可供统计。
         hits = []
         search_err = str(e)
     else:
         search_err = None
 
     # 过滤 mock 假结果（无真实 URL 时也允许仅 LLM 常识答，但标记）
+    # mock 结果必须挡在证据之外：拿占位文本当"检索到的网页"喂给 LLM，
+    # 会产出一条看起来有据可查、实际全是编的答案——这是最坏的一类污染。
     real_hits = []
     for h in hits:
         meta = h.get("metadata") or {}
@@ -149,7 +165,16 @@ def free_web_answer(question: str, timeout: int = 90, max_results: int = 5) -> d
 
 
 def _need_web_fallback(case: dict, result: dict) -> bool:
-    """本地无依据/拒答时启用联网回退；拒识金标题永不回退。"""
+    """本地无依据/拒答时启用联网回退；拒识金标题永不回退。
+
+    两条**优先返回 False** 的短路判断，方向不能反：
+        · expect_refuse —— 本题就该拒答。若允许它联网回退，
+          评测就变成了"用网络绕过拒答能力考察"，会把拒识能力测虚高
+        · web_fallback=False —— 题目显式声明"本题不许联网"，
+          用于隔离考察纯本地检索能力
+    只有这两条都不拦，且本地确实没答出东西（no_knowledge / 拒答 / 空答案），
+    才认为需要回退。
+    """
     if case.get("expect_refuse"):
         return False
     if case.get("web_fallback") is False:
@@ -163,6 +188,15 @@ def _need_web_fallback(case: dict, result: dict) -> bool:
 
 
 def _kw_hits(answer: str, keywords: List[str]) -> tuple[int, float]:
+    """统计关键词命中数与命中率。
+
+    纯子串匹配（不区分大小写），**不做同义词/词形归并**——这是本评测
+    最大的口径局限：答案换一种说法说对了同一件事，这里仍算未命中。
+    所以 97.4% 这类数字只能在"与题集预期措辞一致"的前提下解读。
+
+    题目没给关键词时返回 (0, 1.0)：命中率给满分而不是 0，
+    因为"没有期望关键词"不等于"答错了"。
+    """
     if not keywords:
         return 0, 1.0
     text = answer or ""
@@ -171,6 +205,12 @@ def _kw_hits(answer: str, keywords: List[str]) -> tuple[int, float]:
 
 
 def _is_refuse(answer: str, no_knowledge: bool) -> bool:
+    """判断这条回答是否属于"拒答"。
+
+    两条判据取其一：链路自报 no_knowledge=True，或答案文本里出现
+    REFUSE_MARKERS 里的拒答标志词。前者可靠但覆盖面窄（只有部分分支会设），
+    后者覆盖广但可能把"部分回答里带了一句无法确定"也误判成整条拒答。
+    """
     if no_knowledge:
         return True
     a = answer or ""
@@ -178,6 +218,16 @@ def _is_refuse(answer: str, no_knowledge: bool) -> bool:
 
 
 def _time_score(sec: float) -> float:
+    """把延迟映射成 0-10 的速度分（阶梯函数，不是线性）。
+
+    分档而非连续的用意：用户对延迟的感知本来就是**台阶式**的——
+    3 秒内都"很快"，10 秒就开始不耐烦。线性映射会把 1s 和 2s 的差别
+    也当成质量差异，那是假的。
+
+    当前阈值：<3s→10 / <6s→8 / <12s→6 / <20s→4 / 其余→2。
+    注意本地 7B 链路的实测单条 86s，按这个表只能拿 2 分——
+    这正是"延迟是已知短板"在评分里的体现。
+    """
     if sec < 3:
         return 10.0
     if sec < 6:
@@ -190,6 +240,50 @@ def _time_score(sec: float) -> float:
 
 
 def score_case(case: dict, result: dict, latency_s: float, err: str | None) -> dict:
+    """对单道题打分，返回逐维明细 + 总分 + 通过与否。
+
+    ⚠️ 这是全项目评测口径的**定义处**。对外说任何分数前，都要知道这里的
+    判据是什么——它们大多是**离线启发式**（关键词命中、长度、标点），
+    不是语义判分。引用时务必带上"离线启发式"这个限定词。
+
+    评分结构分三层：
+
+    【第一层】pass/fail（布尔，用于算通过率）
+        按题目声明的期望分三种情况：
+            expect_refuse   —— 题目本就该拒答，拒了才算过
+            allow_refuse    —— 拒答或作答都算过（两种合理行为）
+            其余            —— 关键词命中率 ≥0.34 且不是"该答却拒了"；
+                               若题目给了关键词却一个没中，直接判不过
+
+    【第二层】8 个维度各打 0-10 分
+        accuracy        关键词命中率×10；宣告该拒答且真拒答给满 10；
+                        该拒答却没拒只给 2（这是最严重的失败）
+        completeness    长度分×0.45 + 准确率×0.55（长≠全，但短一定不全）
+        relevance       问题词在答案中的复现率，命中给一点基础分
+        citation_quality 有引用或引用标记给 9，无引用但非空给 3
+        anti_hall       **反幻觉分**（越高越好）。由两部分组成：答案里的
+                        不确定词（可能/也许/大概/不确定）各记 2 分罚分，
+                        加上系统自报的 hallucination_score×10。
+                        注意是 10 减去这个罚分——原始 hallucination_score
+                        越低越好，这里翻转成正向指标，方向别弄反
+        time            由 _time_score 按延迟分档
+        format          有换行/句号/冒号/【】就算有结构，给 8
+        fluency         按长度分档（>60 给 8.5 / >20 给 6 / 其余 3）
+
+    【第三层】加权总分
+        权重见下方 weights，accuracy 占 0.28 是绝对主导。
+        权重是**人工设定**的，没有从数据拟合，改权重等于改口径——
+        改了必须同步更新对外结论。
+
+    Args:
+        case:      题集里的一道题（含 expected_keywords / expect_refuse 等）
+        result:    src.graph.query 的返回 dict；为 None 时按"失败"处理
+        latency_s: 该题实测耗时（秒）
+        err:       执行期异常信息，正常为 None
+
+    Returns:
+        逐题明细 dict，字段同时用于聚合与人工逐题审阅（保留完整 answer）。
+    """
     answer = (result.get("answer") or "") if result else ""
     keywords = case.get("expected_keywords") or []
     allow_refuse = bool(case.get("allow_refuse"))
@@ -222,6 +316,10 @@ def score_case(case: dict, result: dict, latency_s: float, err: str | None) -> d
 
     citations = result.get("citations") or []
     has_cite_mark = any(m in answer for m in ("[1]", "[2]", "[来源", "来源", "参考"))
+    # 引用质量只看"有没有引用痕迹"，不看引用内容对不对：
+    # citations 非空，或答案文本里出现 [1]/【来源】/参考 之类的标记 → 9 分；
+    # 有答案但无任何引用 → 3 分（不是 0，因为至少答了东西）；空答案 → 0。
+    # 这是一个**存在性**判据，不是正确性判据——别把它读成"引用准确率"。
     citation_quality = 9.0 if (citations or has_cite_mark) else (3.0 if answer else 0.0)
 
     hall_sys = result.get("hallucination_score")
@@ -238,6 +336,10 @@ def score_case(case: dict, result: dict, latency_s: float, err: str | None) -> d
     fluency = 8.5 if len(answer) > 60 else (6.0 if len(answer) > 20 else 3.0)
     time_s = _time_score(latency_s)
 
+    # 加权权重（总和 1.0）。accuracy 独占 0.28，是绝对主导项——
+    # 其余七维加起来 0.72，任何单维都不足以左右总分。
+    # 这些数字是**人工设定**的：改它们等于改口径，改完必须同步更新对外结论，
+    # 否则会出现"报告变了但引用的话术没变"的不一致。
     weights = {
         "accuracy": 0.28,
         "completeness": 0.16,
@@ -308,6 +410,12 @@ def score_case(case: dict, result: dict, latency_s: float, err: str | None) -> d
 
 
 def percentile(xs: List[float], p: float) -> float:
+    """线性插值分位数（与 numpy.percentile 默认口径一致）。
+
+    为什么不用 statistics.quantiles：它要求至少两个数据点且分档固定，
+    而这里要算 p50/p90 任意分位，且题数可能很少（如 20 题）。
+    空列表返回 0.0 而不是抛错——报告生成不该因为某分组没数据就整个失败。
+    """
     if not xs:
         return 0.0
     ys = sorted(xs)
@@ -320,6 +428,16 @@ def percentile(xs: List[float], p: float) -> float:
 
 
 def aggregate(rows: List[dict]) -> dict:
+    """把逐题明细汇总成报告用的指标字典（约 40 项）。
+
+    汇总是**多口径并列**的，不是只给一个总分：既有 pass 通过率、也有综合分，
+    既有 mean 也有 median，延迟同时给 mean/p50/p90/max 和各阈值内占比。
+    这样做的原因是单一口径容易被误读——只报 mean 会被少数极慢样本拉偏，
+    只报通过率则看不出答案质量。
+
+    注意 n = len(rows) or 1 的兜底：空输入时用 1 当分母避免 ZeroDivisionError，
+    但那样所有比率都会是 0——调用方应自己判断"空报告"是不是有效结果。
+    """
     n = len(rows) or 1
     oks = [r for r in rows if r["ok"]]
     lats = [r["latency_s"] for r in rows]
@@ -331,6 +449,7 @@ def aggregate(rows: List[dict]) -> dict:
         by_diff[r.get("difficulty") or "na"].append(r)
 
     def avg(key: str) -> float:
+        """取某一维度在所有题上的均值；空列表返回 0.0。"""
         return round(sum(r[key] for r in rows) / n, 3)
 
     dims = {
@@ -409,6 +528,13 @@ def aggregate(rows: List[dict]) -> dict:
 
 
 def _refuse_acc(rows: List[dict]) -> float:
+    """只针对「本应拒答」的题算正确率。
+
+    单列这个指标是因为拒答能力**会被总体通过率掩盖**：若题集里只有少数几道
+    该拒答的题，答错它们对总通过率影响很小，但那恰恰是最危险的错误
+    （对不该答的问题强行作答 = 幻觉高危）。
+    没有拒答题时返回 0.0——调用方需自行分辨"0 分"与"没有这类题"。
+    """
     ref = [r for r in rows if r.get("expect_refuse")]
     if not ref:
         return 0.0
@@ -416,6 +542,11 @@ def _refuse_acc(rows: List[dict]) -> float:
 
 
 def _by_field(rows: List[dict], field: str) -> dict:
+    """按某个字段分组，算每组各自的通过率（用于分类/难度/学科切片）。
+
+    字段缺失的归到 "na" 组而不是丢弃——丢弃会让人以为"没有这个分组"，
+    而实际是"有题但没标这个字段"，后者是需要修的数据问题。
+    """
     g: Dict[str, List[dict]] = defaultdict(list)
     for r in rows:
         g[str(r.get(field) or "na")].append(r)
@@ -423,6 +554,14 @@ def _by_field(rows: List[dict], field: str) -> dict:
 
 
 def to_md(report: dict) -> str:
+    """把聚合结果渲染成 Markdown 报告。
+
+    报告要能**归档、能对比**，所以两个刻意的选择：
+        1. 手写模板，不引模板引擎——依赖越少，几年后还跑得起来
+        2. 数值保留固定小数位，避免不同批次的报告格式漂移导致难以 diff
+
+    本函数只做展示，不做任何计算：所有指标在 aggregate() 阶段已算完。
+    """
     m = report["metrics"]
     lines = [
         f"# DeepRAG 多维度实测报告",
@@ -531,6 +670,17 @@ def to_md(report: dict) -> str:
 
 
 def main() -> int:
+    """命令行入口：跑题集 → 逐题打分 → 聚合 → 落盘 JSON + Markdown 报告。
+
+    三个关键参数：
+        --cases    题集 JSON 路径（默认 evaluation/multidim_cases.json）
+        --limit    只跑前 N 题，0 表示全部。调试用——全量跑一次很慢，
+                   改完代码先用 --limit 3 验证通路，再跑全量
+        --timeout  单题超时秒数（默认 90）
+
+    报告文件名带时间戳（multidim_YYYYmmdd_HHMMSS.json），**不覆盖历史报告**：
+    评测结果需要能对比不同版本的差异，覆盖掉就失去了回溯能力。
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--cases",
@@ -608,8 +758,18 @@ def main() -> int:
                 local_ans = (result.get("answer") or "").strip()
                 model = fb.get("raw_model") or "llm"
                 engine = fb.get("engine") or "duckduckgo"
+                # ⚠️ 2026-09-21 改（信息溯源铁律）：
+                # 原写法是「【来源：免费联网(duckduckgo)+LLM(gpt-oss-120b)；本地知识库未命中或不足】」。
+                # 它**长得像引用**，实际只是"这条答案怎么来的"——即**生成方式说明**，
+                # 不是可核验的出处（DuckDuckGo 是检索通道，gpt-oss-120b 是生成模型，
+                # 二者都不能证明答案里的任何事实）。
+                # 该标记在公开报告里累计出现 177 次，被项目《信息溯源铁律》点名：
+                # "不是真实外部来源，不能用于面试/报告溯源"。
+                # 现改为显式声明"此标记不是引用出处"，并把可追溯出处明确指向
+                # 下方【网页链接】——那里的 URL 才是唯一可核验的来源。
                 prefix = (
-                    f"【来源：免费联网({engine})+LLM({model})；本地知识库未命中或不足】\n"
+                    f"【⚠️ 生成方式：{engine} 联网检索 + LLM({model}) 生成，未经人工核验；"
+                    f"**此标记不是引用出处**。可追溯来源见下方【网页链接】】\n"
                 )
                 merged = prefix + fb["answer"]
                 if local_ans and not _is_refuse(local_ans, bool(result.get("no_knowledge"))):

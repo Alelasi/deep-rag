@@ -1,0 +1,231 @@
+{
+  "generated_at": "2026-10-04T12:52:36",
+  "total": 20,
+  "hit": 6,
+  "accuracy": 0.3,
+  "no_knowledge_rate": 0.85,
+  "mock_web_rate": 0.05,
+  "note": "启发式关键词命中，非官方 RAGAS；勿直接写成简历 95%",
+  "cases": [
+    {
+      "id": "e2e_01",
+      "question": "什么是MBTI？",
+      "ok": false,
+      "latency_ms": 13972,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_02",
+      "question": "INTJ的主导功能是什么？",
+      "ok": false,
+      "latency_ms": 479,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_03",
+      "question": "八个认知功能有哪些？",
+      "ok": false,
+      "latency_ms": 527,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_04",
+      "question": "MBTI判型信息量阈值是多少？",
+      "ok": false,
+      "latency_ms": 452,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_05",
+      "question": "Te和Ti有什么区别？",
+      "ok": false,
+      "latency_ms": 476,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_06",
+      "question": "九型人格有哪九型？",
+      "ok": false,
+      "latency_ms": 466,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_07",
+      "question": "什么是恐惧贪婪指数？",
+      "ok": true,
+      "latency_ms": 7076,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.384,
+      "answer_preview": "根据知识库资料：\n- 2007-10-16（6092点）：恐贪指数100.0 ✅ 极度贪婪\n- 2015-06-08（5132点）：恐贪指数100.0 ✅ 极度贪婪\n- 核心恐惧（40%权重）：必须识别到 >= 2 bits\n- 核心恐惧：害怕无知和无能\n\n引用来源：\n[1] fear_greed_algorithm.md 第1块\n[2] enneagram_theory.md 第1块\n[3] e",
+      "error": null
+    },
+    {
+      "id": "e2e_08",
+      "question": "恐贪指数算法大致怎么计算？",
+      "ok": false,
+      "latency_ms": 593,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.298,
+      "answer_preview": "根据知识库资料：\n# 恐贪指数算法 v5.3\n恐贪指数基于RSI(14)作为基础，加入动态情绪因子：\n\n引用来源：\n[1] fear_greed_algorithm.md 第1块",
+      "error": null
+    },
+    {
+      "id": "e2e_09",
+      "question": "INTJ功能堆栈顺序是什么？",
+      "ok": false,
+      "latency_ms": 479,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_10",
+      "question": "Si是什么认知功能？",
+      "ok": false,
+      "latency_ms": 559,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_11",
+      "question": "Fe和Fi有什么不同？",
+      "ok": false,
+      "latency_ms": 542,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_12",
+      "question": "Ne外倾直觉的特点是什么？",
+      "ok": false,
+      "latency_ms": 507,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_13",
+      "question": "Se外倾感觉关注什么？",
+      "ok": false,
+      "latency_ms": 447,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_14",
+      "question": "九型中完美主义者是哪一型？",
+      "ok": true,
+      "latency_ms": 441,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_15",
+      "question": "市场极度恐惧时恐贪指数大概在什么区间？",
+      "ok": false,
+      "latency_ms": 1448,
+      "no_knowledge": false,
+      "used_mock_web": true,
+      "hallucination_score": 0.411,
+      "answer_preview": "根据知识库资料：\n- 2007-10-16（6092点）：恐贪指数100.0 ✅ 极度贪婪\n- 2015-06-08（5132点）：恐贪指数100.0 ✅ 极度贪婪\n\n引用来源：\n[1] fear_greed_algorithm.md 第1块\n\n⚠️ 答案中 2 条断言未标注引用来源，请注意核实。",
+      "error": null
+    },
+    {
+      "id": "e2e_16",
+      "question": "INTP的主导功能通常是什么？",
+      "ok": true,
+      "latency_ms": 422,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_17",
+      "question": "本知识库里有没有介绍量子纠缠实验设备型号？",
+      "ok": true,
+      "latency_ms": 0,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 0.0,
+      "answer_preview": "【直接回答】知识库中未找到可靠依据，无法基于证据回答该问题。\n\n【详细解释】不可答:不可答模式:量子纠缠.*设备。请换一个可由文档支撑的问题，或补充知识库后再问。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_18",
+      "question": "请用知识库内容说明MBTI与九型如何结合使用",
+      "ok": true,
+      "latency_ms": 430,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_19",
+      "question": "什么是内倾直觉Ni？",
+      "ok": false,
+      "latency_ms": 417,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_20",
+      "question": "判型时每个认知功能至少需要多少bit证据？",
+      "ok": true,
+      "latency_ms": 405,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 1.0,
+      "answer_preview": "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。请更换知识库（如 proj_psychology）或补充文档后重试。\n\n【引用来源】（无）",
+      "error": null
+    }
+  ]
+}

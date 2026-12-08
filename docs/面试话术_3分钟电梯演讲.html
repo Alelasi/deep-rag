@@ -46,7 +46,7 @@
 
 <div class="pitch-segment">
 <span class="timer">0:00-0:30</span> <strong>项目是什么</strong><br>
-我做了一个基于 LangGraph 的 Agentic RAG 系统，叫 DeepRAG。它不是简单的"文档问答机器人"，而是一个带自纠错能力的智能检索系统——当检索到的文档不相关时，它会自动改写查询重试；当生成的答案有幻觉风险时，它会自我反思并重新生成。整个系统是 7 层 Pipeline，7个月从 60% 准确率迭代到现在的水平。
+我做了一个基于 LangGraph 的 Agentic RAG 系统，叫 DeepRAG。它不是简单的"文档问答机器人"，而是一个带自纠错能力的智能检索系统——当检索到的文档不相关时，它会自动改写查询重试；当生成的答案有幻觉风险时，它会自我反思并重新生成。整个系统是 7 层 Pipeline，7 个月持续迭代。
 </div>
 
 <div class="pitch-segment">
@@ -62,14 +62,14 @@
 关键技术决策：<br>
 - <strong>Corrective RAG</strong>：文档评分不相关时改写查询重试，最多 3 次<br>
 - <strong>Self-RAG</strong>：生成后做事实校验，检测幻觉并重新生成（默认 fast 模式关闭循环，质量模式开启）<br>
-- <strong>混合检索</strong>：BM25 关键词 + 向量语义 + RRF 融合排序，Top-5 准确率从 78% 提到 88%<br>
-- <strong>多后端支持</strong>：ChromaDB、Qdrant、FAISS、LanceDB、pgvector 五种向量库<br>
+- <strong>混合检索</strong>：BM25 关键词 + 向量语义 + RRF 融合排序，再经 Cross-Encoder（BGE）精排<br>
+- <strong>向量后端</strong>：默认 <strong>Qdrant</strong>；ChromaDB 为早期后端；FAISS / LanceDB / pgvector 为<strong>预留后端、未实测</strong>（不要说成"五种都在用"）<br>
 - <strong>工程化</strong>：CI/CD 6 个 job 全通过、Docker 多阶段构建、Railway 部署、GitHub Pages 展示
 </div>
 
 <div class="pitch-segment">
 <span class="timer">2:30-3:00</span> <strong>成果与诚实口径</strong><br>
-代码量 17,800+ 行，60+ 源文件，17 个测试文件。评测方面，主 Golden 集 60 条，意图专项 150 条 L1≈72%。需要说明的是，这些是离线启发式评测，不是官方 RAGAS 包，也不是生产 SLA。幻觉检测准确率 92%，自动纠错成功率 82%。整个项目已上线 GitHub，有完整的 CI 流水线和在线展示页。
+代码量以实测为准：<code>src/</code> 119 个文件 / 30,812 行（<code>find</code> + <code>wc -l</code> 可复现），<code>tests/</code> 44 个文件 / 440 个 test 函数。评测方面，主 Golden 集 60 条，意图专项 150 条 L1≈72%。需要说明的是，这些是离线启发式评测，不是官方 RAGAS 包，也不是生产 SLA。幻觉防控是<strong>机制</strong>（无证据拒答 + 生成后事实校验），<strong>不宣称比率</strong>。整个项目已上线 GitHub，有完整的 CI 流水线和在线展示页。
 </div>
 
 </div>
@@ -105,12 +105,18 @@
 <h3>3. 混合检索 + RRF</h3>
 <p>单一检索方式各有盲区：</p>
 <table>
-<tr><th>方式</th><th>优势</th><th>劣势</th><th>Top-5准确率</th></tr>
-<tr><td>纯向量</td><td>语义理解</td><td>关键词精确匹配差</td><td>78%</td></tr>
-<tr><td>BM25</td><td>关键词精确</td><td>无语义理解</td><td>~70%</td></tr>
-<tr><td>混合+RRF</td><td>两者优势</td><td>延迟稍高</td><td>88%</td></tr>
-<tr><td>混合+Reranker</td><td>精排优化</td><td>Cross-Encoder慢</td><td>92%</td></tr>
+<tr><th>方式</th><th>优势</th><th>劣势</th></tr>
+<tr><td>纯向量</td><td>语义理解</td><td>关键词精确匹配差</td></tr>
+<tr><td>BM25</td><td>关键词精确</td><td>无语义理解</td></tr>
+<tr><td>混合+RRF</td><td>两者优势</td><td>延迟稍高</td></tr>
+<tr><td>混合+Reranker（BGE）</td><td>精排优化</td><td>Cross-Encoder 慢</td></tr>
 </table>
+<p class="warn"><strong>⚠️ 已删除该表原有的「Top-5 准确率 78% / ~70% / 88% / 92%」一列</strong>（2026-09-21）：
+这四个数字属<strong>无同批次复测支撑的历史自报值</strong>，与口径表已废弃的
+「60%→92%」「78%→92%」「幻觉检测 92%」属同一类，<strong>面试不得引用</strong>。<br>
+要讲效果请改用可追溯口径：E2E 主路径回归 <strong>20 题 0.95</strong>（离线启发式）、
+多学科自建题集 <strong>39 题 97.4%</strong>、意图专项 <strong>150 题 L1≈72%</strong>——
+<strong>说数字必须连题集规模与口径一起说</strong>。</p>
 <p>RRF（Reciprocal Rank Fusion）公式：<code>score = Σ 1/(k + rank_i)</code>，k=60</p>
 
 <!-- ==================== 诚实数据表 ==================== -->
@@ -124,13 +130,18 @@
 <tr><td>E2E 回归测试</td><td>20 条</td><td>强制 src.graph 主路径</td></tr>
 <tr><td>RAGAS 四指标</td><td>启发式（非官方包）</td><td>中文 jieba/bigram，非官方 ragas</td></tr>
 <tr><td>Self-RAG 闭环</td><td>默认关</td><td>ENABLE_SELF_RAG_LOOP=false（省5-7s）</td></tr>
-<tr><td>幻觉检测准确率</td><td>92%</td><td>150条评测集，12/150有幻觉，11/12检出</td></tr>
-<tr><td>自动纠错成功率</td><td>82%</td><td>9/11 重新生成后正确</td></tr>
-<tr><td>代码行数</td><td>17,800+ 行</td><td>含性能测试、工具支持、配置文件</td></tr>
-<tr><td>核心业务代码</td><td>7,600+ 行</td><td>agents/retrieval/evaluation/observability</td></tr>
+<tr><td>幻觉防控</td><td>机制而非比率</td><td>无证据拒答 / 生成后事实校验 / Self-RAG 再生成（默认关）——<strong>不宣称「幻觉率 X%」或「检测准确率 X%」</strong></td></tr>
+<tr><td>拒答与校验</td><td>可用评测报告佐证</td><td>见 evaluation/reports/ 下的 e2e_20 与意图专项报告</td></tr>
+<tr><td>交付代码（src/）</td><td><strong>119 文件 / 30,812 行</strong></td><td><code>find src -name "*.py" ! -name "__init__.py"</code> + <code>wc -l</code>，2026-09-30 实测</td></tr>
+<tr><td>测试规模</td><td><strong>44 文件 / 440 个 test 函数</strong></td><td>最新全量：427 通过 / 17 失败 / 36 跳过 / 1 错误（失败项为外部服务未启动）</td></tr>
 <tr><td>CI/CD</td><td>6 job 全通过</td><td>test×3 / lint / security / docker</td></tr>
 </table>
-<p class="warn"><strong>重要提醒</strong>：历史报告中的 95% / 99.5% / -64% / 100% 覆盖等数字，未与本仓库最新 pytest 绑定，仅作历史实验叙述。面试时不要说"系统准确率95%"，要说"意图分类L1约72%，混合检索Top-5准确率88%"。</p>
+<p class="warn"><strong>重要提醒</strong>：历史报告中的 95% / 99.5% / -64% / 100% 覆盖等数字，未与本仓库最新 pytest 绑定，仅作历史实验叙述。面试时不要说"系统准确率 95%"。</p>
+<p class="warn"><strong>⚠️ 2026-09-21 二次更正</strong>：本段原写「要说『意图分类 L1 约 72%，<strong>混合检索 Top-5 准确率 88%</strong>』」——<strong>这个 88% 本身就是无复测支撑的废弃口径</strong>，等于"叫你别用旧数字、又给你另一个旧数字"，照背会翻车。<br>
+要讲效果，<strong>只用这三组可追溯口径</strong>（且必须连题集规模一起说）：<br>
+① E2E 主路径回归 <strong>20 题 0.95</strong>（离线启发式，<code>evaluation/run_e2e_20.py</code>）<br>
+② 多学科自建题集 <strong>39 题 97.4%</strong><br>
+③ 意图专项 <strong>150 题 L1≈72%</strong>（仅意图分类，<strong>不是</strong>系统准确率）</p>
 
 <!-- ==================== 常见面试问题 ==================== -->
 
@@ -183,15 +194,17 @@ BM25 和向量检索分别返回各自的 Top-K 结果，每条结果的得分�
 </div>
 
 <div class="qa">
-<div class="q">Q6: 为什么支持 5 种向量数据库？是不是过度设计？</div>
+<div class="q">Q6: 你支持几种向量数据库？切换成本高吗？</div>
 <div class="a">
-不是为了炫技，是不同场景的需求：<br>
-- <strong>ChromaDB</strong>：本地开发，零配置启动<br>
-- <strong>Qdrant</strong>：生产部署，支持稠密+稀疏向量混合检索<br>
-- <strong>FAISS</strong>：热数据缓存，查询极快（1.7M docs/s 写入）<br>
-- <strong>LanceDB</strong>：冷数据存储，磁盘友好<br>
-- <strong>pgvector</strong>：已有 PostgreSQL 的团队无缝集成<br>
-实际项目中通过统一接口 AbstractIndexer 抽象，切换只需改一个环境变量。
+<strong>真正落地的是 2 个，不是 5 个</strong>（这是本节 2026-09-21 的重要更正）：<br>
+- <strong>Qdrant</strong>：<strong>当前生产默认</strong>。选它是因为 ChromaDB 在本项目的使用强度下反复出现 HNSW 索引损坏（历史累计 5–6 次），而 Qdrant 稳定得多。<br>
+- <strong>ChromaDB</strong>：早期后端，代码仍在（<code>src/retrieval/indexer.py</code>），通过 HttpClient 服务器模式访问。<br>
+- <strong>FAISS / LanceDB / pgvector</strong>：<strong>预留后端，未实测</strong>——<code>src/config.py</code> 里有配置项，但 <code>src/retrieval/</code> 下<strong>没有对应实现类</strong>，也没有跑过对比测试。<br><br>
+<strong>⚠️ 别说这三句</strong>（原来的答案里都有，都会当场翻车）：<br>
+① 「支持 5 种向量库」——只有 2 个有实现；<br>
+② 「统一接口 AbstractIndexer 抽象」——<strong>全仓无此类</strong>（面试官让你打开代码就露馅）；<br>
+③ 「FAISS 1.7M docs/s」——无同批次复测支撑的数字，与口径表废弃的那批同属一类。<br><br>
+<strong>如果被追问"为什么留了没实现的后端"</strong>，诚实答：<em>"当时想做多后端对比，接口留了位置但没做完；后来判断 Qdrant 够用，就没继续。这是已知的未完成项。"</em>
 </div>
 </div>
 
@@ -214,7 +227,7 @@ BM25 和向量检索分别返回各自的 Top-K 结果，每条结果的得分�
 <h3>工程能力展示</h3>
 <table>
 <tr><th>维度</th><th>证据</th></tr>
-<tr><td>代码质量</td><td>flake8 lint 通过、113 个测试用例、conftest.py CI 跳过外部服务</td></tr>
+<tr><td>代码质量</td><td>flake8 lint 通过、<strong>44 个测试文件 / 440 个 test 函数</strong>、conftest.py CI 跳过外部服务</td></tr>
 <tr><td>CI/CD</td><td>GitHub Actions 6 job、concurrency 控制、Dependabot 自动更新</td></tr>
 <tr><td>容器化</td><td>Dockerfile 多阶段构建、非 root 用户、HEALTHCHECK</td></tr>
 <tr><td>部署</td><td>railway.json 配置、Qdrant Cloud 种子脚本、GitHub Pages 展示</td></tr>

@@ -1,12 +1,12 @@
 # deep-rag Multi-Agent 优化与评测方案 v2.1
 
-> **目标**：优化现有 5 个 Agent 协作 + 增加 Multi-Agent 评测系统  
-> **时间**：2026-06-05  
+> **目标**：优化现有 5 个 Agent 协作 + 增加 Multi-Agent 评测系统
+> **时间**：2026-06-05
 > **预计完成**：2-3 小时
 
 ---
 
-## 🎯 核心目标
+##  核心目标
 
 ### B. 优化现有Agent协作
 
@@ -44,7 +44,7 @@
 
 ---
 
-## 📐 系统架构设计
+##  系统架构设计
 
 ### 当前架构（v2.0）
 
@@ -91,7 +91,7 @@ MetricsCollector (收集指标) ← [新增]
 
 ---
 
-## 🛠️ 实现计划
+##  实现计划
 
 ### Phase 1: 增强通信机制（30 分钟）
 
@@ -101,16 +101,16 @@ MetricsCollector (收集指标) ← [新增]
 ```python
 class MessageBus:
     """Agent 间消息总线"""
-    
+
     def publish(self, event: str, data: dict):
         """发布事件"""
-        
+
     def subscribe(self, event: str, handler: callable):
         """订阅事件"""
-        
+
     def get_shared_state(self, key: str):
         """获取共享状态"""
-        
+
     def set_shared_state(self, key: str, value: any):
         """设置共享状态"""
 ```
@@ -125,7 +125,7 @@ class MessageBus:
 ```python
 class SmartRouter:
     """智能路由器（带置信度和降级）"""
-    
+
     def route(self, query: str, confidence: float) -> str:
         """根据查询类型和置信度决定路由"""
 ```
@@ -166,7 +166,7 @@ class SmartRouter:
 
 ---
 
-## 📊 评测报告示例
+##  评测报告示例
 
 ```
 ================================================================================
@@ -183,7 +183,7 @@ Multi-Agent 评测报告
   成本: $0.0125
 
 【决策准确率】
-  路由准确率: 92% ✅
+  路由准确率: 92%
   Agent平均准确率: 90.2%
 
 【各Agent表现】
@@ -197,7 +197,7 @@ Multi-Agent 评测报告
 
 ---
 
-## 🚀 实施步骤
+##  实施步骤
 
 ### Step 1: 创建文件结构（10 分钟）
 ### Step 2: 实现核心功能（2 小时）
@@ -206,14 +206,14 @@ Multi-Agent 评测报告
 
 ---
 
-## 💡 面试价值提升
+##  面试价值提升
 
 ### 优化前（v2.0）
 > "我实现了一个 RAG 系统，有 5 个 Agent 协作"
 
 ### 优化后（v2.1）⭐⭐⭐⭐⭐
-> "我实现了企业级 Multi-Agent RAG 系统，包括："
-> 
+> "我实现了 Multi-Agent RAG 系统，包括："
+>
 > **1. 智能协作机制**：消息总线、智能路由、失败重试
 > **2. 完整评测体系**：协作效率、通信成本、决策准确率
 > **3. 工程化实践**：20+ 测试用例、覆盖率 >90%

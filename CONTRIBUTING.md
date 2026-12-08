@@ -2,7 +2,7 @@
 
 Thank you for your interest in contributing to DeepRAG! This document provides guidelines and instructions for contributing.
 
-## 📋 Table of Contents
+##  Table of Contents
 
 - [Code of Conduct](#code-of-conduct)
 - [Getting Started](#getting-started)
@@ -15,13 +15,13 @@ Thank you for your interest in contributing to DeepRAG! This document provides g
 
 ---
 
-## 📜 Code of Conduct
+##  Code of Conduct
 
 This project adheres to a Code of Conduct. By participating, you are expected to uphold this code. Please report unacceptable behavior to the project maintainers.
 
 ---
 
-## 🚀 Getting Started
+##  Getting Started
 
 ### Prerequisites
 
@@ -45,7 +45,7 @@ This project adheres to a Code of Conduct. By participating, you are expected to
 
 ---
 
-## 💻 Development Setup
+##  Development Setup
 
 ### 1. Create Virtual Environment
 
@@ -76,7 +76,7 @@ pytest tests/ -v
 
 ---
 
-## 🤝 How to Contribute
+##  How to Contribute
 
 ### Types of Contributions
 
@@ -97,7 +97,7 @@ We welcome the following types of contributions:
 
 ---
 
-## 📝 Coding Standards
+##  Coding Standards
 
 ### Python Style Guide
 
@@ -159,7 +159,7 @@ def search_documents(query: str, top_k: int = 10) -> List[Dict[str, Any]]:
 
 ---
 
-## 🧪 Testing Guidelines
+##  Testing Guidelines
 
 ### Test Structure
 
@@ -210,7 +210,7 @@ pytest tests/ -m "not slow"
 
 ---
 
-## 🔄 Pull Request Process
+##  Pull Request Process
 
 ### 1. Create a Branch
 
@@ -283,11 +283,11 @@ Then create a Pull Request on GitHub with:
 Once approved:
 - Maintainer will merge your PR
 - Your branch will be deleted automatically
-- Celebrate! 🎉
+- Celebrate!
 
 ---
 
-## 🐛 Issue Reporting
+##  Issue Reporting
 
 ### Before Creating an Issue
 
@@ -315,7 +315,7 @@ Use the appropriate issue template:
 
 ---
 
-## 📚 Additional Resources
+##  Additional Resources
 
 - [Project README](README.md)
 - [Architecture Documentation](docs/architecture.md)
@@ -324,7 +324,7 @@ Use the appropriate issue template:
 
 ---
 
-## 🙏 Thank You!
+##  Thank You!
 
 Your contributions make DeepRAG better for everyone. We appreciate your time and effort!
 

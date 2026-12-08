@@ -1,28 +1,28 @@
 # pgvector 集成说明
 
-**完成时间**：2026-05-26  
+**完成时间**：2026-05-26
 **版本**：deep-rag v2.1
 
 ---
 
-## 📋 概述
+##  概述
 
 pgvector 是 PostgreSQL 的向量扩展，支持向量相似度搜索。本项目已完成 pgvector 的完整集成。
 
 ---
 
-## ✅ 已完成的工作
+##  已完成的工作
 
 ### 1. 核心模块
 
 **文件**：`src/retrieval/pgvector_retriever.py`
 
 **功能**：
-- ✅ 向量检索（Cosine/L2/Inner Product距离）
-- ✅ 元数据过滤
-- ✅ HNSW索引加速
-- ✅ 批量添加文档
-- ✅ 上下文管理器支持
+-  向量检索（Cosine/L2/Inner Product距离）
+-  元数据过滤
+-  HNSW索引加速
+-  批量添加文档
+-  上下文管理器支持
 
 **关键特性**：
 ```python
@@ -59,8 +59,8 @@ results = retriever.search(
 **文件**：`tests/test_pgvector_retriever.py`
 
 **测试覆盖**：
-- ✅ 12个单元测试（全部通过）
-- ✅ 1个集成测试（需要真实数据库）
+-  12个单元测试（全部通过）
+-  1个集成测试（需要真实数据库）
 
 **测试内容**：
 - 初始化和连接
@@ -120,7 +120,7 @@ pip install -e ".[pgvector]"
 
 ---
 
-## 🚀 使用方式
+##  使用方式
 
 ### 方式1：本地 PostgreSQL（推荐）
 
@@ -150,7 +150,7 @@ retriever = PgvectorRetriever(
     password='your_password'
 )
 retriever.create_table(embedding_dim=768)
-print('✅ pgvector ready!')
+print(' pgvector ready!')
 "
 ```
 
@@ -162,7 +162,7 @@ print('✅ pgvector ready!')
 # 1. 启动 pgvector 容器
 docker run -d \
   --name pgvector \
-  -e POSTGRES_PASSWORD=wzypsql531 \
+  -e POSTGRES_PASSWORD=your_password \
   -p 5433:5432 \
   pgvector/pgvector:pg17
 
@@ -171,12 +171,12 @@ docker exec -it pgvector psql -U postgres -c "CREATE EXTENSION vector;"
 
 # 3. 配置环境变量
 export PGVECTOR_PORT=5433
-export PGVECTOR_PASSWORD=wzypsql531
+export PGVECTOR_PASSWORD=your_password
 ```
 
 ---
 
-## 📊 性能对比
+##  性能对比
 
 | 向量数据库 | 索引速度 | 检索速度 | 内存占用 | 适用场景 |
 |-----------|---------|---------|---------|---------|
@@ -187,15 +187,15 @@ export PGVECTOR_PASSWORD=wzypsql531
 | **LanceDB** | ⭐⭐⭐⭐ | ⭐⭐⭐⭐ | ⭐⭐⭐⭐⭐ | 大规模数据 |
 
 **pgvector 优势**：
-- ✅ 企业级稳定性（PostgreSQL生态）
-- ✅ 事务支持（ACID）
-- ✅ 丰富的SQL功能
-- ✅ 成熟的运维工具
-- ✅ 与现有PostgreSQL数据库集成
+-  企业级稳定性（PostgreSQL生态）
+-  事务支持（ACID）
+-  丰富的SQL功能
+-  成熟的运维工具
+-  与现有PostgreSQL数据库集成
 
 ---
 
-## 🎯 面试亮点
+##  面试亮点
 
 ### 1. 多向量数据库支持
 
@@ -254,7 +254,7 @@ export PGVECTOR_PASSWORD=wzypsql531
 
 ---
 
-## 📝 待办事项
+##  待办事项
 
 - [ ] 添加到主 Pipeline（`src/graph.py`）
 - [ ] 性能基准测试（与其他向量数据库对比）
@@ -263,7 +263,7 @@ export PGVECTOR_PASSWORD=wzypsql531
 
 ---
 
-## 🔗 参考资料
+##  参考资料
 
 - [pgvector GitHub](https://github.com/pgvector/pgvector)
 - [PostgreSQL 官方文档](https://www.postgresql.org/docs/)
@@ -271,5 +271,5 @@ export PGVECTOR_PASSWORD=wzypsql531
 
 ---
 
-**最后更新**：2026-05-26  
+**最后更新**：2026-05-26
 **作者**：wzy

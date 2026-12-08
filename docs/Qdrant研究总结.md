@@ -1,7 +1,7 @@
 # Qdrant 深度研究总结
 
-**研究时间**：2026-05-24  
-**版本**：qdrant-client 1.18.0  
+**研究时间**：2026-05-24
+**版本**：qdrant-client 1.18.0
 **模式**：in-memory（无需 Docker）
 
 ---
@@ -10,17 +10,17 @@
 
 ### 1.1 关键突破
 
-✅ **无需 Docker 即可运行真实 Qdrant**
+ **无需 Docker 即可运行真实 Qdrant**
 - `:memory:` 模式：纯内存，适合测试和小型应用
 - `path="./local_qdrant"` 模式：本地持久化，适合开发环境
 - 生产环境才需要 Docker 部署
 
-✅ **Query API 替代已废弃的 search()**
+ **Query API 替代已废弃的 search()**
 - `search()` 方法在 v1.10+ 已废弃
 - 新 API：`query_points()` + `Prefetch` + `FusionQuery`
 - 支持真正的混合检索（dense + sparse + RRF）
 
-✅ **真实混合检索实现**
+ **真实混合检索实现**
 - 之前的 `hybrid_search` 是假实现（只用了 dense）
 - 现在：Prefetch 并行检索 → RRF 融合 → 返回融合结果
 - 面试中的关键技术点
@@ -74,10 +74,10 @@ from qdrant_client.models import SparseVector
 def generate_sparse_vector(text: str):
     # 1. 中文分词
     tokens = list(jieba.cut(text))
-    
+
     # 2. 词频统计
     word_counts = Counter(tokens)
-    
+
     # 3. 转换为稀疏向量
     indices = []
     values = []
@@ -85,7 +85,7 @@ def generate_sparse_vector(text: str):
         idx = hash(word) % 10000  # 词的 hash 作为索引
         indices.append(idx)
         values.append(float(count))
-    
+
     return SparseVector(indices=indices, values=values)
 ```
 
@@ -140,7 +140,7 @@ results = client.query_points(
 | test_delete_collection | 集合删除 |
 | test_qdrant_unavailable_raises | 依赖检查 |
 
-**状态**：✅ 10/10 通过
+**状态**： 10/10 通过
 
 ---
 
@@ -158,7 +158,7 @@ results = client.query_points(
 - 中文文档 + jieba 分词
 - 验证 RRF 融合结果
 
-**状态**：✅ 2/2 通过
+**状态**： 2/2 通过
 
 ---
 
@@ -189,7 +189,7 @@ results = client.query_points(
 > 1. **中文混合检索**：jieba 分词 → sparse vector → RRF 融合
 > 2. **元数据过滤**：验证 Filter + FieldCondition
 > 3. **Query API**：用最新的 `query_points()` + `Prefetch` 替代已废弃的 `search()`
-> 
+>
 > 虽然生产环境我还没部署 Docker 版，但核心逻辑已经在 in-memory 模式下验证通过，迁移到 Docker 只需改一行代码（`:memory:` → `host:port`）。"
 
 ---
@@ -201,7 +201,7 @@ results = client.query_points(
 
 **正确回答**：
 > "Qdrant 没有单独的 `hybrid_search()` 方法，混合检索是通过 **Query API** 实现的：
-> 
+>
 > 1. **Prefetch 阶段**：并行检索 dense 和 sparse 向量
 >    - Dense：语义相似（cosine）
 >    - Sparse：关键词匹配（BM25 风格）
@@ -209,7 +209,7 @@ results = client.query_points(
 >    - 公式：`score = Σ 1/(k + rank_i)`，k=60
 >    - 自动平衡两种检索结果
 > 3. **返回**：融合后的 top_k 结果
-> 
+>
 > 我之前的实现有个 bug：只调用了 dense 检索，sparse 向量虽然生成了但没参与融合。后来我重写了，用 `Prefetch` + `FusionQuery` 实现了真正的混合检索。"
 
 ---
@@ -235,7 +235,7 @@ results = client.query_points(
 
 ## 5. 遗留问题与下一步
 
-### 5.1 已完成 ✅
+### 5.1 已完成
 
 - [x] 安装 qdrant-client 1.18.0
 - [x] 重写 `hybrid_search`（真实 RRF 融合）
@@ -244,7 +244,7 @@ results = client.query_points(
 - [x] 真实集成测试（2/2 通过）
 - [x] 中文分词 + 稀疏向量生成
 
-### 5.2 待完成 ⏳
+### 5.2 待完成
 
 - [ ] Docker 部署验证（需重启电脑激活 Hyper-V）
 - [ ] BGE-zh 中文 embedding 集成（替换随机向量）
@@ -274,5 +274,5 @@ results = client.query_points(
 
 ---
 
-**最后更新**：2026-05-24  
+**最后更新**：2026-05-24
 **维护者**：wzy

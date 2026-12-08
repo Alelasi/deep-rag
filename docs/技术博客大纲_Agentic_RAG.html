@@ -131,13 +131,19 @@
 <li>7B 模型 VRAM 紧张时必须关闭 Reranker（4.6+0.5+0.5+1.2=6.8GB > 8GB）</li>
 <li>最终方案：API 模式默认开，无 Key 时降级 CPU，VRAM 不足时关闭</li>
 </ul>
-<h3>3.4 多向量数据库：抽象接口设计</h3>
+<h3>3.4 向量后端：从 ChromaDB 到 Qdrant（含未完成的部分）</h3>
 <ul>
-<li><code>AbstractIndexer</code> 统一接口：retrieve / add / delete / count</li>
-<li>5 种实现：ChromaDB / Qdrant / FAISS / LanceDB / pgvector</li>
-<li>切换只需改 <code>VECTOR_DB</code> 环境变量</li>
-<li>分层存储方案：FAISS 热缓存 → LanceDB 核心库 → 冷存储</li>
+<li><strong>当前落地 2 个</strong>：Qdrant（生产默认）+ ChromaDB（早期后端，<code>src/retrieval/indexer.py</code>）</li>
+<li><strong>FAISS / LanceDB / pgvector 为预留后端，未实测</strong>——<code>src/config.py</code> 有配置项，<code>src/retrieval/</code> 下<strong>无实现类</strong></li>
+<li>选 Qdrant 的原因可讲：ChromaDB 在本项目使用强度下反复出现 HNSW 索引损坏（历史 5–6 次）</li>
 </ul>
+<p class="warn"><strong>⚠️ 本节原有四条表述已于 2026-09-21 删除，全部与代码不符</strong>：<br>
+① 「<code>AbstractIndexer</code> 统一接口」——<strong>全仓无此类</strong>（grep 零命中）；<br>
+② 「5 种实现」——实际只有 2 个实现类（只有 2 个实现类 <code>Indexer</code> / <code>QdrantIndexer</code>）；<br>
+③ 「切换只需改 <code>VECTOR_DB</code>」——该项对未实现的三种后端不成立；<br>
+④ 「分层存储：FAISS 热缓存 → LanceDB 核心库 → 冷存储」——<strong>未实现</strong>，属当时的设计设想。<br>
+<strong>写作提醒</strong>：这篇博客若发布，读者会去仓库对照——写不存在的类名是最容易被抓的硬伤。
+诚实写"预留但未实现"反而更可信：它同时展示了技术判断力与边界感。</p>
 <p><span class="warn">写作要点</span>：每个决策都讲"为什么这么选"和"放弃了什么"，不要只讲最终方案。读者最想看的是取舍过程。</p>
 </div>
 

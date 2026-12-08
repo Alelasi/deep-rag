@@ -1,11 +1,11 @@
 # Multi-Agent系统架构完善方案
 
-> **基于图片**：A2A协议 + MCP协议的双层分工架构  
+> **基于图片**：A2A协议 + MCP协议的双层分工架构
 > **目标**：完善DeepRAG的Multi-Agent协作系统
 
 ---
 
-## 📊 当前架构分析
+##  当前架构分析
 
 ### 双层协议分工
 
@@ -14,7 +14,7 @@
 │ A2A协议（横向）：Agent间通信与协作           │
 │   研究Agent ←→ 代码Agent ←→ 客服Agent       │
 └─────────────────────────────────────────────┘
-                    ↕️
+                    ↕
 ┌─────────────────────────────────────────────┐
 │ MCP协议（纵向）：Agent调用外部工具与服务     │
 │   - 获取信息：搜索、数据库、文档库           │
@@ -25,7 +25,7 @@
 
 ---
 
-## 🎯 DeepRAG当前状态
+##  DeepRAG当前状态
 
 ### 已实现（v2.1）
 
@@ -40,11 +40,11 @@
    - 熔断器
 
 3. **MCP工具集成（部分）**
-   - ✅ 向量数据库（ChromaDB/LanceDB）
-   - ✅ Web搜索工具
-   - ❌ 代码执行器（缺失）
-   - ❌ 邮件服务（缺失）
-   - ❌ 工单系统（缺失）
+   -  向量数据库（ChromaDB/LanceDB）
+   -  Web搜索工具
+   -  代码执行器（缺失）
+   -  邮件服务（缺失）
+   -  工单系统（缺失）
 
 ### 缺失部分
 
@@ -62,13 +62,13 @@
 
 ---
 
-## 🔧 完善方案（v2.3规划）
+##  完善方案（v2.3规划）
 
 ### 方案1：补齐3个专业Agent（推荐）⭐
 
 基于图片架构，实现3个专业Agent：
 
-#### 1️⃣ 研究Agent（ResearchAgent）
+#### 1⃣ 研究Agent（ResearchAgent）
 
 **职责**：
 - 文献调研（学术论文、技术文档）
@@ -85,7 +85,7 @@
 - 技术对比表
 - 推荐方案
 
-#### 2️⃣ 代码Agent（CodeAgent）
+#### 2⃣ 代码Agent（CodeAgent）
 
 **职责**：
 - 代码生成（根据需求生成代码）
@@ -102,7 +102,7 @@
 - 测试报告
 - Code Review意见
 
-#### 3️⃣ 客服Agent（CustomerServiceAgent）
+#### 3⃣ 客服Agent（CustomerServiceAgent）
 
 **职责**：
 - 用户问题解答（基于知识库）
@@ -144,15 +144,15 @@ class A2AMessage:
 ```python
 class AgentRegistry:
     """Agent注册中心"""
-    
+
     def register(self, agent_id: str, capabilities: List[str]):
         """注册Agent及其能力"""
         pass
-    
+
     def discover(self, capability: str) -> List[str]:
         """根据能力发现Agent"""
         pass
-    
+
     def get_status(self, agent_id: str) -> str:
         """获取Agent状态（active/busy/offline）"""
         pass
@@ -193,7 +193,7 @@ class CollaborationPattern(Enum):
 ```python
 class DockerExecutor(MCPTool):
     """Docker代码执行器"""
-    
+
     def execute_code(
         self,
         code: str,
@@ -202,12 +202,12 @@ class DockerExecutor(MCPTool):
     ) -> dict:
         """
         在Docker沙箱中执行代码
-        
+
         Args:
             code: 代码内容
             language: python / nodejs / bash
             timeout: 超时时间（秒）
-        
+
         Returns:
             {
                 'stdout': '标准输出',
@@ -225,10 +225,10 @@ class DockerExecutor(MCPTool):
             memory_limit="512m",
             cpu_limit=1.0
         )
-        
+
         # 等待执行完成
         result = container.wait()
-        
+
         # 返回结果
         return {
             'stdout': container.logs(stdout=True),
@@ -240,7 +240,7 @@ class DockerExecutor(MCPTool):
 
 ---
 
-## 📐 完整架构图（增强版）
+##  完整架构图（增强版）
 
 ### DeepRAG Multi-Agent v2.3架构
 
@@ -251,55 +251,55 @@ graph TB
         CA[代码Agent]
         CSA[客服Agent]
         QA[查询Agent<br/>v2.2增强检索]
-        
+
         RA <-->|MessageBus| CA
         CA <-->|MessageBus| CSA
         CSA <-->|MessageBus| QA
         QA <-->|MessageBus| RA
-        
+
         AR[AgentRegistry<br/>注册中心]
         RA -.->|注册| AR
         CA -.->|注册| AR
         CSA -.->|注册| AR
         QA -.->|注册| AR
     end
-    
+
     subgraph "MCP层：工具调用"
         subgraph "信息获取"
             Search[搜索]
             DB[(数据库)]
             Docs[文档库]
         end
-        
+
         subgraph "代码执行"
             Docker[代码执行器]
             GitHub[代码仓库]
             NPM[包管理]
         end
-        
+
         subgraph "沟通处理"
             Email[邮件]
             UserDB[(用户库)]
             Ticket[工单]
         end
     end
-    
+
     RA --> Search
     RA --> DB
     RA --> Docs
-    
+
     CA --> Docker
     CA --> GitHub
     CA --> NPM
-    
+
     CSA --> Email
     CSA --> UserDB
     CSA --> Ticket
-    
+
     QA --> DB
     QA --> Docs
     QA --> Search
-    
+
     style RA fill:#c8e6c9
     style CA fill:#bbdefb
     style CSA fill:#fff9c4
@@ -309,7 +309,7 @@ graph TB
 
 ---
 
-## 🚀 实现路线图
+##  实现路线图
 
 ### Phase 1：基础设施（1周）
 
@@ -420,7 +420,7 @@ return {"code": code, "test_result": result}
 
 ---
 
-## 📊 性能目标（v2.3）
+##  性能目标（v2.3）
 
 | 指标 | v2.2（当前） | v2.3（目标） | 提升 |
 |------|-------------|-------------|------|
@@ -432,7 +432,7 @@ return {"code": code, "test_result": result}
 
 ---
 
-## 💡 关键设计决策
+##  关键设计决策
 
 ### 1. A2A vs MCP分层清晰
 
@@ -481,7 +481,7 @@ agents = registry.discover(capability="search")
 
 ---
 
-## 📝 下一步行动
+##  下一步行动
 
 ### 今天可做（2小时）
 
@@ -511,8 +511,8 @@ agents = registry.discover(capability="search")
 
 ---
 
-**创建时间**：2026-06-07  
-**基于**：用户提供的Multi-Agent架构图  
-**状态**：完善方案已制定  
-**预计工作量**：Phase 1-5共9天  
+**创建时间**：2026-06-07
+**基于**：用户提供的Multi-Agent架构图
+**状态**：完善方案已制定
+**预计工作量**：Phase 1-5共9天
 **优先级**：Phase 2（CodeAgent）最实用 ⭐

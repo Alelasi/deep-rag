@@ -1,16 +1,15 @@
 # Security Policy
 
-## 🔒 Supported Versions
+##  Supported Versions
 
 We release patches for security vulnerabilities for the following versions:
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 2.1.x   | :white_check_mark: |
-| 2.0.x   | :white_check_mark: |
-| < 2.0   | :x:                |
+| 0.2.x   | :white_check_mark: |
+| < 0.2   | :x:                |
 
-## 🐛 Reporting a Vulnerability
+##  Reporting a Vulnerability
 
 We take the security of DeepRAG seriously. If you believe you have found a security vulnerability, please report it to us as described below.
 
@@ -48,7 +47,7 @@ We take the security of DeepRAG seriously. If you believe you have found a secur
   - Medium: Within 30 days
   - Low: Next regular release
 
-## 🛡️ Security Best Practices
+##  Security Best Practices
 
 When using DeepRAG in production:
 
@@ -101,7 +100,7 @@ When using DeepRAG in production:
 - Run containers as non-root user
 - Keep images updated
 
-## 🔍 Security Scanning
+##  Security Scanning
 
 We use the following tools to maintain security:
 
@@ -126,14 +125,14 @@ safety check
 pip-audit
 ```
 
-## 📚 Security Resources
+##  Security Resources
 
 - [OWASP Top 10](https://owasp.org/www-project-top-ten/)
 - [Python Security Best Practices](https://python.readthedocs.io/en/stable/library/security_warnings.html)
 - [Docker Security Best Practices](https://docs.docker.com/engine/security/)
 - [Kubernetes Security Best Practices](https://kubernetes.io/docs/concepts/security/)
 
-## 🙏 Acknowledgments
+##  Acknowledgments
 
 We would like to thank the following security researchers for responsibly disclosing vulnerabilities:
 

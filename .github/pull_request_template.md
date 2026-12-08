@@ -1,25 +1,25 @@
-## 📝 Description
+##  Description
 
 <!-- Provide a brief description of your changes -->
 
-## 🔗 Related Issue
+##  Related Issue
 
 <!-- Link to the issue this PR addresses -->
 Closes #(issue number)
 
-## 🎯 Type of Change
+##  Type of Change
 
 <!-- Mark the relevant option with an "x" -->
 
-- [ ] 🐛 Bug fix (non-breaking change which fixes an issue)
+- [ ]  Bug fix (non-breaking change which fixes an issue)
 - [ ] ✨ New feature (non-breaking change which adds functionality)
-- [ ] 💥 Breaking change (fix or feature that would cause existing functionality to not work as expected)
-- [ ] 📝 Documentation update
-- [ ] 🧪 Test addition or update
-- [ ] ♻️ Code refactoring
-- [ ] ⚡ Performance improvement
+- [ ]  Breaking change (fix or feature that would cause existing functionality to not work as expected)
+- [ ]  Documentation update
+- [ ]  Test addition or update
+- [ ] ♻ Code refactoring
+- [ ]  Performance improvement
 
-## 🧪 Testing
+##  Testing
 
 <!-- Describe the tests you ran and how to reproduce them -->
 
@@ -32,11 +32,11 @@ Closes #(issue number)
 pytest tests/ -v
 ```
 
-## 📸 Screenshots (if applicable)
+##  Screenshots (if applicable)
 
 <!-- Add screenshots to demonstrate UI changes -->
 
-## ✅ Checklist
+##  Checklist
 
 <!-- Mark completed items with an "x" -->
 
@@ -49,6 +49,6 @@ pytest tests/ -v
 - [ ] New and existing unit tests pass locally with my changes
 - [ ] Any dependent changes have been merged and published
 
-## 📚 Additional Notes
+##  Additional Notes
 
 <!-- Add any additional information that reviewers should know -->

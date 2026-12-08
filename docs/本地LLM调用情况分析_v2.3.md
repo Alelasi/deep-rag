@@ -1,11 +1,11 @@
 # DeepRAG 本地LLM调用情况分析
 
-> **分析时间**：2026-06-08 03:30  
+> **分析时间**：2026-06-08 03:30
 > **项目版本**：v2.3
 
 ---
 
-## ✅ 支持本地LLM（Ollama）
+##  支持本地LLM（Ollama）
 
 ### 配置方式
 
@@ -42,7 +42,7 @@ if backend == "ollama":
 
 ---
 
-## 🚀 使用方法
+##  使用方法
 
 ### 方法1：自动检测（推荐）
 
@@ -97,7 +97,7 @@ python -m src.graph "测试查询" langchain_kb
 
 ---
 
-## 📍 本地LLM调用位置
+##  本地LLM调用位置
 
 ### 1. 主配置（src/config.py）
 
@@ -109,12 +109,12 @@ python -m src.graph "测试查询" langchain_kb
 def get_llm(temperature: float = None):
     """统一LLM工厂"""
     backend = LLM_BACKEND.lower()
-    
+
     # auto模式：自动检测
     if backend == "auto":
         # 检测Ollama：http://localhost:11434/api/tags
         ...
-    
+
     if backend == "ollama":
         from langchain_ollama import ChatOllama
         return ChatOllama(...)
@@ -129,10 +129,10 @@ def get_llm(temperature: float = None):
 ```python
 class IntentClassifierV3:
     """意图识别器 v3（使用Ollama /api/chat接口）"""
-    
+
     def __init__(self):
         self.llm_base_url = "http://localhost:11434"
-    
+
     def classify(self, query):
         """使用Ollama API进行意图分类"""
         response = requests.post(
@@ -168,7 +168,7 @@ MODEL_CANDIDATES = "anthropic:claude-sonnet-4,ollama:qwen2.5:7b,openai:gpt-4o-mi
 
 ---
 
-## 🔧 启动Ollama服务
+##  启动Ollama服务
 
 ### Windows
 
@@ -203,10 +203,10 @@ curl http://localhost:11434/api/tags
 
 ---
 
-## 📊 性能对比（理论值，未实测）
+##  性能对比（理论值，未实测）
 
-> ⚠️ **注意**：以下数据为理论估算值，基于文档研究和经验推算，**未在本机实测**。
-> 
+>  **注意**：以下数据为理论估算值，基于文档研究和经验推算，**未在本机实测**。
+>
 > **实际测试情况**（2026-06-08）：
 > - Ollama已安装（版本0.23.1）
 > - 端口11434正在监听
@@ -218,32 +218,32 @@ curl http://localhost:11434/api/tags
 | **延迟** | 1-2s（经验值） | 0.5-1s（估算） | <1ms（实测） |
 | **成本** | $0.003/1K tokens | **免费** | **免费** |
 | **准确率** | 95%（项目实测） | 85%（估算） | 60%（经验值） |
-| **离线可用** | ❌ | ✅ | ✅ |
+| **离线可用** |  |  |  |
 | **硬件要求** | 无 | GPU推荐（8GB显存） | 无 |
 | **适用场景** | 生产环境 | 开发/离线场景 | 调试 |
-| **本机状态** | ✅ 可用 | ⚠️ 未安装模型 | ✅ 可用 |
+| **本机状态** |  可用 |  未安装模型 |  可用 |
 
 ---
 
-## 🎯 实际调用情况（当前项目）
+##  实际调用情况（当前项目）
 
 ### 本机测试结果（2026-06-08）
 
 ```bash
 # 检查Ollama服务
 $ netstat -ano | findstr "11434"
-TCP    127.0.0.1:11434    LISTENING   ✅
+TCP    127.0.0.1:11434    LISTENING
 
 # 检查已安装模型
 $ ollama list
 NAME    ID    SIZE    MODIFIED
-(空)    ❌ 未安装任何模型
+(空)     未安装任何模型
 
 # 测试LLM后端
 $ python -c "from src.config import get_llm; llm = get_llm()"
-✅ LLM Backend: ChatOllama
+ LLM Backend: ChatOllama
 Model: qwen2.5:7b
-❌ 调用失败: Unexpected endpoint or method
+ 调用失败: Unexpected endpoint or method
 
 # 原因
 Ollama已安装，但未下载模型qwen2.5:7b
@@ -254,35 +254,35 @@ $ ollama pull qwen2.5:7b
 ```
 
 **结论**：
-- 代码层面：✅ 已完整集成Ollama支持
-- 运行环境：⚠️ 需要先安装模型才能使用
-- 性能数据：⚠️ 文档中的对比为估算值，非实测
+- 代码层面： 已完整集成Ollama支持
+- 运行环境： 需要先安装模型才能使用
+- 性能数据： 文档中的对比为估算值，非实测
 
 ---
 
 ### 已集成的模块
 
-✅ **1. 主Pipeline（src/graph.py）**
+ **1. 主Pipeline（src/graph.py）**
 - 查询分析（node_analyze_query）
 - 文档评分（node_grade_docs）
 - 答案生成（node_generate）
 - 事实校验（node_fact_check）
 
-✅ **2. Agent模块**
+ **2. Agent模块**
 - query_analyzer.py
 - doc_grader.py
 - generator.py
 - fact_checker.py
 
-✅ **3. 意图识别**
+ **3. 意图识别**
 - intent_classifier_v3.py（直接调用Ollama API）
 
-✅ **4. 模型路由**
+ **4. 模型路由**
 - model_router_wrapper.py（支持Ollama作为候选）
 
 ---
 
-## 💡 推荐配置
+##  推荐配置
 
 ### 开发环境（本地）
 
@@ -336,7 +336,7 @@ export LLM_MODEL=qwen2.5:1.5b  # 轻量级模型
 
 ---
 
-## ❓ 常见问题
+##  常见问题
 
 ### Q1：Ollama连接失败？
 
@@ -381,10 +381,10 @@ export LLM_MODEL=qwen2.5:1.5b
 ### Q3：Ollama中文效果差？
 
 **推荐模型**：
-- ✅ **qwen2.5:7b**（最佳，阿里千问）
-- ✅ deepseek-r1:7b（推理能力强）
-- ❌ llama3.1:8b（中文较弱）
-- ❌ mistral:7b（中文较弱）
+-  **qwen2.5:7b**（最佳，阿里千问）
+-  deepseek-r1:7b（推理能力强）
+-  llama3.1:8b（中文较弱）
+-  mistral:7b（中文较弱）
 
 ```bash
 # 切换到中文友好模型
@@ -394,7 +394,7 @@ export LLM_MODEL=qwen2.5:7b
 
 ---
 
-## 🎓 面试价值
+##  面试价值
 
 **Q：你们的RAG系统支持本地部署吗？**
 
@@ -428,9 +428,9 @@ export LLM_MODEL=qwen2.5:7b
 
 ---
 
-## 📝 总结
+##  总结
 
-### ✅ 已支持（代码层面）
+###  已支持（代码层面）
 
 - [x] Ollama集成（ChatOllama）
 - [x] 自动检测可用性
@@ -438,7 +438,7 @@ export LLM_MODEL=qwen2.5:7b
 - [x] 模型路由（多候选）
 - [x] 直接API调用（intent_classifier_v3）
 
-### ❌ 当前无法使用（环境问题）
+###  当前无法使用（环境问题）
 
 **Ollama安装问题**（2026-06-08诊断）：
 - Ollama已安装（v0.23.1）
@@ -453,7 +453,7 @@ export LLM_MODEL=qwen2.5:7b
 2. 或使用LM Studio/LocalAI替代
 3. 或暂时使用规则模式（`LLM_BACKEND=none`）
 
-### ⚠️ 性能数据状态
+###  性能数据状态
 
 - **无法进行实际测试**（Ollama不可用）
 - 文档中的对比为估算值
@@ -461,6 +461,6 @@ export LLM_MODEL=qwen2.5:7b
 
 ---
 
-**最后更新**：2026-06-08 03:45  
-**状态**：代码完整✅，环境有问题❌  
+**最后更新**：2026-06-08 03:45
+**状态**：代码完整，环境有问题
 **建议**：明天重新安装Ollama并实测

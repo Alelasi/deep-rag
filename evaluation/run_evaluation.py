@@ -9,6 +9,12 @@
 输出：
     - evaluation/results.json：详细结果
     - evaluation/report.md：评估报告
+
+三套题集的关系（别混用）：
+    test_dataset.json      —— 基础测试集，题量小，早期版本用的
+    golden_test_set.json   —— 60 条标准化用例，5 类别 × 3 难度，带标准答案
+    multidim_cases.json    —— 多维度题集，由 run_multidim_eval.py 使用
+本脚本负责前两套；多维度那套走独立入口。
 """
 
 import json

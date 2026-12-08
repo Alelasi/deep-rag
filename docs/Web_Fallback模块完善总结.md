@@ -1,25 +1,25 @@
 # Web Fallback 模块完善总结
 
-**完成时间**：2026-05-27  
+**完成时间**：2026-05-27
 **工作时长**：约30分钟
 
 ---
 
-## ✅ 完成的工作
+##  完成的工作
 
 ### 1. 核心功能实现
 
 **文件**：`src/retrieval/web_fallback.py`（约250行）
 
 **功能**：
-- ✅ 支持 3 种搜索引擎：
+-  支持 3 种搜索引擎：
   - **DuckDuckGo**（免费，无需API Key）
   - **Tavily**（付费，需要API Key）
   - **Serper**（付费，需要API Key）
-- ✅ 自动降级机制（搜索失败时使用 mock 结果）
-- ✅ 统一的结果格式
-- ✅ 完整的错误处理
-- ✅ 日志记录
+-  自动降级机制（搜索失败时使用 mock 结果）
+-  统一的结果格式
+-  完整的错误处理
+-  日志记录
 
 ---
 
@@ -28,8 +28,8 @@
 **文件**：`tests/test_web_fallback.py`（约150行）
 
 **测试覆盖**：
-- ✅ 11个单元测试全部通过
-- ✅ 测试内容：
+-  11个单元测试全部通过
+-  测试内容：
   - Mock 结果生成
   - 默认搜索引擎
   - 未知搜索引擎处理
@@ -41,17 +41,17 @@
 
 ---
 
-## 📊 功能对比
+##  功能对比
 
 | 搜索引擎 | 费用 | API Key | 特点 | 状态 |
 |---------|------|---------|------|------|
-| **DuckDuckGo** | 免费 | 不需要 | 隐私友好，无需配置 | ✅ 已实现 |
-| **Tavily** | 付费 | 需要 | 专为 AI 优化，结果质量高 | ✅ 已实现 |
-| **Serper** | 付费 | 需要 | Google 搜索结果，准确度高 | ✅ 已实现 |
+| **DuckDuckGo** | 免费 | 不需要 | 隐私友好，无需配置 |  已实现 |
+| **Tavily** | 付费 | 需要 | 专为 AI 优化，结果质量高 |  已实现 |
+| **Serper** | 付费 | 需要 | Google 搜索结果，准确度高 |  已实现 |
 
 ---
 
-## 🎯 使用方式
+##  使用方式
 
 ### 方式1：使用 DuckDuckGo（默认，免费）
 
@@ -107,7 +107,7 @@ results = web_search_fallback(
 
 ---
 
-## 🔧 集成到 RAG Pipeline
+##  集成到 RAG Pipeline
 
 **场景**：知识库检索结果全部 irrelevant 时触发
 
@@ -118,14 +118,14 @@ from src.retrieval.web_fallback import web_search_fallback
 if all(doc["grade"] == "irrelevant" for doc in graded_docs):
     # 触发 Web 搜索兜底
     web_results = web_search_fallback(query, max_results=3)
-    
+
     # 将 Web 结果添加到文档列表
     documents.extend(web_results)
 ```
 
 ---
 
-## 📝 结果格式
+##  结果格式
 
 **统一的结果格式**：
 
@@ -146,7 +146,7 @@ if all(doc["grade"] == "irrelevant" for doc in graded_docs):
 
 ---
 
-## 🎯 面试亮点
+##  面试亮点
 
 ### Q1：如何处理知识库无答案的情况？
 
@@ -192,7 +192,7 @@ if all(doc["grade"] == "irrelevant" for doc in graded_docs):
 
 ---
 
-## 🚀 后续优化方向
+##  后续优化方向
 
 ### 高优先级
 - [ ] 结果去重（多个搜索引擎可能返回相同结果）
@@ -211,16 +211,16 @@ if all(doc["grade"] == "irrelevant" for doc in graded_docs):
 
 ---
 
-## 📂 修改的文件
+##  修改的文件
 
-1. ✅ `src/retrieval/web_fallback.py`（重写，约250行）
-2. ✅ `tests/test_web_fallback.py`（新建，约150行）
+1.  `src/retrieval/web_fallback.py`（重写，约250行）
+2.  `tests/test_web_fallback.py`（新建，约150行）
 
 **总计**：2个文件，约400行代码
 
 ---
 
-## 💡 技术收获
+##  技术收获
 
 1. **API 集成** - 学习了如何集成多个第三方搜索 API
 2. **错误处理** - 实现了完善的错误处理和降级机制
@@ -229,7 +229,7 @@ if all(doc["grade"] == "irrelevant" for doc in graded_docs):
 
 ---
 
-## 📊 测试结果
+##  测试结果
 
 ```
 tests/test_web_fallback.py::TestWebFallback::test_mock_results PASSED
@@ -249,5 +249,5 @@ tests/test_web_fallback.py::TestWebFallback::test_long_query PASSED
 
 ---
 
-**最后更新**：2026-05-27 00:15  
+**最后更新**：2026-05-27 00:15
 **作者**：wzy

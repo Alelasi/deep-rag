@@ -1,0 +1,231 @@
+{
+  "generated_at": "2026-10-04T12:55:38",
+  "total": 20,
+  "hit": 12,
+  "accuracy": 0.6,
+  "no_knowledge_rate": 0.1,
+  "mock_web_rate": 0.1,
+  "note": "启发式关键词命中，非官方 RAGAS；勿直接写成简历 95%",
+  "cases": [
+    {
+      "id": "e2e_01",
+      "question": "什么是MBTI？",
+      "ok": false,
+      "latency_ms": 18043,
+      "no_knowledge": false,
+      "used_mock_web": true,
+      "hallucination_score": 0.357,
+      "answer_preview": "根据知识库资料：\n# MBTI认知功能理论\nMBTI判型要求总信息量 >= 10 bits：\n\n引用来源：\n[1] mbti_theory.md 第1块\n[2] mbti_theory.md 第2块",
+      "error": null
+    },
+    {
+      "id": "e2e_02",
+      "question": "INTJ的主导功能是什么？",
+      "ok": false,
+      "latency_ms": 1442,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.321,
+      "answer_preview": "根据知识库资料：\n## INTJ功能堆栈\nINTJ的认知功能排列：\n- 至少6个认知功能有证据（每个>= 0.5 bit）\n- 功能对比明确（最强2个与最弱2个有明显差异）\n\n引用来源：\n[1] mbti_theory.md 第1块\n[2] fear_greed_algorithm.md 第1块\n[3] mbti_theory.md 第2块",
+      "error": null
+    },
+    {
+      "id": "e2e_03",
+      "question": "八个认知功能有哪些？",
+      "ok": false,
+      "latency_ms": 1543,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.369,
+      "answer_preview": "根据知识库资料：\n## 八个认知功能\n人格类型理论基于荣格的八个认知功能：\n- 至少6个认知功能有证据（每个>= 0.5 bit）\n- 功能对比明确（最强2个与最弱2个有明显差异）\n\n引用来源：\n[1] mbti_theory.md 第1块\n[2] mbti_theory.md 第2块\n[3] enneagram_theory.md 第2块",
+      "error": null
+    },
+    {
+      "id": "e2e_04",
+      "question": "MBTI判型信息量阈值是多少？",
+      "ok": true,
+      "latency_ms": 1857,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.384,
+      "answer_preview": "根据知识库资料：\n## 判型信息量阈值\nMBTI判型要求总信息量 >= 10 bits：\n九型判型阈值：总信息量 >= 5 bits\n## 判型标准\n注意：v3.6版本使用固定阈值（与v5.3不同），相关度仅0.075.\n\n引用来源：\n[1] mbti_theory.md 第2块\n[2] enneagram_theory.md 第1块\n[3] fear_greed_algorithm.md 第1块",
+      "error": null
+    },
+    {
+      "id": "e2e_05",
+      "question": "Te和Ti有什么区别？",
+      "ok": true,
+      "latency_ms": 1907,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.429,
+      "answer_preview": "根据知识库资料：\n- **Te (外倾思考)**: 战略逻辑，效率导向，依赖大量外部事实和案例\n- **Ti (内倾思考)**: 溯源逻辑，系统自洽，通过少量原理即可推导\n\n引用来源：\n[1] mbti_theory.md 第1块\n[2] mbti_theory.md 第2块\n[3] enneagram_theory.md 第2块",
+      "error": null
+    },
+    {
+      "id": "e2e_06",
+      "question": "九型人格有哪九型？",
+      "ok": true,
+      "latency_ms": 1624,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.536,
+      "answer_preview": "根据知识库资料：\n## 5号人格详解\n# 九型人格理论\n九型判型阈值：总信息量 >= 5 bits\n\n引用来源：\n[1] enneagram_theory.md 第2块\n[2] enneagram_theory.md 第1块\n[3] mbti_theory.md 第2块",
+      "error": null
+    },
+    {
+      "id": "e2e_07",
+      "question": "什么是恐惧贪婪指数？",
+      "ok": true,
+      "latency_ms": 1460,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.384,
+      "answer_preview": "根据知识库资料：\n- 2007-10-16（6092点）：恐贪指数100.0 ✅ 极度贪婪\n- 2015-06-08（5132点）：恐贪指数100.0 ✅ 极度贪婪\n- 核心恐惧（40%权重）：必须识别到 >= 2 bits\n- 核心恐惧：害怕无知和无能\n\n引用来源：\n[1] fear_greed_algorithm.md 第1块\n[2] enneagram_theory.md 第1块\n[3] e",
+      "error": null
+    },
+    {
+      "id": "e2e_08",
+      "question": "恐贪指数算法大致怎么计算？",
+      "ok": false,
+      "latency_ms": 1269,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.298,
+      "answer_preview": "根据知识库资料：\n# 恐贪指数算法 v5.3\n恐贪指数基于RSI(14)作为基础，加入动态情绪因子：\n\n引用来源：\n[1] fear_greed_algorithm.md 第1块",
+      "error": null
+    },
+    {
+      "id": "e2e_09",
+      "question": "INTJ功能堆栈顺序是什么？",
+      "ok": false,
+      "latency_ms": 1563,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.321,
+      "answer_preview": "根据知识库资料：\n## INTJ功能堆栈\nINTJ的认知功能排列：\n- 至少6个认知功能有证据（每个>= 0.5 bit）\n- 功能对比明确（最强2个与最弱2个有明显差异）\n\n引用来源：\n[1] mbti_theory.md 第1块\n[2] mbti_theory.md 第2块\n\n⚠️ 答案中 3 条断言未标注引用来源，请注意核实。",
+      "error": null
+    },
+    {
+      "id": "e2e_10",
+      "question": "Si是什么认知功能？",
+      "ok": false,
+      "latency_ms": 1551,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.3,
+      "answer_preview": "根据知识库资料：\n# MBTI认知功能理论\n## 八个认知功能\n- 至少6个认知功能有证据（每个>= 0.5 bit）\n- 功能对比明确（最强2个与最弱2个有明显差异）\n\n引用来源：\n[1] mbti_theory.md 第1块\n[2] mbti_theory.md 第2块",
+      "error": null
+    },
+    {
+      "id": "e2e_11",
+      "question": "Fe和Fi有什么不同？",
+      "ok": true,
+      "latency_ms": 2613,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.429,
+      "answer_preview": "根据知识库资料：\n- **Fe (外倾情感)**: 社群联结，群体和谐，需要观察多人反应\n- **Fi (内倾情感)**: 自我联结，个人价值，通过内在共鸣评估\n\n引用来源：\n[1] mbti_theory.md 第1块\n[2] enneagram_theory.md 第2块\n[3] mbti_theory.md 第2块",
+      "error": null
+    },
+    {
+      "id": "e2e_12",
+      "question": "Ne外倾直觉的特点是什么？",
+      "ok": true,
+      "latency_ms": 1523,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.366,
+      "answer_preview": "根据知识库资料：\n- **Ne (外倾直觉)**: 发散思维，横向探索多种可能性，混沌网状\n- **Ni (内倾直觉)**: 聚合思维，纵向提炼本质洞察，收敛聚焦\n\n引用来源：\n[1] mbti_theory.md 第1块\n[2] fear_greed_algorithm.md 第1块",
+      "error": null
+    },
+    {
+      "id": "e2e_13",
+      "question": "Se外倾感觉关注什么？",
+      "ok": true,
+      "latency_ms": 1487,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.311,
+      "answer_preview": "根据知识库资料：\n- **Se (外倾感觉)**: 当下感官体验，即时反应，动作思维\n- **Ne (外倾直觉)**: 发散思维，横向探索多种可能性，混沌网状\n- 自保型(sp): 关注物质安全、健康、舒适\n- 社交型(so): 关注群体地位、归属感\n\n引用来源：\n[1] mbti_theory.md 第1块\n[2] enneagram_theory.md 第2块\n\n⚠️ 答案中 4 条断言未标注",
+      "error": null
+    },
+    {
+      "id": "e2e_14",
+      "question": "九型中完美主义者是哪一型？",
+      "ok": true,
+      "latency_ms": 1438,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.357,
+      "answer_preview": "根据知识库资料：\n# 九型人格理论\n九型判型阈值：总信息量 >= 5 bits\n3. Fi (永恒少年) - 第三功能，发展中\n\n引用来源：\n[1] enneagram_theory.md 第1块\n[2] mbti_theory.md 第1块",
+      "error": null
+    },
+    {
+      "id": "e2e_15",
+      "question": "市场极度恐惧时恐贪指数大概在什么区间？",
+      "ok": false,
+      "latency_ms": 2715,
+      "no_knowledge": false,
+      "used_mock_web": true,
+      "hallucination_score": 0.411,
+      "answer_preview": "根据知识库资料：\n- 2007-10-16（6092点）：恐贪指数100.0 ✅ 极度贪婪\n- 2015-06-08（5132点）：恐贪指数100.0 ✅ 极度贪婪\n\n引用来源：\n[1] fear_greed_algorithm.md 第1块\n\n⚠️ 答案中 2 条断言未标注引用来源，请注意核实。",
+      "error": null
+    },
+    {
+      "id": "e2e_16",
+      "question": "INTP的主导功能通常是什么？",
+      "ok": false,
+      "latency_ms": 1503,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.321,
+      "answer_preview": "根据知识库资料：\n1. Ni (英雄) - 主导功能，深度洞察\n# MBTI认知功能理论\n- 至少6个认知功能有证据（每个>= 0.5 bit）\n- 功能对比明确（最强2个与最弱2个有明显差异）\n\n引用来源：\n[1] mbti_theory.md 第1块\n[2] fear_greed_algorithm.md 第1块\n[3] mbti_theory.md 第2块",
+      "error": null
+    },
+    {
+      "id": "e2e_17",
+      "question": "本知识库里有没有介绍量子纠缠实验设备型号？",
+      "ok": true,
+      "latency_ms": 0,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 0.0,
+      "answer_preview": "【直接回答】知识库中未找到可靠依据，无法基于证据回答该问题。\n\n【详细解释】不可答:不可答模式:量子纠缠.*设备。请换一个可由文档支撑的问题，或补充知识库后再问。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_18",
+      "question": "请用知识库内容说明MBTI与九型如何结合使用",
+      "ok": true,
+      "latency_ms": 1268,
+      "no_knowledge": true,
+      "used_mock_web": false,
+      "hallucination_score": 0.0,
+      "answer_preview": "【直接回答】知识库中未找到可靠依据，无法基于证据回答该问题。\n\n【详细解释】检索文档均不相关或证据为空。请换一个可由文档支撑的问题，或补充知识库后再问。\n\n【引用来源】（无）",
+      "error": null
+    },
+    {
+      "id": "e2e_19",
+      "question": "什么是内倾直觉Ni？",
+      "ok": true,
+      "latency_ms": 2616,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.366,
+      "answer_preview": "根据知识库资料：\n- **Ni (内倾直觉)**: 聚合思维，纵向提炼本质洞察，收敛聚焦\n- **Ne (外倾直觉)**: 发散思维，横向探索多种可能性，混沌网状\n\n引用来源：\n[1] mbti_theory.md 第1块\n\n⚠️ 答案中 2 条断言未标注引用来源，请注意核实。",
+      "error": null
+    },
+    {
+      "id": "e2e_20",
+      "question": "判型时每个认知功能至少需要多少bit证据？",
+      "ok": true,
+      "latency_ms": 1511,
+      "no_knowledge": false,
+      "used_mock_web": false,
+      "hallucination_score": 0.443,
+      "answer_preview": "根据知识库资料：\n- 至少6个认知功能有证据（每个>= 0.5 bit）\n## 判型信息量阈值\n渴望被爱需要\n## 判型标准\n# MBTI认知功能理论\n\n引用来源：\n[1] mbti_theory.md 第2块\n[2] enneagram_theory.md 第1块\n[3] mbti_theory.md 第1块",
+      "error": null
+    }
+  ]
+}

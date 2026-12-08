@@ -5457,5 +5457,6 @@
       "discipline": "政治学",
       "subdiscipline": "政党政治"
     }
-  ]
+  ],
+  "_source_marker_warning": "本文件 cases[].answer 中的【来源：免费联网(...)+LLM(...)】标记是**生成方式说明**，不是引用出处（DuckDuckGo 是检索通道、LLM 是生成模型，二者都不能证明事实）。唯一可追溯来源是答案中的【网页链接】URL；无链接的条目不可作为引用依据。依据项目《信息溯源铁律》；代码侧已在 evaluation/run_multidim_eval.py 修正措辞。另：本文件为 partial（133/197），综合分为规则启发式，非人工金标。"
 }
