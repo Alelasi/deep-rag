@@ -816,6 +816,16 @@ async function loadVector() {
   } catch (_) { $("#upload-exts").textContent = "解析器信息需登录"; }
 }
 
+function vecDocHtml(d, i) {
+  const src = d.source || (d.meta && (d.meta.source || d.meta.doc_id)) || "片段";
+  const tag = d.match === "keyword" ? "关键词" : d.match === "semantic" ? "语义" : "";
+  const badge = tag ? `<span class="meta">${tag}</span>` : "";
+  return `<details class="cite" ${i === 0 ? "open" : ""}>
+    <summary><span class="idx">#${esc(String(d.id).slice(0, 8))}</span><span class="src">${esc(src)}</span>${badge}</summary>
+    <p class="txt">${esc(d.content || "")}</p>
+  </details>`;
+}
+
 async function loadCollectionDocs(name) {
   const box = $("#vec-docs");
   $("#vec-docs-hint").textContent = name;
@@ -823,12 +833,22 @@ async function loadCollectionDocs(name) {
   try {
     const data = await api(`/collections/${encodeURIComponent(name)}/docs?limit=12`);
     if (!data.available) { box.innerHTML = `<p class="muted">${esc(data.reason || "读取失败")}</p>`; return; }
-    box.innerHTML = data.items.map((d, i) => `
-      <details class="cite" ${i === 0 ? "open" : ""}>
-        <summary><span class="idx">#${esc(String(d.id).slice(0, 8))}</span><span class="src">${esc(d.meta.source || d.meta.doc_id || "片段")}</span></summary>
-        <p class="txt">${esc(d.content || "")}</p>
-      </details>`).join("") || `<p class="muted">该集合没有可读片段。</p>`;
+    box.innerHTML = data.items.map(vecDocHtml).join("") || `<p class="muted">该集合没有可读片段。</p>`;
   } catch (e) { box.innerHTML = `<p class="muted">读取失败：${esc(e.message)}</p>`; }
+}
+
+async function searchCollection(name, q) {
+  const box = $("#vec-docs");
+  const hint = $("#vec-docs-hint");
+  if (!q) return loadCollectionDocs(name);
+  hint.textContent = `${name} · 搜索中`;
+  box.innerHTML = `<div class="skel"></div>`;
+  try {
+    const data = await api(`/collections/${encodeURIComponent(name)}/search?q=${encodeURIComponent(q)}&limit=8`);
+    if (!data.available) { hint.textContent = name; box.innerHTML = `<p class="muted">${esc(data.reason || "检索不可用")}</p>`; return; }
+    hint.textContent = `${name} · 「${q}」 · ${data.items.length} 条命中`;
+    box.innerHTML = data.items.map(vecDocHtml).join("") || `<p class="muted">没有命中，换个词试试。</p>`;
+  } catch (e) { hint.textContent = name; box.innerHTML = `<p class="muted">检索失败：${esc(e.message)}</p>`; }
 }
 
 /* ── 评估 / 数据集 / 预算 ─────────────────────────── */
@@ -1106,6 +1126,10 @@ function wire() {
   $("#hist-reload").onclick = loadHistory;
   $("#hist-q").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); loadHistory(); } });
   $("#vec-reload").onclick = loadVector;
+  $("#vec-search").onclick = () => searchCollection(state.collection, $("#vec-q").value.trim());
+  $("#vec-q").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); searchCollection(state.collection, $("#vec-q").value.trim()); }
+  });
   $("#eval-reload").onclick = loadEvaluation;
   $("#ds-reload").onclick = loadDatasets;
   $("#budget-reload").onclick = loadBudget;

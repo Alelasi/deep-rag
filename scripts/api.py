@@ -1715,6 +1715,8 @@ def collections_all(request_id: str = Depends(require_access)):
         from src.retrieval.qdrant_retriever import list_collection_stats
 
         items = list_collection_stats()
+        # 有内容的排前面；空集合（e2e_test 这类跑测残留）沉底，免得挡住主库
+        items.sort(key=lambda i: (-int(i.get("points") or 0), str(i.get("name") or "")))
         total = sum(int(i.get("points") or 0) for i in items if int(i.get("points") or 0) > 0)
         return {"degraded": False, "collections": items, "total_points": total}
     except Exception as e:
@@ -1766,6 +1768,119 @@ def collection_docs(name: str, limit: int = 10, request_id: str = Depends(requir
             "available": False,
             "collection": name,
             "points": 0,
+            "items": [],
+            "reason": f"向量库不可用：{type(e).__name__}",
+        }
+
+
+@app.get("/collections/{name}/search")
+def collection_search(
+    name: str,
+    q: str = "",
+    limit: int = 8,
+    request_id: str = Depends(require_access),
+):
+    """在集合内搜片段：BM25 + 向量混合检索，返回正文、来源与分数。只读。"""
+    if not re.match(r"^[A-Za-z0-9_.\-]{1,128}$", name or ""):
+        raise HTTPException(status_code=400, detail="非法的集合名")
+    query = (q or "").strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="q 不能为空")
+    limit = max(1, min(int(limit or 8), 20))
+    try:
+        from src.pipeline.caches import _peek_cached_bm25
+        from src.retrieval.qdrant_hybrid import QdrantHybridRetriever
+        from src.retrieval.qdrant_indexer import QdrantIndexer
+
+        indexer = QdrantIndexer(name)
+        bm25 = _peek_cached_bm25(name)
+        hybrid = QdrantHybridRetriever(indexer, bm25=bm25)
+
+        # 库内搜索以关键词为主、语义为辅。实测 RRF 对半融合会让语义路里的字幕稿
+        # 把精准文档挤掉（搜「ReAct 与函数调用」时前四条全是字幕），而 BM25 单路能
+        # 把 function-call.md 排到第一，所以这里先取关键词结果，再用语义结果补位。
+        def _is_transcript(src) -> bool:
+            """字幕整理稿口语化、词频高，排到结构化文档后面（不排除）。"""
+            s = str(src or "")
+            return "字幕" in s or "教程精校" in s
+
+        kw_docs = hybrid._bm25_search(query, top_k=limit * 2) if bm25 is not None else []
+        # 字幕整理稿词频高，容易把结构化文档挤下去；同类里保持 BM25 原序，只把字幕挪后
+        kw_docs.sort(key=lambda d: 1 if _is_transcript(d.get("source")) else 0)
+        vec_docs = hybrid._vector_search(query, top_k=limit * 4)
+        vec_docs.sort(key=lambda d: (1 if _is_transcript(d.get("source")) else 0, -(d.get("_score") or 0)))
+
+        items = []
+        per_source: dict = {}
+        seen = set()
+
+        try:
+            import jieba
+
+            from src.retrieval.bm25_retriever import DEFAULT_STOPWORDS as _STOP
+        except Exception:  # noqa: BLE001 - 分词不可用时退化为不做覆盖检查
+            jieba, _STOP = None, set()
+
+        def _cover(d: dict) -> int:
+            """查询里有多少个实词真的出现在这段正文。BM25 分是批内归一化的，
+            1.0 只代表这批里最高，库外话题凑个「什么」也能拿 1.0，靠实词覆盖把假命中挡掉。"""
+            if jieba is None:
+                return 1
+            content = str(d.get("content") or "")
+            terms = [t for t in jieba.cut(query) if len(t.strip()) > 1 and t not in _STOP]
+            return sum(1 for t in terms if t in content)
+
+        def _push(d: dict, match: str) -> bool:
+            src = str(d.get("source") or (d.get("metadata") or {}).get("source") or "")
+            did = str(d.get("doc_id") or "")
+            score = float(d.get("_bm25_score") or d.get("_score") or 0)
+            if match == "keyword" and (score <= 0 or _cover(d) == 0):
+                return False
+            if did in seen:
+                return False
+            seen.add(did)
+            per_source[src] = per_source.get(src, 0) + 1
+            if per_source[src] > 2:
+                return False
+            items.append(
+                {
+                    "id": did,
+                    "content": str(d.get("content") or "")[:800],
+                    "source": src,
+                    "page": d.get("page") or 0,
+                    "match": match,
+                    "score": score,
+                }
+            )
+            return True
+
+        for d in kw_docs:
+            if len(items) >= limit:
+                break
+            _push(d, "keyword")
+        for d in vec_docs:
+            if len(items) >= limit:
+                break
+            _push(d, "semantic")
+
+        terms = [t for t in re.split(r"[\s,，、;；/]+", query) if len(t) >= 2]
+        if terms:
+            items.sort(key=lambda it: -sum(1 for t in terms if t in it["source"]))
+        items = items[:limit]
+        return {
+            "available": True,
+            "collection": name,
+            "query": query,
+            "items": items,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.info("集合检索降级: %s", e)
+        return {
+            "available": False,
+            "collection": name,
+            "query": query,
             "items": [],
             "reason": f"向量库不可用：{type(e).__name__}",
         }
