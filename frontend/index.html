@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>DeepRAG · 知识检索台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f3b73'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='%23fff'%3E%E2%97%88%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app" id="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">◈</span>
+      <span class="name">DeepRAG</span>
+      <span class="ver" id="ver">v—</span>
+    </div>
+
+    <div class="pills" role="status" aria-live="polite">
+      <span class="pill" id="pill-health" title="GET /health">
+        <i class="dot" data-state="idle"></i><span class="pill-label">服务</span><b id="pill-health-val">…</b>
+      </span>
+      <span class="pill" id="pill-db" title="GET /collections/all">
+        <i class="dot" data-state="idle"></i><span class="pill-label">向量库</span><b id="pill-db-val">…</b>
+      </span>
+      <span class="pill" id="pill-mode" title="当前模型">
+        <span class="pill-label">模型</span><b id="pill-mode-val">…</b>
+      </span>
+    </div>
+
+    <div class="top-actions">
+      <button class="pill pill-btn" id="pill-user" title="当前账号">未登录</button>
+      <button class="iconbtn" id="btn-settings" title="模型与检索设置">⚙</button>
+      <button class="iconbtn" id="btn-key" title="API Key（脚本调用用，网页登录不需要）">⌘</button>
+      <button class="iconbtn" id="btn-refresh" title="刷新状态">⟳</button>
+      <button class="iconbtn" id="btn-theme" title="切换深浅主题">◐</button>
+    </div>
+  </header>
+
+  <aside class="side">
+    <nav class="nav" id="nav" aria-label="主导航">
+      <button class="navitem active" data-view="qa"><span class="ico">⌘</span>问答台</button>
+      <button class="navitem" data-view="history"><span class="ico">↺</span>历史记录</button>
+      <button class="navitem" data-view="vector"><span class="ico">▤</span>向量库</button>
+      <button class="navitem" data-view="evaluation"><span class="ico">▦</span>评估报告</button>
+      <button class="navitem" data-view="datasets"><span class="ico">◫</span>测试集 · 错题</button>
+      <button class="navitem" data-view="budget"><span class="ico">◎</span>成本与预算</button>
+    </nav>
+
+    <div class="side-card">
+      <div class="side-row"><span>账号</span><b id="side-user">—</b></div>
+      <div class="side-row"><span>集合</span><b id="side-coll">—</b></div>
+      <div class="side-row"><span>向量数</span><b id="side-points">—</b></div>
+      <div class="side-row"><span>鉴权</span><b id="side-auth">—</b></div>
+      <a class="side-link" href="/docs" target="_blank" rel="noopener">API 文档 /docs ↗</a>
+      <a class="side-link" href="/metrics" target="_blank" rel="noopener">Prometheus /metrics ↗</a>
+    </div>
+
+    <p class="side-note">历史记录按账号隔离，只有本人登录后可见。演示语料为个人整理，可整库替换。</p>
+  </aside>
+
+  <main class="main">
+
+    <!-- ═══ 问答台 ═══ -->
+    <section class="view active" id="view-qa">
+      <div class="view-head">
+        <div>
+          <h1>问答台</h1>
+          <p class="sub">检索 → 判分 → 生成 → 事实校验。引用可展开原文，执行轨迹可折叠查看。</p>
+        </div>
+        <div class="head-tools">
+          <label class="switch"><input type="checkbox" id="opt-stream" checked><span>流式</span></label>
+          <label class="switch"><input type="checkbox" id="opt-memory"><span>多轮记忆</span></label>
+          <label class="switch"><input type="checkbox" id="opt-queue"><span>队列模式</span></label>
+        </div>
+      </div>
+
+      <div class="banner" id="qa-banner" hidden></div>
+
+      <div class="chat" id="chat">
+        <div class="empty" id="chat-empty">
+          <p class="empty-title">还没有对话</p>
+          <p class="empty-sub">先问一句，之后这里会根据你的历史给出可复用的追问。</p>
+        </div>
+      </div>
+
+      <div class="queue-panel" id="queue-panel" hidden>
+        <div class="qp-head">
+          <b>批量队列</b>
+          <span class="hint">每行一问；高度相似的问题会自动合并并提示</span>
+        </div>
+        <textarea id="queue-input" rows="5" placeholder="牛顿第二定律为什么是 F=ma？&#10;通货膨胀对普通人意味着什么？&#10;复利和单利的差别有多大？"></textarea>
+        <div class="qp-actions">
+          <button class="btn" id="queue-run">开始跑</button>
+          <button class="btn ghost" id="queue-clear">清空</button>
+          <span class="hint" id="queue-note"></span>
+        </div>
+        <div class="queue-list" id="queue-list"></div>
+      </div>
+
+      <form class="composer" id="composer">
+        <textarea id="q" rows="1" placeholder="问点什么…（Ctrl + Enter 发送，Enter 换行）" autocomplete="off"></textarea>
+        <button class="send" id="send" type="submit">发送</button>
+        <button class="send stop" id="stop" type="button" hidden>停止</button>
+      </form>
+
+      <div class="suggest-wrap">
+        <div class="suggest-head">
+          <span id="suggest-label">示例问题</span>
+          <span class="hint">点击或按 Tab 填入输入框，不直接发送</span>
+        </div>
+        <div class="suggest" id="suggest" aria-label="根据历史推荐的问题"></div>
+      </div>
+    </section>
+
+    <!-- ═══ 历史记录 ═══ -->
+    <section class="view" id="view-history">
+      <div class="view-head">
+        <div>
+          <h1>历史记录</h1>
+          <p class="sub">只显示当前登录账号的问答记录。旧版单机历史可在列表为空时导入。</p>
+        </div>
+        <div class="head-tools">
+          <input class="input" id="hist-q" type="search" name="hist-keyword" autocomplete="off" spellcheck="false" placeholder="关键词检索…">
+          <button class="btn" id="hist-reload">读取</button>
+        </div>
+      </div>
+      <div class="split">
+        <div class="card list" id="hist-list"><p class="muted">尚未读取。</p></div>
+        <div class="card detail" id="hist-detail"><p class="muted">选一条记录查看。</p></div>
+      </div>
+    </section>
+
+    <!-- ═══ 向量库 ═══ -->
+    <section class="view" id="view-vector">
+      <div class="view-head">
+        <div>
+          <h1>向量库</h1>
+          <p class="sub">只读浏览集合与样本片段；上传与增量索引走原有沙箱校验。</p>
+        </div>
+        <div class="head-tools">
+          <button class="btn" id="vec-reload">刷新</button>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><b>集合</b><span class="hint" id="vec-summary">—</span></div>
+          <div id="vec-colls" class="list"><p class="muted">加载中…</p></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><b>样本片段</b><span class="hint" id="vec-docs-hint">选左侧集合</span></div>
+          <div id="vec-docs" class="list scroll"><p class="muted">—</p></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><b>上传入库</b><span class="hint" id="upload-exts">—</span></div>
+          <form id="upload-form" class="stack">
+            <input class="input" type="file" id="upload-file" multiple>
+            <div class="row">
+              <input class="input" id="upload-coll" placeholder="目标集合（默认 general_kb）" value="general_kb">
+              <button class="btn" type="submit">上传并索引</button>
+            </div>
+          </form>
+          <div id="upload-result" class="result"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><b>目录增量索引</b><span class="hint">仅允许 INDEX_ALLOWED_ROOTS 内路径</span></div>
+          <form id="index-form" class="stack">
+            <input class="input" id="index-dir" placeholder="相对目录，如 data/sample_docs">
+            <div class="row">
+              <input class="input" id="index-coll" placeholder="集合" value="general_kb">
+              <select class="input" id="index-mode">
+                <option value="skip">skip</option>
+                <option value="incremental" selected>incremental</option>
+                <option value="force">force</option>
+              </select>
+            </div>
+            <label class="switch"><input type="checkbox" id="index-prune"><span>清理已删文件的残留向量</span></label>
+            <button class="btn" type="submit">开始索引</button>
+          </form>
+          <div id="index-result" class="result"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══ 评估报告 ═══ -->
+    <section class="view" id="view-evaluation">
+      <div class="view-head">
+        <div>
+          <h1>评估报告</h1>
+          <p class="sub">只读渲染 evaluation/reports/ 下的真实文件，不做任何数字加工。</p>
+        </div>
+        <div class="head-tools"><button class="btn" id="eval-reload">刷新</button></div>
+      </div>
+      <div class="split wide-left">
+        <div class="card list" id="eval-list"><p class="muted">加载中…</p></div>
+        <div class="card detail scroll" id="eval-detail"><p class="muted">选一份报告查看。</p></div>
+      </div>
+    </section>
+
+    <!-- ═══ 测试集与错题集 ═══ -->
+    <section class="view" id="view-datasets">
+      <div class="view-head">
+        <div>
+          <h1>测试集 · 错题集</h1>
+          <p class="sub">浏览用例，点「填入问答台」可直接复测。答案列仅作参考，不代表当前模型表现。</p>
+        </div>
+        <div class="head-tools"><button class="btn" id="ds-reload">刷新</button></div>
+      </div>
+      <div class="split wide-left">
+        <div class="card list" id="ds-list"><p class="muted">加载中…</p></div>
+        <div class="card detail scroll" id="ds-detail"><p class="muted">选一个数据集查看用例。</p></div>
+      </div>
+    </section>
+
+    <!-- ═══ 成本与预算 ═══ -->
+    <section class="view" id="view-budget">
+      <div class="view-head">
+        <div>
+          <h1>成本与预算</h1>
+          <p class="sub">读取 cost_tracker 汇总；设置预算后 /query 可在调用模型前直接拒绝。</p>
+        </div>
+        <div class="head-tools"><button class="btn" id="budget-reload">刷新</button></div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><b>当前用量</b></div>
+          <div id="budget-stats" class="stats"><p class="muted">加载中…</p></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><b>设置预算</b></div>
+          <form id="budget-form" class="stack">
+            <label class="field"><span>上限（USD）</span><input class="input" id="budget-usd" type="number" step="0.01" min="0.01" value="1"></label>
+            <label class="field"><span>告警阈值（0–1）</span><input class="input" id="budget-thr" type="number" step="0.05" min="0.05" max="1" value="0.8"></label>
+            <label class="switch"><input type="checkbox" id="budget-enforce"><span>超限时硬拦截（429）</span></label>
+            <button class="btn" type="submit">保存</button>
+          </form>
+          <div id="budget-result" class="result"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><b>/metrics 摘要</b><span class="hint">原始文本，截取前 60 行</span></div>
+        <pre class="metrics" id="metrics-box">加载中…</pre>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<div class="modal" id="modal-key" hidden>
+  <div class="modal-card">
+    <h2>API Key</h2>
+    <p class="muted">网页登录用 cookie，不需要填这里。此处的 key 仅用于脚本或第三方客户端调用，存在本机 localStorage，请求时放在 <code>X-API-Key</code> 头。</p>
+    <input class="input" id="key-input" type="password" placeholder="粘贴 key，留空表示不带鉴权头">
+    <div class="modal-actions">
+      <button class="btn ghost" id="key-clear">清除</button>
+      <button class="btn" id="key-save">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="auth" id="auth-screen" hidden>
+  <form class="auth-card" id="auth-form">
+    <div class="auth-brand"><span class="mark">◈</span> DeepRAG</div>
+    <p class="auth-sub">历史记录按账号隔离，登录后才能查看自己的记录。</p>
+    <div class="auth-tabs">
+      <button type="button" class="auth-tab active" data-mode="login">登录</button>
+      <button type="button" class="auth-tab" data-mode="register">注册</button>
+    </div>
+    <label class="field"><span>用户名</span>
+      <input class="input" id="auth-user" autocomplete="username" placeholder="3–32 位字母、数字、下划线" required>
+    </label>
+    <label class="field"><span>密码</span>
+      <input class="input" id="auth-pass" type="password" autocomplete="current-password" placeholder="至少 8 位" required>
+    </label>
+    <p class="auth-error" id="auth-error" hidden></p>
+    <button class="btn auth-submit" id="auth-submit" type="submit">登录</button>
+    <p class="auth-note">账号仅存本机 data/users.json，密码以 PBKDF2 加盐哈希保存。</p>
+  </form>
+</div>
+
+<aside class="drawer" id="drawer" hidden>
+  <div class="drawer-head">
+    <b>模型与检索设置</b>
+    <button class="iconbtn" id="drawer-close" title="关闭">✕</button>
+  </div>
+
+  <div class="drawer-sec">
+    <div class="drawer-title">模型</div>
+    <label class="field"><span>后端</span><select class="input" id="set-backend"></select></label>
+    <label class="field"><span>模型（只列 30B 以上）</span><select class="input" id="set-model"></select></label>
+    <label class="check"><input type="checkbox" id="set-small-models"> 显示 30B 以下小模型（仅限简单问题，10s 内且准确率 95%+ 才可接受）</label>
+    <p class="hint" id="set-chain">—</p>
+    <div class="row">
+      <button class="btn small" id="set-llm-save">应用</button>
+      <span class="hint" id="set-llm-note">切换是全局的，立即影响后续请求</span>
+    </div>
+  </div>
+
+  <div class="drawer-sec">
+    <div class="drawer-title">速度档</div>
+    <div class="profiles" id="set-profiles"></div>
+    <p class="hint" id="set-profile-note">快速档跳过事实校验，答案会标注"未校验"，不伪造通过。</p>
+  </div>
+
+  <div class="drawer-sec">
+    <div class="drawer-title">检索</div>
+    <label class="field"><span>检索模式</span>
+      <select class="input" id="set-mode">
+        <option value="enhanced">enhanced（多路召回）</option>
+        <option value="hybrid">hybrid（BM25 + 向量）</option>
+        <option value="agentic">agentic（工具路由）</option>
+      </select>
+    </label>
+    <label class="switch"><input type="checkbox" id="set-reranker"><span>启用 Reranker 精排</span></label>
+    <div class="row"><button class="btn small" id="set-runtime-save">应用</button></div>
+  </div>
+
+  <div class="drawer-sec">
+    <div class="drawer-title">说明</div>
+    <p class="hint" id="set-readonly">—</p>
+  </div>
+</aside>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
