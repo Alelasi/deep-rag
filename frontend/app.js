@@ -654,12 +654,29 @@ async function sendQuestion(question) {
 
 /* ── 队列 ─────────────────────────────────────────── */
 
+/* 队列切分：一段连续文字算一条问题。
+   只有「空行分隔」或者「每行都以问号结尾」才拆成多条，
+   否则粘进来的长文里每一处换行都会变成一次独立提问。 */
+function splitQueue(text) {
+  const raw = String(text == null ? "" : text).replace(/\r\n?/g, "\n");
+  const paras = raw.split(/\n[ \t]*\n/).map((s) => s.trim()).filter(Boolean);
+  if (paras.length > 1) return paras;
+  const lines = raw.split("\n").map((s) => s.trim()).filter(Boolean);
+  if (lines.length > 1 && lines.every((l) => /[？?]\s*$/.test(l))) return lines;
+  return lines.length ? [lines.join("\n")] : [];
+}
+
 function dedupeQueue(lines) {
   const kept = [], merged = [];
   for (const raw of lines) {
     const q = raw.trim();
     if (!q) continue;
-    const hit = kept.find((k) => similarity(k, q) >= 0.8 || (q.length > 6 && (k.includes(q) || q.includes(k))));
+    // 去重只针对短问句；成段的正文各自独立，撞上一个相同短语不算重复
+    const short = q.length <= 60;
+    const hit = short
+      ? kept.find((k) => k.length <= 60 && (similarity(k, q) >= 0.8 ||
+          (q.length > 6 && (k.includes(q) || q.includes(k)))))
+      : null;
     if (hit) merged.push({ from: q, into: hit });
     else kept.push(q);
   }
@@ -667,7 +684,7 @@ function dedupeQueue(lines) {
 }
 
 function renderQueuePreview() {
-  const { kept, merged } = dedupeQueue($("#queue-input").value.split("\n"));
+  const { kept, merged } = dedupeQueue(splitQueue($("#queue-input").value));
   $("#queue-note").textContent = merged.length ? `${kept.length} 条待跑，${merged.length} 条判为重复已合并` : `${kept.length} 条待跑`;
   $("#queue-list").innerHTML =
     merged.map((m) => `<div class="qitem"><span class="st">合并</span><span class="t">${esc(m.from)} → ${esc(m.into)}</span></div>`).join("") +
@@ -675,7 +692,7 @@ function renderQueuePreview() {
 }
 
 async function runQueue() {
-  const { kept } = dedupeQueue($("#queue-input").value.split("\n"));
+  const { kept } = dedupeQueue(splitQueue($("#queue-input").value));
   if (!kept.length) return toast("队列为空");
   if (state.busy) return toast("先等当前查询结束");
   $("#queue-run").disabled = true;

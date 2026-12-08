@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark light">
 <title>DeepRAG · 知识检索台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f3b73'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='%23fff'%3E%E2%97%88%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261208c">
 </head>
 <body>
 <div class="app" id="app">
@@ -89,9 +89,9 @@
       <div class="queue-panel" id="queue-panel" hidden>
         <div class="qp-head">
           <b>批量队列</b>
-          <span class="hint">每行一问；高度相似的问题会自动合并并提示</span>
+          <span class="hint">整段文字算一条；空行分隔多个问题（或每行都以问号结尾）</span>
         </div>
-        <textarea id="queue-input" rows="5" placeholder="牛顿第二定律为什么是 F=ma？&#10;通货膨胀对普通人意味着什么？&#10;复利和单利的差别有多大？"></textarea>
+        <textarea id="queue-input" rows="6" placeholder="牛顿第二定律为什么是 F=ma？&#10;&#10;通货膨胀对普通人意味着什么？&#10;&#10;复利和单利的差别有多大？"></textarea>
         <div class="qp-actions">
           <button class="btn" id="queue-run">开始跑</button>
           <button class="btn ghost" id="queue-clear">清空</button>
@@ -329,6 +329,6 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="app.js"></script>
+<script src="app.js?v=20261208c"></script>
 </body>
 </html>
