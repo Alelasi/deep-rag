@@ -209,7 +209,12 @@ async function logout() {
 async function refreshStatus() {
   try {
     const h = await api("/health", { auth: false });
-    setPill("#pill-health", "ok", "在线");
+    // 延迟哨兵自动降载时，这里直接说清楚，别让人以为是模型变笨了
+    if (h.degraded && h.degraded.degraded) {
+      setPill("#pill-health", "warn", "降载中");
+    } else {
+      setPill("#pill-health", "ok", "在线");
+    }
     $("#ver").textContent = "v" + (h.version || "—");
     $("#side-auth").textContent = h.auth_enabled ? "API Key" : "开发模式";
   } catch (_) {

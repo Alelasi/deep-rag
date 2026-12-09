@@ -72,6 +72,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Str
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from src.reliability import latency_guard
 from src.config import (
     ENABLE_AGENTIC_RAG,
     ENABLE_SELF_RAG_LOOP,
@@ -760,7 +761,31 @@ async def health():
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "uptime_seconds": int(time.time() - START_TIME),
         "auth_enabled": is_auth_enabled(),
+        "degraded": latency_guard.snapshot(),
     }
+
+
+@app.post("/admin/cache/unload")
+async def unload_caches():
+    """把常驻内存的 BM25 与文档缓存放掉。
+
+    11 万块的 BM25 缓存一百多 MB，闲置时占着不划算；下次查询会重新读盘，
+    首次慢几秒，之后照常。用于内存吃紧时手动让路。
+    """
+    import gc
+
+    from src.retrieval import cache as _cache
+
+    removed = []
+    with _cache._cache_lock:
+        for k in list(_cache._bm25_cache):
+            _cache._bm25_cache.pop(k, None)
+            removed.append(f"bm25:{k}")
+        for k in list(_cache._doc_cache):
+            _cache._doc_cache.pop(k, None)
+            removed.append(f"docs:{k}")
+    gc.collect()
+    return {"ok": True, "removed": removed, "hint": "下次查询会重新从磁盘加载"}
 
 
 @app.get("/version")
@@ -1526,6 +1551,10 @@ def query_stream(req: QueryRequest, request: Request, user: str = Depends(requir
     _enforce_budget_or_429(request_id="", client=client)
 
     profile = _PROFILE_PRESETS.get((req.profile or "balanced").lower(), _PROFILE_PRESETS["balanced"])
+    # 最近连续变慢时自动降到最省的一档；显式选精准的不动，那是用户在拿速度换质量
+    auto_downgraded = latency_guard.is_degraded() and (req.profile or "balanced").lower() != "precise"
+    if auto_downgraded:
+        profile = _PROFILE_PRESETS["fast"]
     top_k = int(req.top_k or profile["top_k"])
 
     def sse(obj: Dict[str, Any]) -> str:
@@ -1533,8 +1562,9 @@ def query_stream(req: QueryRequest, request: Request, user: str = Depends(requir
 
     def event_stream():
         t0 = time.time()
-        yield sse({"type": "accepted", "profile": req.profile or "balanced",
-                   "top_k": top_k, "collection": req.collection_name})
+        yield sse({"type": "accepted", "profile": "fast" if auto_downgraded else (req.profile or "balanced"),
+                   "top_k": top_k, "collection": req.collection_name,
+                   "degraded": auto_downgraded})
         try:
             if warnings:
                 yield sse({"type": "warning", "content": warnings})
@@ -1568,6 +1598,7 @@ def query_stream(req: QueryRequest, request: Request, user: str = Depends(requir
             # 先落历史再发收尾事件：客户端收到 done 后立刻断开时，生成器可能被取消，
             # 写在两个 yield 之后的历史就会丢（"为什么没有历史记录"的直接成因之一）。
             _persist_history(question, final, payload["mode"], user)
+            latency_guard.record(time.time() - t0)
             yield sse(payload)
             yield sse({"type": "done", "request_id": payload["request_id"], "mode": payload["mode"]})
 
