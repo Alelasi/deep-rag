@@ -391,9 +391,15 @@ def _build_cerebras(temp: float) -> Any:
 
 
 def _build_openrouter(temp: float) -> Any:
-    # OpenRouter：免费模型聚合，20RPM/50RPD
-    # 推荐模型：meta-llama/llama-3.3-70b-instruct:free, openai/gpt-oss-20b:free
-    model = LLM_MODEL or "meta-llama/llama-3.3-70b-instruct:free"
+    # OpenRouter：免费模型聚合，20RPM/50RPD。
+    # 2026-12-10 实测 meta-llama/llama-3.3-70b-instruct:free 已下架（404），
+    # 换成同日实测可用的 nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free。
+    default = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+    model = LLM_MODEL or default
+    # .env 的 LLM_MODEL=glm-4.7-flash 是智谱裸名，OpenRouter 上不存在；
+    # 只认带 / 或 : 的模型 ID，其余一律回落到免费模型。
+    if "/" not in model:
+        model = default
     return _build_openai_compatible(
         "openrouter", temp, model, OPENROUTER_API_KEY, "https://openrouter.ai/api/v1"
     )
@@ -429,22 +435,16 @@ def _resolve_backend(backend: str) -> str:
     if backend != "auto":
         return backend
 
-    # auto: 2026-07-18 免费模型实测后优先「快+稳」
-    # Cerebras GPT-OSS-120B 综合分最高(~805ms) → Groq 8B → Silicon → Zhipu
+    # auto: 2026-12-10 实测 Cerebras 402、Groq 401、SiliconFlow 402，三档已不可用，
+    # 优先级改为 Zhipu → OpenRouter。要用被摘除的档位请显式设 LLM_BACKEND。
     if ANTHROPIC_API_KEY:
         return "anthropic"
-    if CEREBRAS_API_KEY:
-        return "cerebras"  # 吞吐+质量最佳免费档
-    if GROQ_API_KEY:
-        return "groq"  # 高 RPM + 低延迟
-    if SILICONFLOW_API_KEY:
-        return "siliconcloud"
     if ZHIPU_API_KEY:
         return "zhipu"
-    if OPENAI_API_KEY:
-        return "openai"
     if OPENROUTER_API_KEY:
         return "openrouter"
+    if OPENAI_API_KEY:
+        return "openai"
     if LLM_MODEL and (
         LLM_MODEL.startswith("google/")
         or LLM_MODEL.startswith("qwen/")
@@ -465,33 +465,14 @@ def _resolve_backend(backend: str) -> str:
 def _build_runtime_failover(temp: float, primary_llm: Any) -> Any:
     """为 cerebras 主后端构建「运行时故障转移」门面。
 
-    链：Cerebras（已构建实例）→ SiliconFlow → Groq → Zhipu。
-    仅在 invoke/stream 抛错（1009 country_banned / 403 / 代理 / 超时等）时切换，
-    切换后保持新后端，避免反复超时。详见 src/llm/failover.py。
+    链：Cerebras（已构建实例）→ Zhipu → OpenRouter 免费模型。
+    2026-12-10 实测 SiliconFlow（402 余额不足）与 Groq（401 key 失效）不可用，
+    已从链上摘除。仅在 invoke/stream 抛错时切换，切换后保持新后端。
+    详见 src/llm/failover.py。
     """
     from .llm.failover import RuntimeFailoverLLM
 
     chain: list = [("cerebras", lambda: primary_llm)]
-    if SILICONFLOW_API_KEY:
-        chain.append(
-            (
-                "siliconcloud",
-                lambda: _build_openai_compatible(
-                    "siliconcloud", temp, "THUDM/GLM-Z1-9B-0414",
-                    SILICONFLOW_API_KEY, "https://api.siliconflow.cn/v1",
-                ),
-            )
-        )
-    if GROQ_API_KEY:
-        chain.append(
-            (
-                "groq",
-                lambda: _build_openai_compatible(
-                    "groq", temp, "llama-3.1-8b-instant",
-                    GROQ_API_KEY, "https://api.groq.com/openai/v1",
-                ),
-            )
-        )
     if ZHIPU_API_KEY:
         chain.append(
             (
@@ -499,6 +480,17 @@ def _build_runtime_failover(temp: float, primary_llm: Any) -> Any:
                 lambda: _build_openai_compatible(
                     "zhipu", temp, "glm-4-flash",
                     ZHIPU_API_KEY, "https://open.bigmodel.cn/api/paas/v4",
+                ),
+            )
+        )
+    if OPENROUTER_API_KEY:
+        chain.append(
+            (
+                "openrouter",
+                lambda: _build_openai_compatible(
+                    "openrouter", temp,
+                    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+                    OPENROUTER_API_KEY, "https://openrouter.ai/api/v1",
                 ),
             )
         )
@@ -637,8 +629,8 @@ def get_llm(temperature: float = None) -> Optional[Any]:
 def get_llm_with_fallback(temperature: float = None):
     """多LLM降级（2026-07-18 免费模型实测，v2.9.x 升级为运行时故障转移）
 
-    链：主后端 → Cerebras gpt-oss-120b → Groq llama-3.1-8b
-        → Silicon GLM-Z1-9B → Zhipu glm-4-flash → Ollama → 规则
+    链：主后端 → Zhipu glm-4-flash → OpenRouter 免费模型 → Ollama → 规则。
+    2026-12-10 摘除 Cerebras / Groq / SiliconFlow：实测 402 / 401 / 402。
 
     用于 Agent / 评测联网回退，避免单家 429 全挂。
     主后端为 cerebras 时，get_llm() 已返回运行时降级门面，直接复用；
@@ -658,43 +650,8 @@ def get_llm_with_fallback(temperature: float = None):
     from langchain_openai import ChatOpenAI
 
     # 有序候选：(name, enabled, factory)
+    # 2026-12-10 实测 Cerebras 402、SiliconFlow 402、Groq 401，三条路径已失效，摘除。
     chain = []
-    if CEREBRAS_API_KEY and primary != "cerebras":
-        chain.append(
-            (
-                "cerebras",
-                lambda: ChatOpenAI(
-                    model="gpt-oss-120b",
-                    temperature=temp,
-                    api_key=CEREBRAS_API_KEY,
-                    base_url="https://api.cerebras.ai/v1",
-                ),
-            )
-        )
-    if GROQ_API_KEY and primary != "groq":
-        chain.append(
-            (
-                "groq",
-                lambda: ChatOpenAI(
-                    model="llama-3.1-8b-instant",
-                    temperature=temp,
-                    api_key=GROQ_API_KEY,
-                    base_url="https://api.groq.com/openai/v1",
-                ),
-            )
-        )
-    if SILICONFLOW_API_KEY and primary not in ("siliconcloud", "silicon"):
-        chain.append(
-            (
-                "siliconcloud",
-                lambda: ChatOpenAI(
-                    model="THUDM/GLM-Z1-9B-0414",
-                    temperature=temp,
-                    api_key=SILICONFLOW_API_KEY,
-                    base_url="https://api.siliconflow.cn/v1",
-                ),
-            )
-        )
     if ZHIPU_API_KEY and primary != "zhipu":
         chain.append(
             (
@@ -704,6 +661,18 @@ def get_llm_with_fallback(temperature: float = None):
                     temperature=temp,
                     api_key=ZHIPU_API_KEY,
                     base_url="https://open.bigmodel.cn/api/paas/v4",
+                ),
+            )
+        )
+    if OPENROUTER_API_KEY and primary != "openrouter":
+        chain.append(
+            (
+                "openrouter",
+                lambda: ChatOpenAI(
+                    model="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+                    temperature=temp,
+                    api_key=OPENROUTER_API_KEY,
+                    base_url="https://openrouter.ai/api/v1",
                 ),
             )
         )
