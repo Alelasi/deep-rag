@@ -482,8 +482,18 @@ function turnParts(turn) {
 function credibilityBanner(p, cites) {
   const bits = [];
   let kind = "ok", title = "有据可查";
+  const relevant = Number(p.relevant_count ?? -1);
+  const hasRelevant = relevant > 0;
   if (p.no_knowledge) { kind = "bad"; title = "没有知识库依据"; bits.push("检索未命中可引用片段，答案不能当作有据结论。"); }
   else if (p.used_mock_web) { kind = "warn"; title = "联网兜底为占位数据"; bits.push("Web 结果不可用，可信度低于正常链路。"); }
+  else if (!hasRelevant) {
+    // 相关片段 0 时仍可能用存疑片段生成并抽出引用，此时不能冒充「有据可查」。
+    kind = "warn";
+    title = cites.length ? "依据存疑" : "没有知识库依据";
+    bits.push(cites.length
+      ? "文档评分没有命中明确相关片段，答案只依据存疑片段生成，不能当作有据结论。"
+      : "检索未命中可引用片段，答案不能当作有据结论。");
+  }
   if (p.fact_check_skipped) {
     kind = kind === "ok" ? "warn" : kind;
     if (title === "有据可查") title = "未做事实校验";
@@ -495,8 +505,9 @@ function credibilityBanner(p, cites) {
   }
   const hs = Number(p.hallucination_score || 0);
   if (!p.fact_check_skipped && hs >= 0.6 && kind === "ok") { kind = "warn"; title = "幻觉风险偏高"; }
-  bits.push(`引用 ${cites.length} 条 · 相关片段 ${p.relevant_count || 0} 个 · ` +
-    (p.fact_check_skipped ? "校验：跳过" : `幻觉分 ${hs.toFixed(2)}`));
+  const scoreNote = (!hasRelevant && !p.fact_check_skipped) ? "（基于存疑片段，不能视为 0 风险）" : "";
+  bits.push(`引用 ${cites.length} 条 · 相关片段 ${Math.max(relevant, 0)} 个 · ` +
+    (p.fact_check_skipped ? "校验：跳过" : `幻觉分 ${hs.toFixed(2)}${scoreNote}`));
   return `<div class="banner" data-kind="${kind}"><div><b>${esc(title)}</b><span class="b-sub">${bits.join(" ")}</span></div></div>`;
 }
 

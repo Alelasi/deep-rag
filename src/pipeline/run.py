@@ -674,21 +674,26 @@ def _precision_re_search(question: str, conflict_points: list[str],
             if USE_QDRANT:
                 # Qdrant: 从检索器获取所有文档
                 try:
-                    scroll = indexer.retriever.client.scroll(
-                        collection_name=indexer.collection_name,
-                        limit=10000,
-                        with_payload=True,
-                        with_vectors=False,
-                    )
-                    for point in scroll[0]:
-                        payload = point.payload or {}
-                        bm25_docs.append({
-                            "doc_id": payload.get("doc_id", str(point.id)),
-                            "content": payload.get("content", ""),
-                            "source": payload.get("source", ""),
-                            "page": payload.get("page", 0),
-                            "metadata": payload,
-                        })
+                    offset = None
+                    while True:
+                        pts, offset = indexer.retriever.client.scroll(
+                            collection_name=indexer.collection_name,
+                            limit=10000,
+                            offset=offset,
+                            with_payload=True,
+                            with_vectors=False,
+                        )
+                        for point in pts:
+                            payload = point.payload or {}
+                            bm25_docs.append({
+                                "doc_id": payload.get("doc_id", str(point.id)),
+                                "content": payload.get("content", ""),
+                                "source": payload.get("source", ""),
+                                "page": payload.get("page", 0),
+                                "metadata": payload,
+                            })
+                        if offset is None:
+                            break
                 except Exception as e:
                     _log.warning(f"[Qdrant] 文档读取失败: {e}")
             else:
@@ -829,21 +834,26 @@ def precision_query(question: str, collection_name: str = "default",
             if USE_QDRANT:
                 # Qdrant: 从检索器获取所有文档
                 try:
-                    scroll = indexer.retriever.client.scroll(
-                        collection_name=indexer.collection_name,
-                        limit=10000,
-                        with_payload=True,
-                        with_vectors=False,
-                    )
-                    for point in scroll[0]:
-                        payload = point.payload or {}
-                        bm25_docs.append({
-                            "doc_id": payload.get("doc_id", str(point.id)),
-                            "content": payload.get("content", ""),
-                            "source": payload.get("source", ""),
-                            "page": payload.get("page", 0),
-                            "metadata": payload,
-                        })
+                    offset = None
+                    while True:
+                        pts, offset = indexer.retriever.client.scroll(
+                            collection_name=indexer.collection_name,
+                            limit=10000,
+                            offset=offset,
+                            with_payload=True,
+                            with_vectors=False,
+                        )
+                        for point in pts:
+                            payload = point.payload or {}
+                            bm25_docs.append({
+                                "doc_id": payload.get("doc_id", str(point.id)),
+                                "content": payload.get("content", ""),
+                                "source": payload.get("source", ""),
+                                "page": payload.get("page", 0),
+                                "metadata": payload,
+                            })
+                        if offset is None:
+                            break
                 except Exception as e:
                     _log.warning(f"[Qdrant] 文档读取失败: {e}")
             else:
