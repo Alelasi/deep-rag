@@ -4,10 +4,10 @@
 若依赖缺失 → 该模块 import 失败 → 不注册 → supported_exts() 自动缩小，
 调用方无需任何 try/except。
 
-契约（W0 冻结，W1-B 只新增 parsers/ 下的具体解析器模块，不改本文件）：
+注册表契约：
 - 解析器模块在自身 import 期调用 ``register([".pdf"], parse)`` 完成注册。
 - 解析函数签名为 ``Callable[[Path], list[ParsedBlock]]``。
-- 新增解析器需把模块名加进 ``_CANDIDATE_MODULES``（本文件唯一需要改动之处）。
+- 新增解析器需把模块名加进 ``_CANDIDATE_MODULES``。
 
 本模块**零项目内依赖**（只依赖标准库），避免与 retrieval 包形成 import 环。
 """
@@ -117,7 +117,7 @@ def parse_file(path: Path) -> list[ParsedBlock]:
     return blocks
 
 
-# 候选解析器模块名单（W0 写死）。缺依赖的模块 import 失败属正常状态，只 log.info。
+# 候选解析器模块名单。缺依赖的模块 import 失败属正常状态，只 log.info。
 _CANDIDATE_MODULES = ["plain", "markdown", "pdf", "docx", "xlsx", "pptx"]
 
 

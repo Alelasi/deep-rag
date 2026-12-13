@@ -9,7 +9,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from src.state import GradedDocument, Citation  # noqa: F401  (Citation 保留导出，供既有 import 使用)
 from src.llm.rate_limiter import retry_with_backoff
 from src.retrieval.cache import make_llm_cache_key, get_cached_llm_response, set_cached_llm_response
-# W2-B: 引用提取收口到独立纯函数模块（[n] 标记映射，替代脆弱的文件名匹配）
+# 引用提取收口到独立纯函数模块（[n] 标记映射，替代脆弱的文件名匹配）
 from src.agents.citation_extractor import (
     extract_citations,
     format_context_with_markers,
@@ -64,7 +64,7 @@ except Exception:
 
 logger = get_logger(__name__)
 
-# === 代号M改进：鲁棒性辅助（不改动公开 API）===
+# === 鲁棒性辅助（不改动公开 API）===
 
 # 上下文/历史预算（字符级安全上限，避免拼接出超长非法 prompt）
 _MAX_CONTEXT_CHARS = 6000
@@ -112,9 +112,8 @@ def _cfg(name: str, default: Any) -> Any:
         return default
 
 
-# W2-B: 无论走 PromptBuilder 模板还是硬编码 fallback，都在 system message 尾部追加这段引用要求。
-# 折中原因：PromptBuilder 走外部模板文件（不在本次可写白名单内），无法直接改模板，
-# 因此以"追加指令"的方式保证两条 prompt 路径都拿到统一的 [n] 标记约定。
+# 无论走 PromptBuilder 模板还是硬编码 fallback，都在 system message 尾部追加统一引用要求，
+# 保证两条 prompt 路径都具备一致的 [n] 标记约定。
 _CITATION_INSTRUCTION = """
 【引用标注要求（最高优先级）】
 - 参考文档以 [1] [2] [3] 编号给出，编号写在每篇文档头部（形如 "[1] 来源: xxx.md, 第3块"）。
@@ -182,10 +181,9 @@ def _build_system_prompt_with_templates() -> str:
 
 
 def _get_system_prompt() -> str:
-    """获取SYSTEM_PROMPT（v2.9: 优先从PromptManager加载，v2.9.2: 五要素模板）
+    """获取SYSTEM_PROMPT（优先五要素模板，降级 PromptManager / 硬编码）
 
-    W2-B: 三条来源（五要素模板 / PromptManager 外部模板 / 硬编码 fallback）统一在出口处
-    追加 ``_CITATION_INSTRUCTION``，保证 LLM 一定知道要用 [n] 标注引用。
+    三条来源统一在出口处追加 ``_CITATION_INSTRUCTION``，保证输出严格使用 [n] 标注引用。
     """
     # 优先使用五要素模板
     if _prompt_templates_available:
@@ -223,9 +221,8 @@ def generate_answer(
     prior_context: str = "",
     expect_json: bool = False,
 ) -> dict:
-    """基于相关文档生成带引用的回答（v2.8：缓存 + 限流重试；v2.9.3：多轮 prior_context）
+    """基于相关文档生成带引用的回答（缓存 + 限流重试 + 多轮 prior_context）
 
-    代号M改进：
     - 输入空值/越界保护，长上下文安全截断（_safe_truncate / _clean_docs）
     - LLM 不可用结构化降级（保留已检索证据，附 reason 字段）
     - expect_json=True 时做 JSON 解析兜底，解析失败返回可读错误而非冒泡
@@ -253,11 +250,9 @@ def generate_answer(
         cached = get_cached_llm_response(cache_key)
         if cached is not None:
             answer = cached
-            # W2-B: 缓存里只存了答案字符串（set_cached_llm_response 的既有契约，
-            # 改成存编号映射会让线上已有缓存条目全部失效，且 cache 模块不在本次可写范围），
-            # 因此这里用 _select_context_docs 以**同样的排序规则**重建编号映射；
-            # 缓存 key 已包含 question + top-3 文档内容预览，文档集合基本一致，
-            # 万一顺序有偏差，hybrid 模式的 filename / fallback 回落也能兜底。
+            # 缓存里只存了答案字符串，因此用 _select_context_docs 以相同排序重建编号映射；
+            # 缓存 key 已包含 question + top-3 文档内容预览，文档集合一致；
+            # 若存在顺序微差，hybrid 模式的 filename / fallback 回落也可兜底。
             cached_docs = _select_context_docs(relevant_docs)
             _, numbered_docs = format_context_with_markers(
                 cached_docs,
@@ -274,8 +269,7 @@ def generate_answer(
     if llm is None:
         return generate_answer_offline(question, relevant_docs)
 
-    # v2.8.1: 只取top-K相关文档（v2.9.1: 用PromptCompressor替代粗暴截断）
-    # W2-B: 排序规则抽到 _select_context_docs，与缓存命中路径共用
+    # 取 top-K 相关文档（与缓存命中路径共用 _select_context_docs 排序）
     sorted_docs = _select_context_docs(relevant_docs)
     max_tokens = int(_cfg("GEN_CONTEXT_MAX_TOKENS", 400))
 
@@ -291,7 +285,7 @@ def generate_answer(
     except Exception as e:
         logger.warning(f"[Generator] 上下文压缩失败，降级为原始截断: {e}")
 
-    # W2-B: 统一构造带 [1] [2] 编号的上下文 + 编号→doc 映射表（citations 的唯一依据）
+    # 统一构造带 [1] [2] 编号的上下文与编号→doc 映射表（citations 唯一依据）
     context, numbered_docs = format_context_with_markers(
         sorted_docs,
         max_docs=len(sorted_docs),
@@ -311,7 +305,7 @@ def generate_answer(
 每个事实性断言后必须标注引用编号（如 ...[1] 或 ...[1][2]），只能使用上面出现过的编号。
 若文档含明确功能堆栈（如 INTJ: Ni-Te-Fi-Se），【直接回答】必须原样使用该顺序，禁止与【一致性硬约束】矛盾。"""
 
-    # W2-B: SYSTEM_PROMPT 出口已统一追加 [n] 引用要求，这里只再兜一次（幂等）
+    # 出口处幂等补齐 [n] 引用格式要求
     system_content = _with_citation_instruction(SYSTEM_PROMPT)
     if prior_context:
         system_content = system_content + "\n\n" + prior_context[:800]
@@ -383,9 +377,14 @@ def generate_answer(
         else:
             # 其他后端用 langchain
             response = llm.invoke(messages)
-            content = response.content
-            if not content or len(content.strip()) < 5:
-                content = "模型未返回有效内容。"
+            content = (getattr(response, "content", None) or "").strip()
+            if len(content) < 5:
+                rc = ((getattr(response, "additional_kwargs", None) or {}).get("reasoning_content") or "").strip()
+                if len(rc) >= 5:
+                    lines = [l.strip() for l in rc.splitlines() if l.strip()]
+                    content = "\n".join(lines[-3:])
+            if len(content) < 5:
+                raise ValueError("empty_llm_response")
             return content
 
     try:
@@ -402,7 +401,7 @@ def generate_answer(
     # v2.7: 缓存LLM响应
     set_cached_llm_response(cache_key, answer)
 
-    # W2-B: 提取引用（answer 仍为字符串）——[n] 标记映射优先，hybrid 下自动回落 filename / top-1
+    # 提取引用（[n] 标记映射优先，hybrid 下自动回落 filename / top-1）
     citations = extract_citations(
         answer, numbered_docs, mode=str(_cfg("CITATION_MODE", "hybrid"))
     )
@@ -448,7 +447,7 @@ def generate_answer_offline(question: str, relevant_docs: list[GradedDocument]) 
     stopwords = {"的", "是", "了", "在", "我", "有", "和", "就", "不", "人", "都", "一", "一个", "上", "也", "很", "到", "说", "要", "去", "你", "会", "着", "没有", "看", "好", "自己", "这", "那"}
     question_keywords = question_keywords - stopwords
 
-    # W2-B: 离线路径同样建立编号映射，保证降级答案不会「零引用」
+    # 离线路径同样建立编号映射，保证降级答案可追溯来源
     _, numbered_docs = format_context_with_markers(
         sorted_docs,
         max_docs=len(sorted_docs),
@@ -495,8 +494,7 @@ def generate_answer_offline(question: str, relevant_docs: list[GradedDocument]) 
         ]
 
     answer = "".join(answer_parts)
-    # W2-B: 离线答案里已含 [n] 清单 → marker 命中；万一被裁掉，hybrid 会回落到 top-1 fallback，
-    # 保证降级路径不返回空 citations（method 字段标注置信度来源）。
+    # 离线答案含 [n] 清单时优先按 marker 映射；否则 hybrid 自动回落到 top-1
     citations = extract_citations(answer, numbered_docs, mode="hybrid")
 
     logger.info(f"[Generator] 离线生成完成 (citations={len(citations)})")
@@ -521,7 +519,7 @@ def generate_answer_stream(
     prior_context = (prior_context or "").strip()
     prior_context = _safe_truncate(prior_context, _MAX_PRIOR_CHARS)
     relevant_docs = _clean_docs(relevant_docs)
-    # W2-B: 流式路径同样用 [n] 编号头，保证前端拿到的标记与非流式一致（保留原有相关度提示）
+    # 流式路径同样使用 [n] 编号头，确保与非流式输出格式一致（保留相关度提示）
     def _stream_body(doc: dict, _idx: int) -> str:
         """流式路径的单篇文档格式化回调（交给 format_context_with_markers 调用）。
 
@@ -563,23 +561,49 @@ def generate_answer_stream(
         HumanMessage(content=prompt),
     ]
 
+    yielded_chars = 0
+    reasoning_parts: list[str] = []
     try:
         for chunk in llm.stream(messages):
-            if chunk.content:
-                yield chunk.content
+            part = getattr(chunk, "content", None) or ""
+            if part:
+                yielded_chars += len(part)
+                yield part
+            else:
+                rc = (getattr(chunk, "additional_kwargs", None) or {}).get("reasoning_content")
+                if rc:
+                    reasoning_parts.append(str(rc))
+        if yielded_chars > 0:
+            return
+        # 流式正常结束但未产出任何正文：先尝试从 reasoning_content 捞末尾结论，再回退非流式与离线摘要
+        if reasoning_parts:
+            tail = [l.strip() for l in "".join(reasoning_parts).splitlines() if l.strip()]
+            if tail:
+                ans = "\n".join(tail[-3:])
+                yield ans
+                return
+        logger.warning("[Generator] 流式响应无正文输出，尝试非流式与离线兜底")
     except Exception as e:
         # 流式偶发失败（如 Windows 下 httpx/anyio 在 Streamlit 线程上下文里
-        # 触发 [Errno 22] Invalid argument）时，回退到非流式调用，保证用户一定能拿到答案。
+        # 触发 [Errno 22] Invalid argument）时，回退到非流式或离线兜底，保证不产出空答案。
         logger.error(f"[Generator] 流式生成失败，回退非流式: {e}")
-        try:
-            resp = llm.invoke(messages)
-            fallback = getattr(resp, "content", None) or str(resp)
-            if fallback:
-                yield fallback
-                return
-        except Exception as e2:
-            logger.error(f"[Generator] 非流式回退也失败: {e2}")
-        yield f"（生成中断：{type(e).__name__}）"
+
+    try:
+        resp = llm.invoke(messages)
+        fallback = (getattr(resp, "content", None) or "").strip()
+        if not fallback:
+            rc = ((getattr(resp, "additional_kwargs", None) or {}).get("reasoning_content") or "").strip()
+            if rc:
+                lines = [l.strip() for l in rc.splitlines() if l.strip()]
+                fallback = "\n".join(lines[-3:])
+        if fallback:
+            yield fallback
+            return
+    except Exception as e2:
+        logger.error(f"[Generator] 非流式回退也失败: {e2}")
+
+    offline = generate_answer_offline(question, relevant_docs)
+    yield offline["answer"]
 
 
 # === v2.8.3: 直接回答（跳过RAG的闲聊/常识问题）===
@@ -637,18 +661,24 @@ def generate_direct_answer_stream(question: str) -> Generator[str, None, None]:
         HumanMessage(content=question),
     ]
 
+    yielded_chars = 0
     try:
         for chunk in llm.stream(messages):
-            if chunk.content:
-                yield chunk.content
+            part = getattr(chunk, "content", None) or ""
+            if part:
+                yielded_chars += len(part)
+                yield part
+        if yielded_chars > 0:
+            return
     except Exception as e:
         logger.error(f"[Generator] 流式生成失败，回退非流式: {e}")
-        try:
-            resp = llm.invoke(messages)
-            fallback = getattr(resp, "content", None) or str(resp)
-            if fallback:
-                yield fallback
-                return
-        except Exception as e2:
-            logger.error(f"[Generator] 非流式回退也失败: {e2}")
-        yield f"（生成中断：{type(e).__name__}）"
+
+    try:
+        resp = llm.invoke(messages)
+        fallback = (getattr(resp, "content", None) or "").strip()
+        if fallback:
+            yield fallback
+            return
+    except Exception as e2:
+        logger.error(f"[Generator] 非流式回退也失败: {e2}")
+    yield "抱歉，当前模型未返回有效回答，请稍后重试。"

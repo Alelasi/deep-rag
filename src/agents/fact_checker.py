@@ -36,13 +36,13 @@ def _get_system_prompt() -> str:
 
 SYSTEM_PROMPT = _get_system_prompt()
 
-# === W2-B: 判定阈值与降级默认值（集中管理，避免散落魔法数字）===
+# === 判定阈值与降级默认值（集中管理，避免散落魔法数字）===
 
 # 幻觉分低于该值判定 passed（与 _FALLBACK_SYSTEM_PROMPT 里告知 LLM 的标准保持一致）
 PASS_THRESHOLD = 0.3
 # 校验不可用（LLM 异常 / 解析失败）时的保守幻觉分：不冤枉答案，但配合 confidence=0.0 标注"没检查成"
 UNAVAILABLE_SCORE = 0.2
-# hallucination_score 缺失时的兜底值（W2-A 的路由要读该字段，必须恒存在）
+# hallucination_score 缺失时的兜底值（路由层依赖该字段，必须恒存在）
 DEFAULT_SCORE = 0.2
 # 正常完成校验时的置信度；校验不可用时为 0.0
 CONFIDENCE_OK = 1.0
@@ -90,9 +90,9 @@ def _normalize_result(data: dict, *, confidence: float, reason: str = "") -> dic
 def check_facts(answer: str, source_docs: list[GradedDocument]) -> dict:
     """LLM事实校验
 
-    W2-B: LLM 不可用 / 解析失败时仍返回 ``passed=True``（避免误伤正常流程），
+    当 LLM 不可用或解析失败时仍返回 ``passed=True``（避免误伤正常流程），
     但附带 ``confidence=0.0`` 与 ``reason="check_unavailable"``，
-    让下游能区分「真的通过校验」和「压根没检查成」。
+    让下游能区分「真的通过校验」和「未完成校验」。
     """
     if not answer or not source_docs:
         return _normalize_result(
@@ -160,7 +160,7 @@ def check_facts(answer: str, source_docs: list[GradedDocument]) -> dict:
                         "unsupported_claims": [], "reasoning": "校验响应无法解析为 JSON，未实际完成校验"}
                 confidence, reason = CONFIDENCE_UNAVAILABLE, REASON_UNAVAILABLE
         except Exception as e2:
-            # W2-B: 不改成 passed=False（会误伤正常流程），但用 confidence=0.0 + reason 标注"没检查成"
+            # 不改成 passed=False（避免误伤正常流程），但用 confidence=0.0 + reason 标注未实际校验
             data = {"hallucination_score": UNAVAILABLE_SCORE, "unsupported_claims": [],
                     "reasoning": f"校验不可用（{type(e).__name__}/{type(e2).__name__}），默认放行但置信度为 0"}
             confidence, reason = CONFIDENCE_UNAVAILABLE, REASON_UNAVAILABLE

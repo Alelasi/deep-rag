@@ -54,7 +54,7 @@ When using DeepRAG in production:
 ### 1. API Keys and Secrets
 
 - **Never commit** API keys or secrets to version control
-- Use environment variables or secret management systems (e.g., AWS Secrets Manager, HashiCorp Vault)
+- Configure keys via local `.env` or environment variables
 - Rotate API keys regularly
 - Use different keys for development, staging, and production
 
@@ -106,20 +106,16 @@ We use the following tools to maintain security:
 
 - **Dependabot**: Automated dependency updates
 - **GitHub Security Advisories**: Vulnerability alerts
-- **Snyk**: Continuous security monitoring (optional)
 - **Bandit**: Python security linter
 
 ### Run Security Checks Locally:
 
 ```bash
 # Install security tools
-pip install bandit safety pip-audit
+pip install bandit pip-audit
 
 # Run Bandit (Python security linter)
 bandit -r src/ -ll
-
-# Check for known vulnerabilities
-safety check
 
 # Audit dependencies
 pip-audit
@@ -130,7 +126,6 @@ pip-audit
 - [OWASP Top 10](https://owasp.org/www-project-top-ten/)
 - [Python Security Best Practices](https://python.readthedocs.io/en/stable/library/security_warnings.html)
 - [Docker Security Best Practices](https://docs.docker.com/engine/security/)
-- [Kubernetes Security Best Practices](https://kubernetes.io/docs/concepts/security/)
 
 ##  Acknowledgments
 

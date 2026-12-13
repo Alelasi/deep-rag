@@ -1,10 +1,9 @@
 """Prompt Caching管理 — v2.9.2新增
 
-面试要点（04-14 KV Cache/Prompt Caching）：
-- KV Cache是「单次推理内」的优化（同一次生成的不同token之间复用）
-- Prompt Caching是「跨请求」的优化（不同请求之间复用相同前缀）
-- 核心原则：固定内容在前、动态内容在后
-- 缓存命中率监控是工程必备
+核心原则：
+- KV Cache用于单次推理内复用前缀token状态
+- Prompt Caching用于跨请求复用固定系统提示前缀（固定内容在前、动态内容在后）
+- 命中率统计用于持续监控缓存收益
 
 本模块提供：
 1. Prompt结构化管理（固定/动态分离）
@@ -13,7 +12,7 @@
 
 v3.0改进（缓存与限流统一抽象）：
 - 统计计数器加锁（线程安全）
-- 接入统一 CacheBackend 抽象（backend 参数，默认 MemoryBackend，预留 RedisBackend 钩子）
+- 接入统一 CacheBackend 抽象（backend 参数，默认 MemoryBackend）
 - 日志统一使用标准库 logging.getLogger(__name__)
 - 补充类型注解
 
@@ -39,7 +38,7 @@ import hashlib
 from typing import Optional, List, Dict, Any
 from dataclasses import dataclass, field
 
-from src.retrieval.cache import CacheBackend, MemoryBackend, RedisBackend
+from src.retrieval.cache import CacheBackend, MemoryBackend
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +86,7 @@ class PromptCacheManager:
     - OpenAI: 自动缓存（>1024 tokens）
 
     Args:
-        backend: 缓存后端（默认 MemoryBackend），预留 RedisBackend 钩子
+        backend: 缓存后端（默认 MemoryBackend，支持自定义持久化后端）
     """
 
     def __init__(self, backend: Optional[CacheBackend] = None):

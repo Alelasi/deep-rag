@@ -121,8 +121,6 @@ _LLM_CONFIG_KEYS = (
     "LLM_MODEL",
     "LLM_BASE_URL",
     "LLM_API_KEY",
-    "ENABLE_MODEL_ROUTING",
-    "MODEL_CANDIDATES",
 )
 
 
@@ -155,7 +153,6 @@ def _restore_llm_config():
 
 # 依赖 Chroma HttpClient 的测试（本地无 Chroma 服务时应 skip，而非 fail）
 CHROMA_DEPENDENT = {
-    "test_agentic_rag_agent",
     "test_ragas",
 }
 
@@ -165,13 +162,6 @@ def pytest_collection_modifyitems(config, items):
     Chroma 依赖模块在本地无 Chroma 服务时也自动跳过（避免无谓失败）。"""
     skip_external = pytest.mark.skip(reason="无外部服务（Chroma/CI），跳过")
 
-    # 收集阶段有些诊断脚本在模块顶层就把 ENABLE_MODEL_ROUTING 打开、
-    # MODEL_CANDIDATES 写成假 provider（import 副作用，不是用例行为）。
-    # 测试体里 reload(config) 会读到这些值，于是去请求不存在的模型服务。
-    # 这里统一归位到 .env 的口径。
-    os.environ["ENABLE_MODEL_ROUTING"] = "false"
-    os.environ.pop("MODEL_CANDIDATES", None)
-
     # 这些测试文件需要真实 ChromaDB/Qdrant/Ollama/LM Studio/数据文件
     external_markers = [
         "test_e2e",
@@ -180,17 +170,13 @@ def pytest_collection_modifyitems(config, items):
         "test_realtime_query",
         "test_full_agent",
         "test_agentic_integration",
-        "test_model_router_integration",
         "test_web_fallback",
         "test_web_fallback_free",
         "test_qdrant_stability",
         "test_app_features",
-        "test_agent_complete",
-        "test_multi_agent_optimization",
         "test_v2_4_react",
         "test_integration_v2_2",
         # 依赖 Chroma HttpClient 服务（本地/CI 无服务时连接拒绝）
-        "test_agentic_rag_agent",
         "test_ragas",
     ]
 

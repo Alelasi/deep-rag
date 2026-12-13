@@ -1,10 +1,6 @@
 """Prompt Engineering五要素模板系统 — v2.9.2新增
 
-面试要点（04-16 Prompt Engineering）：
-- 五要素：Role/Task/Context/Format/Examples
-- Prompt是工程问题，需要测试集+持续迭代
-- Few-shot比纯文字描述效果好得多
-- 每次只改一处，避免多变量干扰
+基于 Role / Task / Context / Format / Examples 五要素构建可复用的 Prompt 模板与版本控制。
 
 本模块提供：
 1. 五要素Prompt模板

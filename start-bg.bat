@@ -30,11 +30,18 @@ if errorlevel 1 (
     echo   already listening on 6335
 )
 
-echo [3/3] API
+echo [3/3] API (cold import ~15-25s)
 netstat -ano | findstr ":8000" | findstr LISTENING >nul
 if errorlevel 1 (
     start "DeepRAG API 8000" /min cmd /c "%PY% -m uvicorn api:app --host 0.0.0.0 --port 8000"
-    timeout /t 3 >nul
+    echo   waiting for http://127.0.0.1:8000/health ...
+    "%PY%" -c "import time,urllib.request;ok=False
+for _ in range(90):
+    try:
+        with urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=1) as r:
+            if r.status==200: ok=True; break
+    except Exception: time.sleep(0.5)
+print('  API ready' if ok else '  [!] API still starting, check DeepRAG API 8000 window')"
 ) else (
     echo   already listening on 8000
 )

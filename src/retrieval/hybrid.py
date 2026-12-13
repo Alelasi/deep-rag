@@ -8,6 +8,7 @@
 """
 import logging
 import jieba
+from src.retrieval.fusion import DEFAULT_RRF_K, reciprocal_rank_fusion
 from src.retrieval.indexer import Indexer
 from src.state import Document
 
@@ -18,45 +19,29 @@ class HybridRetriever:
     """BM25 + 向量检索，RRF 合并（主路径：传入 Indexer）"""
 
     def __init__(self, indexer: Indexer):
-        """绑定一个 Indexer 作为两路检索的共同数据源。
-
-        注意"混合"的含义：BM25 与向量两路**共用同一个 indexer**（不是两个独立
-        后端），混合体现在**排序融合**（RRF）上，而非数据源异构。
-        另外同名相似类 ParallelHybridRetriever 的构造签名是 (bm25, vector)，
-        与本类不同，导入时别混。
-        """
+        """绑定一个 Indexer 作为两路检索的共同数据源。"""
         self.indexer = indexer
 
     def retrieve(self, query: str, top_k: int = 8,
                  bm25_weight: float = 0.4, vector_weight: float = 0.6) -> list[Document]:
-        """
-        混合检索
-        用RRF(Reciprocal Rank Fusion)合并两路结果，比简单加权更鲁棒
-        """
+        """混合检索：统一复用 fusion.reciprocal_rank_fusion 合并两路排序结果。"""
         bm25_results = self._bm25_search(query, top_k=top_k * 2)
         vector_results = self._vector_search(query, top_k=top_k * 2)
 
-        # RRF合并：score = sum(1 / (k + rank)) across all lists
-        # k=60是经验值（原始论文推荐）
-        k = 60
-        rrf_scores = {}  # doc_id → score
+        fused = reciprocal_rank_fusion(
+            {"bm25": bm25_results, "vector": vector_results},
+            weights={"bm25": bm25_weight, "vector": vector_weight},
+            k=DEFAULT_RRF_K,
+            id_key="doc_id",
+        )
 
-        for rank, doc in enumerate(bm25_results):
-            did = doc["doc_id"]
-            rrf_scores[did] = rrf_scores.get(did, 0) + bm25_weight / (k + rank + 1)
-
-        for rank, doc in enumerate(vector_results):
-            did = doc["doc_id"]
-            rrf_scores[did] = rrf_scores.get(did, 0) + vector_weight / (k + rank + 1)
-
-        # 合并文档信息，按RRF分数排序
+        # 合并文档信息（同 id 优先保留 vector 语义字段，与历史行为一致）
         all_docs = {}
         for doc in bm25_results + vector_results:
             all_docs[doc["doc_id"]] = doc
 
-        sorted_ids = sorted(rrf_scores.keys(), key=lambda x: -rrf_scores[x])
         results = []
-        for did in sorted_ids[:top_k]:
+        for did, rrf_score, _hits in fused[:top_k]:
             if did in all_docs:
                 doc = all_docs[did]
                 results.append(Document(
@@ -64,7 +49,7 @@ class HybridRetriever:
                     content=doc["content"],
                     source=doc.get("source", ""),
                     page=doc.get("page", 0),
-                    metadata={"rrf_score": round(rrf_scores[did], 6)},
+                    metadata={"rrf_score": round(rrf_score, 6)},
                 ))
 
         return results

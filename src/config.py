@@ -76,7 +76,6 @@ def assert_gpu_ready(label: str = "service") -> str:
 
 # ChromaDB 数据目录（仅 chroma run --path 使用；代码禁止 PersistentClient）
 # 默认中心：项目内 data/chroma（可用 CHROMA_DB_PATH 或 DEEP_RAG_HOME 覆盖）
-# 旧默认曾指向个人目录「哲思灵智/向量数据库」，现改项目相对路径以避免硬编码绝对路径
 CHROMA_DB_PATH = os.getenv(
     "CHROMA_DB_PATH",
     str(DEEP_RAG_HOME / "data" / "chroma"),
@@ -149,7 +148,7 @@ def get_temperature(task_type: str) -> float:
     """
     return TEMPERATURE_STRATEGY.get(task_type, 0.3)
 
-# 向量数据库：默认 qdrant（中心在哲思灵智；避免 Chroma 损坏）
+# 向量数据库：默认 qdrant（避免 Chroma HNSW 损坏）
 VECTOR_DB = os.getenv("VECTOR_DB", "qdrant")  # qdrant / chromadb / lancedb / pgvector
 # server=Docker/独立服务（可多客户端同时访问，推荐）
 # local=单进程独占磁盘（建库时不能开前端，不推荐日常）
@@ -229,14 +228,13 @@ ENABLE_SEMANTIC_CACHE = os.getenv("ENABLE_SEMANTIC_CACHE", "false").lower() == "
 SEMANTIC_CACHE_THRESHOLD = float(os.getenv("SEMANTIC_CACHE_THRESHOLD", "0.90"))
 SEMANTIC_CACHE_TTL = int(os.getenv("SEMANTIC_CACHE_TTL", "3600"))
 
-# Prompt Caching配置（v2.9.2新增）
-# 面试要点：固定内容在前、动态内容在后
+# Prompt Caching配置（v2.9.2新增，固定前缀在前、动态内容在后）
 # Ollama: 通过KV Cache量化减少显存占用
 # API: 通过cache_control断点标记实现跨请求缓存
 ENABLE_PROMPT_CACHE = os.getenv("ENABLE_PROMPT_CACHE", "true").lower() == "true"
 PROMPT_CACHE_SYSTEM_PROMPT_FIXED = True  # System Prompt保持固定（缓存友好）
 
-# KV Cache量化配置（v2.9.2新增，面试要点04-14）
+# KV Cache量化配置（v2.9.2新增）
 # KV Cache是Transformer推理的核心优化，缓存前面token的K/V矩阵
 # 量化可以减少显存占用，但可能影响长链路推理质量
 # 配置项（需在系统环境变量中设置）：
@@ -263,22 +261,15 @@ USE_LLM_PIPELINE_NODES = os.getenv("USE_LLM_PIPELINE_NODES", "false").lower() ==
 CAPABILITY_VERSION = "2.9.x"
 PACKAGE_VERSION = "0.2.9"
 
-# 检索模式配置（v2.2新增，v2.4更新，v2.9新增function_calling）
+# 检索模式配置（v2.2新增，v2.4更新）
 # enhanced: 增强检索（问题拒识+多路推理+重排序，推荐）
 # agentic: Agent动态路由（v2.1，RuleBasedRouter/LLMRouter选择工具）
 # hybrid: 混合检索（BM25+向量，v1.0基线）
 # agentic_react: ReAct Agent循环（v2.4，LLM自主决策多轮检索）
-# function_calling: 原生Function Calling（v2.9，LLM通过tool_calls原生决策）
-RETRIEVAL_MODE = os.getenv("RETRIEVAL_MODE", "enhanced")  # enhanced / agentic / hybrid / agentic_react / function_calling
+RETRIEVAL_MODE = os.getenv("RETRIEVAL_MODE", "enhanced")  # enhanced / agentic / hybrid / agentic_react
 
 # GPU 加速配置
 ENABLE_GPU_SEARCH = os.getenv("ENABLE_GPU_SEARCH", "false").lower() == "true"
-
-# 模型路由配置（多候选 + 熔断器）
-ENABLE_MODEL_ROUTING = os.getenv("ENABLE_MODEL_ROUTING", "false").lower() == "true"
-MODEL_CANDIDATES = os.getenv("MODEL_CANDIDATES", "").strip()  # 逗号分隔，如 "anthropic:claude-sonnet-4,openai:gpt-4"
-CIRCUIT_BREAKER_FAILURE_THRESHOLD = int(os.getenv("CIRCUIT_BREAKER_FAILURE_THRESHOLD", "2"))
-CIRCUIT_BREAKER_OPEN_DURATION_SEC = int(os.getenv("CIRCUIT_BREAKER_OPEN_DURATION_SEC", "30"))
 
 
 def _build_openai_compatible(
@@ -568,23 +559,17 @@ def get_llm(temperature: float = None) -> Optional[Any]:
     """
     统一LLM工厂 — 支持多后端切换（注册表分发，v2.7：实例缓存 + 限流重试）
 
-    优先级（auto模式）：anthropic → cerebras → groq → siliconcloud → zhipu
-        → openai → openrouter → lmstudio → ollama → none(规则)
+    auto 优先级：anthropic → zhipu → openrouter → openai；随后按模型名前缀
+    判断 lmstudio，再探测本地 ollama，最后回落 none（规则）。
 
     保留原函数名与调用签名，行为与原 if/elif 工厂一致：
-    - 模型路由（ENABLE_MODEL_ROUTING）优先返回路由包装器
     - LLM 实例缓存：相同参数不重复创建
     - 限流器：控制请求频率避免 429
     - 重试装饰器：429 时自动退避重试
-    - v2.9.x 新增：主后端为 cerebras 时返回运行时故障转移门面
-      （1009/403/代理失败自动降级 SiliconFlow → Groq → Zhipu）
+    - 显式选择 cerebras 时，运行时故障转移链为 Cerebras → Zhipu → OpenRouter。
+    - zhipu 运行时仅轮换智谱模型；跨后端构建失败回退见 get_llm_with_fallback。
     """
     temp = temperature if temperature is not None else LLM_TEMPERATURE
-
-    # 如果启用模型路由，返回路由包装器
-    if ENABLE_MODEL_ROUTING and MODEL_CANDIDATES:
-        from .llm.model_router_wrapper import get_routed_llm
-        return get_routed_llm(temp)
 
     backend = _resolve_backend(LLM_BACKEND.lower())
 
@@ -696,12 +681,10 @@ def get_llm_with_fallback(temperature: float = None):
 
 
 # ============================================================================
-# 检索 / 索引 / 生成 可调参数（W0-CONTRACT 契约冻结）
+# 检索 / 索引 / 生成 可调参数
 # ----------------------------------------------------------------------------
-# 本块所有默认值 **严格等于** 冻结前散落在代码里的硬编码值，
-# 目的是「可配置化」而非「改行为」：不设置任何环境变量时行为与旧版逐字节一致。
-# 环境变量解析失败（用户在 .env 里写错字符串）时回落默认值并 log warning，
-# 绝不让整个项目在 import 阶段崩溃。
+# 所有默认值均支持环境变量覆盖；解析失败时回落默认值并记录告警，
+# 确保模块导入阶段不会因配置格式异常而中断。
 # ============================================================================
 # 注：`_logging` 与 `_cfg_log` 已在本文件顶部定义（LLM 降级链路的日志也用它），
 # 此处不再重复定义。

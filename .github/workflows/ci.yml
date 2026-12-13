@@ -39,12 +39,9 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        # 分步安装：先核心依赖，再可选依赖，最后测试工具
-        pip install -e ".[dev]" || true
-        pip install -e ".[llm,api,ui]" || true
-        pip install -e ".[qdrant]" || true
-        pip install langchain-openai langchain-ollama psutil || true
-        pip install pytest pytest-cov
+        # 核心与测试依赖失败时直接阻断，避免在缺包环境下误报测试通过
+        pip install -e ".[dev,llm,api,ui,qdrant]"
+        pip install langchain-openai langchain-ollama psutil pytest pytest-cov
 
     - name: Run tests
       run: |
@@ -94,7 +91,7 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install -e ".[qdrant]" || true
+        pip install -e ".[qdrant]"
         pip install qdrant-client pytest
 
     - name: Run real Qdrant server integration tests
@@ -266,7 +263,7 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install -e ".[llm,api]" || true
+        pip install -e ".[llm,api]"
         pip install langchain-openai pytest
 
     - name: Run Cerebras real LLM smoke

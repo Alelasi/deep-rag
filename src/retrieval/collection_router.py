@@ -154,10 +154,10 @@ def collection_conflicts_with_query(
             f"问题偏论文/实验，当前库「{collection}」偏心理",
             preferred[0],
         )
-    # 其它：弱提示但不强制
+    # 仅在已知跨域错库场景强制改路；自定义/测试库不强行劫持
     if preferred[0] != collection:
         return (
-            True,
+            False,
             f"更推荐使用「{preferred[0]}」（检测到域={primary}）",
             preferred[0],
         )

@@ -1,40 +1,18 @@
 """
-DeepRAG 主Pipeline — LangGraph状态机（v2.3增强版）
-7层Pipeline + Corrective RAG + Self-RAG + 增强检索模块（v2.2新增） + LLMOps能力（v2.3新增）
+DeepRAG 主 Pipeline — LangGraph 状态机
 
-v2.2 新增功能：
-1. 问题拒识：前置过滤无效查询
-2. 多路推理：并行3种检索策略+RRF融合
-3. 重排序：Cross-Encoder 精排（**BGE / bge-reranker-v2-m3**，非 ColBERT）
-4. Web兜底：低置信度自动触发
+7 层 Pipeline + Corrective RAG + Self-RAG + 增强检索与事实验证：
+1. 问题拒识与查询改写
+2. 并行混合检索（BM25 + Qdrant）+ RRF 融合 + Cross-Encoder 精排（BGE）
+3. Web 兜底检索与片段级引用溯源
+4. 事实校验、多源冲突检测与可观测追踪
 
-⚠️ 2026-09-21 更正（两处）：
-  · **删除「ColBERT精排」说法**——`src/` 从未实现 ColBERT：
-    `scripts/experiments/adaptive_retriever.py` 里的
-    `from src.retrieval.reranker import colbert_rerank` 必然 ImportError
-    （该函数全仓不存在），ColBERT 分支永远走 fallback、**从未真正执行**。
-    实际重排器是 `BAAI/bge-reranker-base` / `bge-reranker-v2-m3`（CrossEncoder）。
-  · **删除「节省15%成本 / 召回率+10% / 准确率+5-8% / 覆盖率100%」四个数字**——
-    这些是 v2.2 时期的自报值，**无同批次复测支撑**，与口径表已废弃的那批
-    （60%→92%、幻觉检测92% 等）属同一类，不得对外引用。
-    需要数字请引用 `docs/审计真相表_P0.md` 与
-    `面试/00_口径真相源/唯一真相源_口径表.md`。
-
-v2.3 新增功能（LLMOps）：
-1. 可观测性：LangFuse分布式追踪，定位性能瓶颈
-2. 性能监控：追踪每个节点的执行时间和tokens消耗
-3. 错误追踪：记录失败原因和堆栈信息
-
-------------------------------------------------------------------------------
-本文件为「薄转发层」：所有实现已拆分到以下子模块，公开 API 符号集合保持不变：
-
+本文件为薄转发层：所有实现拆分在以下子模块，公开 API 符号集合保持不变：
 - src/pipeline/caches.py       全局索引器/检索器缓存（含 threading.Lock）
 - src/pipeline/build.py        Pipeline 节点与图构建（build_graph 等）
 - src/pipeline/run.py          编排入口（query / stream_query / batch_query / precision_query）
 - src/rag/react.py             ReAct 循环
-- src/rag/function_calling.py  Function-Calling 逻辑
 - src/rag/guards.py            实时新闻守卫、域守卫
-------------------------------------------------------------------------------
 """
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import InMemorySaver
@@ -113,12 +91,6 @@ from src.rag.react import (
     node_react_generate,
     build_agentic_graph,
     create_agentic_app,
-)
-
-# === Function Calling 模式 ===
-from src.rag.function_calling import (
-    FC_SYSTEM_PROMPT,
-    function_calling_query,
 )
 
 # === 守卫逻辑（实时新闻 / 域守卫）===

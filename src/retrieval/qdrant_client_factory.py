@@ -1,8 +1,8 @@
 """Qdrant 客户端工厂 — local 磁盘 / server / cloud 三模式
 
-local：数据在 哲思灵智/qdrant_data（构建脚本默认；无需 Docker）
+local：数据默认落在项目根 `qdrant_storage/` 或 `data/qdrant_data/`（可用 QDRANT_PATH 覆盖）
 server：127.0.0.1:6333（Docker compose / 本地服务器）
-cloud：Qdrant Cloud 托管服务（Railway 部署用）
+cloud：Qdrant Cloud 托管服务
 
 注意：local 模式同一时刻只能有一个进程打开 path（构建时勿同时起检索）。
 """
@@ -18,9 +18,12 @@ log = logging.getLogger(__name__)
 # 项目根目录（.../deep-rag），由本文件位置推导，不写死盘符
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-# local 模式默认数据目录：项目根同级的 哲思灵智/qdrant_data
-# （与历史默认位置一致，可用 QDRANT_PATH 覆盖）
-_DEFAULT_QDRANT_PATH = _PROJECT_ROOT.parent.parent / "哲思灵智" / "qdrant_data"
+# local 模式默认数据目录：优先项目内 qdrant_storage，其次 data/qdrant_data
+_DEFAULT_QDRANT_PATH = (
+    _PROJECT_ROOT / "qdrant_storage"
+    if (_PROJECT_ROOT / "qdrant_storage").exists()
+    else _PROJECT_ROOT / "data" / "qdrant_data"
+)
 
 # 全局缓存，避免重复打开 local path
 _client = None

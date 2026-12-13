@@ -376,10 +376,10 @@ def self_consistency_generate(
 ) -> dict:
     """Self-Consistency多次采样投票 — v2.9.2新增
 
-    面试要点（04-17 CoT）：
+    设计原则：
     - 对同一个问题用较高temperature生成N条推理路径
     - 取最终答案里出现最多次的（多数投票）
-    - 能在CoT基础上进一步提升5-15%准确率
+    - 适合复杂推理题的稳定性增强
 
     Args:
         model_name: 使用的模型
@@ -490,7 +490,7 @@ def precision_generate(question: str, docs: list[GradedDocument],
         fast_mode: True=本地启发式检测(零延迟), False=LLM对比(更准确但慢2-3s)
         show_both_on_conflict: True=矛盾时返回两个答案让用户分辨, False=自动仲裁
         use_a2a: 是否使用A2A协议管理任务
-        use_self_consistency: 是否使用Self-Consistency多次采样投票（面试要点04-17）
+        use_self_consistency: 是否使用Self-Consistency多次采样投票
         sc_samples: Self-Consistency采样次数（默认3次）
 
     极速模式流程: 双Agent并行(5-7s) → 本地检测(0ms) → 一致取较长/矛盾返回双答案

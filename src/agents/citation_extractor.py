@@ -1,4 +1,4 @@
-"""引用提取（W2-B）：把「文件名是否出现在答案里」的脆弱判定换成 ``[n]`` 编号标记映射。
+"""引用提取：把「文件名是否出现在答案里」的脆弱判定换成 ``[n]`` 编号标记映射。
 
 背景
 ----
@@ -22,6 +22,7 @@
 """
 from __future__ import annotations
 
+import difflib
 import re
 from typing import Any, Callable, Optional
 
@@ -123,18 +124,80 @@ def _locator(doc: Any) -> str:
     return f"第{page}块" if page not in ("", None) else ""
 
 
-def _make_citation(doc: Any, index: int, method: str) -> "Citation":
-    """把一篇文档 + 命中方式打包成 ``Citation``（``state.Citation`` 为 total=False 的 TypedDict）。"""
+_SNIPPET_TOKEN_RE = re.compile(r"[一-鿿]{2,}|[A-Za-z0-9_.-]+")
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？.!?\n])\s*")
+
+
+def locate_best_snippet(
+    claim: str,
+    doc_text: str,
+    max_chars: int = CITATION_TEXT_CHARS,
+) -> tuple[str, int, int, float]:
+    """在源文档中定位与答案陈述最匹配的片段及字符起止下标。"""
+    text = str(doc_text or "")
+    if not text:
+        return "", 0, 0, 0.0
+    claim_clean = re.sub(r"\[[\d,\s，]+\]", " ", str(claim or "")).strip()
+    if not claim_clean:
+        clip = text[:max_chars]
+        return clip, 0, len(clip), 0.0
+
+    claim_tokens = set(_SNIPPET_TOKEN_RE.findall(claim_clean.lower()))
+    best_score = -1.0
+    best_span = (0, min(len(text), max_chars))
+    cursor = 0
+    for seg in _SENTENCE_SPLIT_RE.split(text):
+        if not seg:
+            continue
+        start = text.find(seg, cursor)
+        if start < 0:
+            start = cursor
+        end = start + len(seg)
+        cursor = end
+        seg_s = seg.strip()
+        if len(seg_s) < 4:
+            continue
+        seg_tokens = set(_SNIPPET_TOKEN_RE.findall(seg_s.lower()))
+        overlap = (len(claim_tokens & seg_tokens) / len(claim_tokens)) if claim_tokens else 0.0
+        seq_ratio = difflib.SequenceMatcher(None, claim_clean[:120], seg_s[:160]).ratio()
+        score = 0.65 * overlap + 0.35 * seq_ratio
+        if score > best_score:
+            best_score = score
+            best_span = (start, end)
+
+    if best_score < 0.12:
+        clip = text[:max_chars]
+        return clip, 0, len(clip), round(max(0.0, best_score), 3)
+
+    s_idx, e_idx = best_span
+    snippet = text[s_idx:min(e_idx, s_idx + max_chars)].strip()
+    return snippet or text[:max_chars], s_idx, min(e_idx, s_idx + len(snippet)), round(best_score, 3)
+
+
+def _claim_for_marker(answer: str, marker_num: int) -> str:
+    """提取答案中包含 ``[marker_num]`` 标记的句子上下文用于定位原文。"""
+    pat = re.compile(rf"\[[^\]]*\b{marker_num}\b[^\]]*\]")
+    matched = [seg.strip() for seg in _SENTENCE_SPLIT_RE.split(answer or "") if seg.strip() and pat.search(seg)]
+    return " ".join(matched) if matched else (answer or "")[:240]
+
+
+def _make_citation(doc: Any, index: int, method: str, claim: str = "") -> "Citation":
+    """把一篇文档 + 命中方式打包成 ``Citation``（附原生片段定位起止位置）。"""
     page = read_meta(doc, "page", "")
     doc_id = read_meta(doc, "doc_id", "") or read_meta(doc, "id", "") or ""
+    raw_content = _doc_content(doc)
+    snippet, char_start, char_end, match_score = locate_best_snippet(claim, raw_content, CITATION_TEXT_CHARS)
     return Citation(  # type: ignore[call-arg]
-        text=_doc_content(doc)[:CITATION_TEXT_CHARS],
+        text=snippet,
         source=_doc_source(doc) or "未知",
         page=page,
         index=index,
         doc_id=str(doc_id),
         score=_doc_score(doc),
         method=method,
+        char_start=char_start,
+        char_end=char_end,
+        match_score=match_score,
     )
 
 
@@ -246,12 +309,13 @@ def extract_markers(answer: str) -> list[int]:
 
 
 def _citations_by_marker(answer: str, numbered_docs: list[dict]) -> list["Citation"]:
-    """按 ``[n]`` 标记映射；越界编号直接丢弃。"""
+    """按 ``[n]`` 标记映射并锚定原文句子片段；越界编号直接丢弃。"""
     citations: list["Citation"] = []
     total = len(numbered_docs)
     for n in extract_markers(answer):
         if 1 <= n <= total:
-            citations.append(_make_citation(numbered_docs[n - 1], n, "marker"))
+            claim = _claim_for_marker(answer, n)
+            citations.append(_make_citation(numbered_docs[n - 1], n, "marker", claim=claim))
     return citations
 
 

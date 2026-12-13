@@ -2,15 +2,15 @@
 
 使用 Qdrant 向量数据库，索引持久化到磁盘，重启零损耗。
 
-索引构建加固（子 agent L）：
+索引构建加固：
 - 批量化 upsert（batch_size 可配置，默认 100），减少网络往返。
 - 有界并发文件读取（ThreadPoolExecutor，max_workers 可配置，默认 4）；
   嵌入与写入保持单线程顺序执行（SentenceTransformer 模型本身非线程安全）。
 - 持久化安全：本项目默认生产后端为 Qdrant（Server 模式）。如需本地向量库，请用
   Qdrant Server 模式或 ChromaDB 服务器模式 + HttpClient；严禁对已存在库路径创建
-  chromadb.PersistentClient（会导致 HNSW 索引大规模损坏，见 CLAUDE.md / DEVELOPMENT.md）。
+  chromadb.PersistentClient（会导致 HNSW 索引损坏）。
 
-富格式 + 真增量（W1-B）：
+富格式与增量索引：
 - 文件解析走 ``src.retrieval.parsers`` 注册表（pdf/docx/xlsx/pptx 等按依赖软降级），
   每个 ParsedBlock 单独分块，``file_page`` / ``section`` 正确继承到每个 chunk。
 - payload 走 ``src.retrieval.chunk_schema.build_metadata``，
@@ -49,7 +49,7 @@ from .incremental import (
 )
 from .qdrant_retriever import QdrantRetriever, get_qdrant_retriever
 
-try:  # 配置集中化（W0）：拿不到时回落原硬编码值，行为不变
+try:  # 读取集中配置，独立运行无项目上下文时回落默认常量
     from src import config as _config
 except Exception:  # pragma: no cover - 脱离项目环境时
     _config = None
@@ -396,6 +396,18 @@ class QdrantIndexer:
                     logger.warning(f"[QdrantIndexer] 批次写入失败，第 {attempt} 次重试: {e}")
                     time.sleep(min(2 ** attempt, 10))
             logger.info(f"[QdrantIndexer] 已提交 {min(i + batch_size, total)}/{total} 块")
+
+            # 自适应限速：DEEPRAG_THROTTLE=auto 时按键鼠空闲、CPU、GPU 温度决定歇多久
+            try:
+                from src.utils.adaptive_throttle import throttle_delay
+
+                delay, why = throttle_delay()
+                if delay > 0:
+                    if i % (batch_size * 40) == 0:
+                        logger.info(f"[QdrantIndexer] 限速 {delay:.2f}s（{why}）")
+                    time.sleep(delay)
+            except Exception:
+                pass
         return added
 
     def _delete_points(self, point_ids: List) -> int:
@@ -597,7 +609,7 @@ class QdrantIndexer:
         all_chunks, errors = self._collect_chunks_ex(changed, path, max_workers)
         stats.errors += errors
 
-        # 先清理「文件改短」残留的孤儿块，再写入新块
+        # 先计算待清理的孤儿点，但延后到新块全部写入成功后再删除，防止写失败造成数据丢失
         counts: Dict[str, int] = {}
         for c in all_chunks:
             counts[c["source"]] = counts.get(c["source"], 0) + 1
@@ -610,10 +622,29 @@ class QdrantIndexer:
                 continue
             id_map = entry.get("point_id_by_doc") or {}
             logger.info(
-                f"[QdrantIndexer] 清理孤儿块 {source}: {len(orphan_docs)} 块"
+                f"[QdrantIndexer] 计划清理孤儿块 {source}: {len(orphan_docs)} 块"
                 f"（新块数 {counts[source]}）"
             )
             orphan_point_ids.extend(id_map.get(d) for d in orphan_docs)
+
+        if all_chunks:
+            new_point_ids = [
+                int(hashlib.md5(str(c["doc_id"]).encode()).hexdigest()[:15], 16)
+                for c in all_chunks
+                if c.get("source") in new_sources and c.get("doc_id")
+            ]
+            try:
+                self._add_chunks(all_chunks, batch_size)
+            except Exception as exc:
+                if new_point_ids:
+                    logger.warning(
+                        "[QdrantIndexer] 增量写入失败，回滚 %d 个新增分块: %s",
+                        len(new_point_ids),
+                        exc,
+                    )
+                    self._delete_points(new_point_ids)
+                raise
+
         if orphan_point_ids:
             stats.deleted += self._delete_points(orphan_point_ids)
 
@@ -622,7 +653,6 @@ class QdrantIndexer:
             return stats
 
         written_by_source: Dict[str, int] = counts
-        self._add_chunks(all_chunks, batch_size)
         for source, n in written_by_source.items():
             if source in new_sources:
                 stats.added += n

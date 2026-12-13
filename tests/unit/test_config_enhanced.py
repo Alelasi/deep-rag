@@ -33,8 +33,6 @@ class TestLLMRegistry:
     def test_registry_dispatch_none_returns_none(self, monkeypatch):
         # backend="none" 对应 _build_none，不触发任何网络/Key 依赖
         monkeypatch.setattr(src_config, "LLM_BACKEND", "none")
-        monkeypatch.setattr(src_config, "ENABLE_MODEL_ROUTING", False)
-        monkeypatch.setattr(src_config, "MODEL_CANDIDATES", "")
         assert src_config.get_llm() is None
 
 

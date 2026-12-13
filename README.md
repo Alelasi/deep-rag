@@ -79,9 +79,9 @@
 2. **混合检索**：向量检索（语义理解）+ BM25（关键词匹配）+ RRF
    - 主实现：`src/retrieval/hybrid.py` 的 `HybridRetriever(indexer)`
 
-3. **Self-RAG 事实校验（默认 fast）**
-   - 默认 `ENABLE_SELF_RAG_LOOP=false`：校验后直接输出（省 5–7s）
-   - 质量模式 `ENABLE_SELF_RAG_LOOP=true`：未通过可 regenerate（最多 `SELF_RAG_MAX_REGENERATE` 次）
+3. **Self-RAG 事实校验与质量兜底**
+   - 默认 `ENABLE_SELF_RAG_LOOP=false` 关闭底层配置回环；主图仍会在校验失败、非无知识拒答且尚未重生成时，允许一次重新生成。
+   - 开启 `ENABLE_SELF_RAG_LOOP=true` 后，底层按校验结果、幻觉阈值与 `SELF_RAG_MAX_REGENERATE` 路由；该上限默认 1。主图另保留上述一次失败兜底。
 
 **传统方案 vs Agentic RAG**：
 ```
@@ -98,18 +98,28 @@
 
 ##  项目规模与指标
 
-### 代码规模（2026-09-30 实测）
+### 代码规模（2026-12-10 磁盘快照）
 
-```bash
-# 交付代码（src/，不含 __init__.py）
-find src -name "*.py" | wc -l                            # 119 个文件（含 18 个 __init__.py）
-find src -name "*.py" -exec cat {} + | wc -l            # 30,861 行（2026-12-05 实测）
+```python
+# 在仓库根目录执行；包含未跟踪文件与 __init__.py，不代表提交态
+import ast
+from pathlib import Path
+
+src_files = sorted(Path("src").rglob("*.py"))
+test_files = sorted(Path("tests").rglob("test_*.py"))
+print("src Python files:", len(src_files))
+print("src physical lines:", sum(len(p.read_text(encoding="utf-8-sig").splitlines()) for p in src_files))
+print("test files:", len(test_files))
+print("test functions (AST):", sum(
+    1 for p in test_files
+    for n in ast.walk(ast.parse(p.read_text(encoding="utf-8-sig")))
+    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test_")
+))
 ```
 
-- **交付代码**：`src/` **119 个文件 / 30,861 行**（**2026-12-05 实测**；代码会变，引用前请重跑上方命令）
-- **测试**：`tests/` **46 个文件 / 443 个 test 函数**
-  （`find tests -name "test_*.py" | wc -l`：45；**要递归**，否则会漏掉 `tests/unit/` 那 1 个）
-- **全仓规模**：含 `tests` / `scripts` / `evaluation` 在内的一万七千余行
+- **源码快照**：`src/` **102 个 Python 文件 / 24,968 物理行**（2026-12-13 19:26 工程闭环完善后核查；含 17 个 `__init__.py`，不含 `__init__.py` 为 85 个文件；已将无生产可达性与空转死代码迁至全局待删确认备份）。说明文字与代码后续修改会改变行数，引用前重跑。
+- **测试函数**：`tests/` **41 个测试文件 / 404 个 AST 测试函数**（新增 `tests/test_citation_extractor.py` 覆盖引用字符定位、Web 证据校验、RRF 融合、增量写前删后回滚、自定义库路由保护与流式空输出降级兜底；同步清理仅服务于被裁死模块的 6 份孤立测试文件）。
+- **用例与函数分开计数**：pytest 参数化会展开用例，执行数还受标记筛选与跳过影响。历史 443 是 grep 宽口径命中数，不能与 AST 函数数直接相减；全仓总行数本轮未统计，不沿用旧总数。
 
 >  **旧统计已废弃**：原文写「核心业务 7,600+ 行 / 完整项目 17,800+ 行 /
 > 60+ 源码文件 / 17 个测试文件 / 113 用例」，那是 2026-06 的口径，
@@ -140,7 +150,7 @@ find src -name "*.py" -exec cat {} + | wc -l            # 30,861 行（2026-12-0
 | 端到端回归 | `evaluation/e2e_20.json` + `python evaluation/run_e2e_20.py` |
 | 意图 L1 | 专项 150 条约 **72%**（≠「系统准确率 95%」） |
 | 离线四指标 | `src/evaluation/ragas_evaluator.py` **启发式**（非官方 `ragas` 包） |
-| Self-RAG 闭环 | 默认 **关**；开环见 `.env` `ENABLE_SELF_RAG_LOOP` |
+| Self-RAG 回环 | 配置默认 **关**，主图校验失败仍可重生成一次；配置上限见 `SELF_RAG_MAX_REGENERATE`（默认 1） |
 | 历史报告中的 95% / 99.5% / -64% / 100% 覆盖 | **未与本仓库最新 pytest 绑定**，仅作历史实验叙述 |
 
 ### 评估体系
@@ -222,9 +232,9 @@ python evaluation/run_evaluation.py    # 基础题集
    - 成本追踪：Token消耗实时监控
 
 2. **评估体系（Evaluation）**
-   - RAGAS 4指标：Faithfulness/Answer Relevancy/Context Precision/Context Recall
-   - 150条标准评估集
-   - 自动化评估流程
+   - 离线启发式四指标：Faithfulness / Answer Relevancy / Context Precision / Context Recall（非官方 `ragas` 包）
+   - 意图专项 150 题；主 golden 集 60 题、端到端主路径回归 20 题，分别报告
+   - `src/evaluation/metrics.py` 另有分层评分：检索与生成分别评估，再拼加权 overall；与上述四指标独立命名
 
 3. **可靠性（Reliability）**
    - 3 层降级策略：缓存 → 本地模型 → 人工兜底
@@ -368,11 +378,12 @@ final_docs = reranker.rerank(query, docs, top_k=5)  # 精排到 Top-5
 **9 节点 LangGraph 状态机**：
 ```
 Query Analysis → Retrieval → Doc Grading → (路由)
-    ├─ 不相关/重试 → Query Rewrite → Retrieval（Corrective RAG 纠错循环）
-    ├─ 重试耗尽   → Web Search Fallback
-    └─ 命中       → Generation → Fact Checking
-                                    ↓ (Self-RAG 自我反思)
-                              Conflict Detection → Human Review(可选) → Final Answer
+    ├─ 需人工审核 → Human Review（节点前暂停，恢复后走评分路由）
+    ├─ 无相关文档且 retry_count<1 → Query Rewrite → Retrieval
+    ├─ 无相关文档且改写已耗尽 → Web Search → Generation
+    └─ 相关文档命中 → Generation → Fact Checking
+                                      ├─ regenerate 回边 → Generation
+                                      └─ check_conflicts → Conflict Detection → END
 ```
 
 **核心机制**：
@@ -386,8 +397,8 @@ Query Analysis → Retrieval → Doc Grading → (路由)
 >
 > **为什么不给替代数字**：幻觉**不可归零、只能管理**，且本项目**未做过
 > 同批次的幻觉率复测**，给出任何比率都是无据的。**讲机制即可**：
-> 无证据拒答 + 生成后逐句事实校验 + 冲突检测，**该回环默认关闭**
-> （`ENABLE_SELF_RAG_LOOP=false`）。
+> 无证据拒答 + 生成后逐句事实校验 + 冲突检测。**底层配置回环默认关闭，主图校验失败仍允许一次质量兜底重生成**
+> （非无知识拒答且 `regenerate_count<1`，见 `src/pipeline/build.py`）。
 
 ###  GPU 加速检索
 
@@ -408,30 +419,23 @@ Query Analysis → Retrieval → Doc Grading → (路由)
 
 ```mermaid
 graph TD
-    Start([用户查询]) --> A[1. Query Analysis<br/>查询分析]
-    A --> B[2. Retrieval<br/>检索文档]
-
-    B --> C[3. Document Grading<br/>文档评分]
-    C --> D{相关文档数量}
-
-    D -->|有相关文档| E[4. Answer Generation<br/>生成答案]
-    D -->|无相关文档| F[Query Rewrite<br/>查询改写]
+    Start([用户查询]) --> A[analyze_query]
+    A --> B[retrieve]
+    B --> C[grade_docs]
+    C --> D{评分后路由}
+    D -->|need_human_review| M[human_review<br/>进入前暂停]
+    D -->|正常分流| R{检索路由}
+    M --> R
+    R -->|有相关文档| E[generate]
+    R -->|无相关且 retry_count 小于 1| F[rewrite_query]
     F --> B
-    D -->|重试耗尽| G[Web Search Fallback<br/>网络搜索兜底]
+    R -->|Web 决策或改写耗尽| G[web_search]
     G --> E
-
-    E --> H[5. Fact Checking<br/>事实校验]
-    H --> I{幻觉检测}
-
-    I -->|检测通过| J[6. Conflict Detection<br/>冲突检测]
-    I -->|检测失败| K[Regenerate<br/>重新生成]
-    K --> E
-
-    J --> L{需人工审核?}
-    L -->|是| M[7. Human Review<br/>人工介入]
-    L -->|否| N[8. Final Answer<br/>最终答案]
-    M --> N
-    N --> End([输出结果])
+    E --> H[fact_check]
+    H --> I{校验后路由}
+    I -->|配置回环或首次失败质量兜底| E
+    I -->|通过、拒答或达到上限| J[check_conflicts]
+    J --> End([END / 输出结果])
 
     style A fill:#e1f5ff
     style E fill:#fff4e1
@@ -439,13 +443,12 @@ graph TD
     style J fill:#e1ffe1
     style F fill:#f0f0f0
     style G fill:#f0f0f0
-    style K fill:#f0f0f0
     style M fill:#f5e1ff
 ```
 
-**Corrective RAG纠错循环**：Query Analysis：Retrieval：Grading：**Query Rewrite**：Retrieval（最多3次）
+**Corrective RAG 纠错循环**：检索评分后无相关文档且 `retry_count<1` 时改写，再检索；否则转 Web 兜底。当前路由硬编码允许一次改写。
 
-**Self-RAG自我反思循环**：Generation：Fact Checking：**Regenerate**：Generation（最多2次）
+**Self-RAG 生成回环**：`fact_check` 通过回边重新进入 `generate`，没有独立 Regenerate 节点。底层配置回环默认关闭、`SELF_RAG_MAX_REGENERATE` 默认 1；主图另保留非无知识拒答的首次校验失败兜底。
 
 ---
 
@@ -513,8 +516,8 @@ app = graph.compile(checkpointer=InMemorySaver())
 
 ```
 deep-rag/
-├── src/                          # 源码（119 个文件，30,861 行，2026-12-05 实测）
-│   ├── retrieval/                # 检索模块（32 个文件，递归）
+├── src/                          # 源码（2026-12-13 磁盘快照：102 个 .py / 24,968 物理行）
+│   ├── retrieval/                # 检索模块（31 个文件，递归）
 │   │   ├── agentic_tools.py      # 4 种检索工具
 │   │   ├── agent_router.py       # 动态路由器
 │   │   ├── hybrid.py             # 混合检索（BM25 + Vector + RRF）
@@ -525,7 +528,7 @@ deep-rag/
 │   ├── agents/                   # analyze / grade / generate / fact_check ...
 │   ├── evaluation/               # 离线启发式四指标（非官方 ragas 包）
 │   │   └── ragas_evaluator.py
-│   ├── reliability/              # DegradePolicy / CircuitBreaker（ 目前无人 import，见 docs/审计真相表_P0.md 复核段）
+│   ├── reliability/              # 延迟守卫 latency_guard.py（degrade 死模块已移出）
 │   ├── security/                 # api_auth / rate_limiter / input_guard / audit
 │   ├── tools/mcp_server.py       # MCP 主实现（git 首现 2026-05-28）
 │   ├── graph.py                  # 状态机转发层（实现见 pipeline/build.py）
@@ -568,8 +571,12 @@ pip install langchain-openai langchain-ollama psutil
 
 # 3. 配置环境变量
 cp .env.example .env
-# SiliconCloud（推荐，免费）：LLM_BACKEND=siliconcloud, SILICONFLOW_API_KEY=your-key
-# 本地 Ollama：LLM_BACKEND=ollama；Self-RAG 质量模式：ENABLE_SELF_RAG_LOOP=true
+# 智谱示例：LLM_BACKEND=zhipu, LLM_MODEL=glm-4.5-flash, ZHIPU_API_KEY=your-key
+# 本地 Ollama：LLM_BACKEND=ollama；配置回环：ENABLE_SELF_RAG_LOOP=true
+# 免费资格、余额与限流以所选账户和模型实测为准，不保证零成本或始终可用
+# auto 依次检查 anthropic / zhipu / openrouter / openai，再判断本地后端
+# 运行时兜底按后端区分：智谱只轮换智谱模型，Cerebras 显式后端另包跨厂商链
+# get_llm_with_fallback 的跨后端回退处理构建失败，不等于所有调用均有运行时跨厂商兜底
 ```
 
 ### 启动向量库（Qdrant）
@@ -686,15 +693,13 @@ pytest tests/ --cov=src --cov-report=html
 
 1. **Agentic RAG 动态路由**：将 Agent 决策机制引入 RAG 检索，根据查询类型动态选择工具（纯 KB 查询 vs 实时信息 vs 混合场景）
 2. **两阶段混合检索**：BM25 + 向量检索 + RRF 融合 + **Cross-Encoder 精排（BGE）**
-3. **Self-RAG 自我反思**：文档评分 + 事实校验 + 冲突检测（**回环默认关闭**）
+3. **Self-RAG 自我反思**：文档评分 + 事实校验 + 冲突检测（配置回环默认关闭；主图校验失败仍可重生成一次）
 4. **工程化治理**：ChromaDB HNSW 索引累计损坏 5–6 次后，改用 **Qdrant** 并确立
    「仅 HttpClient 服务器模式」红线（详见本文件《Chroma 红线》与 `docs/审计真相表_P0.md`）
 
 ### 工程化亮点
 
--  **测试现状**：`tests/` **46 个文件 / 443 个 test 函数**
-  （`find tests -name "test_*.py"` **递归**数得 45，含 `tests/unit/` 那 1 个；
-  此前写的 44 是漏掉子目录的不递归结果）
+- **测试结构**：2026-12-13 工程闭环完善后 AST 核查为 **41 个文件 / 404 个测试函数**（L1 离线单测实测 **327 passed / 7 skipped / 0 failed / 148 deselected**；同日拉起本地 `bin/qdrant.exe` (6335) 与 `.env` 真机密钥补测 L2/L3：Cerebras 冒烟 2/2、Qdrant 服务集成 3/3、Qdrant 稳定性 7/7、Qdrant 离线向量 E2E 1/1、基础 E2E 2/2、Agentic 集成 3/3、全链路 Agent 20/20、前端能力链路 11/11、ReAct 19/19、路由器 13/13、工具箱 13/13、Qdrant Retriever 8/8、实时路由 3/3、v2.2 门控 4/6 均通过，并完成 FastAPI `/query/stream` 与 Streamlit 首页实机冒烟）。
 -  **全量通过/失败数待重测**：既有记录「427 通过 / 17 失败 / 36 跳过 / 1 错误」
   测于 **2026-09-21**，此后 **2026-09-24 修正了 24 个用例的判据**
   （此前它们「无断言 + return 值」，pytest 丢弃返回值：怎么跑都报通过）。
@@ -702,10 +707,11 @@ pytest tests/ --cov=src --cov-report=html
   （失败的 4 个都依赖 Qdrant / LLM，属环境依赖）。
   **在全量重测完成前，427 这个数不再代表当前代码**，详见
   [工作日志_20260924](docs/工作日志_20260924_测试判据修复.md)。
--  **当前已知 L1 离线层口径**：`python -m pytest -m L1` 实测 **328 passed / 4 skipped / 188 deselected**（2026-11-22 禁网哨兵启用，exit=0，证据见 [style_audit_2026-11-22](docs/style_audit_2026-11-22.md)）。此为 L1 子集口径；L2/L3（188 个）依赖外部服务，全量套件重测仍待做。
+- **2026-12-10 离线筛选结果**：`pytest -m "not requires_internet and not L2 and not L3 and not ui"` 得 **335 passed / 18 skipped / 0 failures / 0 errors**，共 353 例、50.015 秒。JUnit suite timestamp 为 16:06:01+08:00，工件 `temp/_cruise1550_l1.xml`。18 个跳过含环境依赖 13 个、硬编码演示模拟 5 个；此筛选与 `-m L1` 不同，不能称全量已通过。
+- **历史 L1 离线层口径**：`python -m pytest -m L1` 实测 **328 passed / 4 skipped / 188 deselected**（2026-11-22 禁网哨兵启用，exit=0，证据见 [style_audit_2026-11-22](docs/style_audit_2026-11-22.md)）。此为 L1 子集口径；L2/L3（188 个）依赖外部服务，全量套件重测仍待做。
 -  **安全**：沙箱隔离 + Prompt 注入防护 + 审计日志
 -  **多种接入方式**：FastAPI / MCP / Streamlit
--  **完整评测体系**：150 条标准评估集 + RAGAS + 分层评测
+- **评测分工**：意图专项 150 题、golden 60 题、主路径 20 题；离线启发式四指标与 `metrics.py` 分层加权评分分别报告，官方 ragas 轨道未接入
 
 ---
 
@@ -754,4 +760,4 @@ MIT License - 详见 [LICENSE](LICENSE)
 
 ---
 
-**最后更新**：2026-11-22（指标口径与 trace 实测修订；历史更正见 CHANGELOG）
+**最后更新**：2026-12-13（实验裁剪、核心链路证据与增量写入闭环完善、统计口径与离线测试实测更新；历史性能数字保留原测量日期）

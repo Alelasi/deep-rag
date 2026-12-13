@@ -107,8 +107,9 @@ class ErrorBook:
             "fact_check_confidence": state.get("fact_check_confidence", None),
         }
 
+        rec_id = hashlib.md5(question.encode("utf-8")).hexdigest()[:16]
         record = {
-            "id": hashlib.md5(question.encode("utf-8")).hexdigest()[:16],
+            "id": rec_id,
             "timestamp": datetime.now().isoformat(timespec="seconds"),
             "question": question,
             "answer": answer,
@@ -118,7 +119,16 @@ class ErrorBook:
             "correction": "",
         }
 
-        self.records.append(record)
+        # 同一问题重复触发时原位更新，保留人工已订正状态而不堆砌重复条目
+        existing_idx = next((i for i, r in enumerate(self.records) if r.get("id") == rec_id), None)
+        if existing_idx is not None:
+            prev = self.records[existing_idx]
+            if prev.get("corrected"):
+                record["corrected"] = True
+                record["correction"] = prev.get("correction", "")
+            self.records[existing_idx] = record
+        else:
+            self.records.append(record)
         self.save()
         log.warning(
             "记录错题 [id=%s, type=%s]: %s",

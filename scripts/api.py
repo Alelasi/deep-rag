@@ -94,10 +94,9 @@ from src.security import (
 )
 
 try:
-    # README 与 CLAUDE.md 都教 `python scripts/api.py` 直接启动，这条路径必须
-    # 接入统一日志；否则 basicConfig 会各自重配 root logger，统一日志形同虚设。
     from src.logging_config import configure_logging
-    configure_logging()  # 幂等：重复调用不会叠加 handler
+    _lvl = getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO)
+    configure_logging(level=_lvl)  # 幂等：重复调用不会叠加 handler
 except Exception:
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger(__name__)

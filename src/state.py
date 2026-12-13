@@ -23,11 +23,7 @@ class GradedDocument(TypedDict):
 
 
 class Citation(TypedDict, total=False):
-    """引用溯源
-
-    total=False：所有字段均为可选。现有代码统一以 Citation(text=..., source=..., page=...)
-    三参构造，不受影响；新增字段供 W2/W3 引用增强按需填充。
-    """
+    """引用溯源"""
     text: str             # 引用的原文片段
     source: str           # 来源文件
     page: int             # 页码
@@ -35,6 +31,9 @@ class Citation(TypedDict, total=False):
     doc_id: str           # 对应文档 ID
     score: float          # 相关度分数
     method: str           # 引用识别方式: marker | filename | fallback
+    char_start: int       # 匹配片段在源文档中的起始字符下标
+    char_end: int         # 匹配片段在源文档中的结束字符下标
+    match_score: float    # 片段定位匹配度（0.0-1.0）
 
 
 class ConflictInfo(TypedDict):

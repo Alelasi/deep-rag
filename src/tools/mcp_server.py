@@ -9,14 +9,7 @@
 
 通信方式：
 - stdio: 标准输入输出（本地模式，Claude Desktop默认）
-- Streamable HTTP: HTTP + SSE（远程模式，2025-03-26规范新增）
-
-面试要点：
-- MCP是协议，不是框架
-- Host/Client/Server三层架构
-- Tools/Resources/Prompts三类能力
-- 底层用JSON-RPC 2.0通信
-- 2025-03-26规范：Streamable HTTP替代旧的HTTP+SSE双端点方案
+- Streamable HTTP: HTTP + SSE（远程模式，遵循 2025-03-26 MCP 规范）
 
 用法：
     # 启动Server（stdio模式）
@@ -181,12 +174,6 @@ RESOURCES = [
         "uri": "deeprag://config",
         "name": "系统配置",
         "description": "当前DeepRAG系统的配置信息（不含敏感密钥）",
-        "mimeType": "application/json"
-    },
-    {
-        "uri": "deeprag://stats",
-        "name": "系统统计",
-        "description": "系统运行统计：调用次数、缓存命中率、延迟等",
         "mimeType": "application/json"
     }
 ]
@@ -388,8 +375,6 @@ class ResourceProvider:
                 return self._get_collections()
             elif uri == "deeprag://config":
                 return self._get_config()
-            elif uri == "deeprag://stats":
-                return self._get_stats()
             else:
                 return json.dumps({"error": f"未知资源: {uri}"})
         except Exception as e:
@@ -430,16 +415,6 @@ class ResourceProvider:
             return json.dumps(config, ensure_ascii=False, indent=2)
         except Exception as e:
             return json.dumps({"error": f"无法获取配置: {e}"})
-
-    def _get_stats(self) -> str:
-        """获取系统统计"""
-        try:
-            from src.llm.gateway import get_gateway
-            gateway = get_gateway()
-            stats = gateway.get_metrics()
-            return json.dumps(stats, ensure_ascii=False, indent=2)
-        except Exception as e:
-            return json.dumps({"error": f"无法获取统计: {e}"})
 
 
 # ============================================================

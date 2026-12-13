@@ -4,7 +4,7 @@ v2.7优化：解决每次查询重建BM25索引导致~10秒浪费的问题
 v2.8优化：BM25索引持久化到磁盘，避免重启后重建
 
 v3.0改进（缓存与限流统一抽象）：
-- 提炼统一的 TTL 语义与可插拔后端抽象（CacheBackend / MemoryBackend / RedisBackend 钩子 / TTLCache）
+- 提炼统一的 TTL 语义与可插拔后端抽象（CacheBackend / MemoryBackend / TTLCache）
 - 所有共享可变状态（OrderedDict、TTLCache 内部字典）均用 Lock 保护
 - 三个缓存入口共用同一套 TTLCache 抽象，避免各写一套过期/淘汰逻辑
 - 日志统一使用标准库 logging.getLogger(__name__)
@@ -104,40 +104,6 @@ class MemoryBackend(CacheBackend):
             return len(self._store)
 
 
-class RedisBackend(CacheBackend):
-    """Redis 后端占位（钩子）。
-
-    说明：当前未接入 redis-py，调用任何方法都会抛出 NotImplementedError。
-    接入方式：pip install redis 后，在此实现 get/set/delete/contains/clear/items，
-    并让 TTLCache(backend=RedisBackend(...)) 即可无缝替换内存后端。
-    注意：items() 在 Redis 上需通过 SCAN 实现，枚举语义与 MemoryBackend 保持一致。
-    """
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        raise NotImplementedError(
-            "RedisBackend 尚未接入：请实现 get/set/delete/contains/clear/items "
-            "以对接 redis-py，然后传入 TTLCache(backend=...)"
-        )
-
-    def get(self, key: str) -> Any:
-        raise NotImplementedError("RedisBackend 未实现")
-
-    def set(self, key: str, value: Any) -> None:
-        raise NotImplementedError("RedisBackend 未实现")
-
-    def delete(self, key: str) -> None:
-        raise NotImplementedError("RedisBackend 未实现")
-
-    def contains(self, key: str) -> bool:
-        raise NotImplementedError("RedisBackend 未实现")
-
-    def clear(self) -> None:
-        raise NotImplementedError("RedisBackend 未实现")
-
-    def items(self) -> List[Tuple[str, Any]]:
-        raise NotImplementedError("RedisBackend 未实现")
-
-
 @dataclass
 class _Stored:
     """TTLCache 内部存储单元"""
@@ -151,7 +117,7 @@ class TTLCache:
     统一职责：
     - TTL 过期：get/items 时自动剔除过期条目
     - 可选 LRU 淘汰：超过 max_size 时淘汰最久未访问的条目
-    - 可插拔后端：默认 MemoryBackend，可传入 RedisBackend 等
+    - 可插拔后端：默认 MemoryBackend，支持传入自定义 CacheBackend 实现
 
     Args:
         ttl: 过期秒数（0 或负数表示永不过期）
@@ -268,7 +234,8 @@ _bm25_cache: "OrderedDict[str, Tuple[Any, float]]" = OrderedDict()  # collection
 _cache_lock = threading.Lock()  # 保护上述两个 OrderedDict 的共享可变状态
 
 _CACHE_TTL = 3600  # 1小时过期（内存缓存）
-_DISK_TTL_MULTIPLIER = 24  # 磁盘缓存 TTL 更长（24小时）
+_DISK_TTL_MULTIPLIER = 24 * 30  # 磁盘缓存默认 30 天有效（避免大集合每日重建 900MB+ BM25）
+_DISK_CACHE_TTL = int(os.getenv("DEEP_RAG_DISK_CACHE_TTL", str(_CACHE_TTL * _DISK_TTL_MULTIPLIER)))
 
 
 def _touch(cache: "OrderedDict[str, Tuple[Any, float]]", key: str) -> None:
@@ -323,7 +290,7 @@ def get_cached_documents(collection_name: str, fetcher_fn: Callable[[], Any]) ->
                 doc_data = pickle.load(f)
             docs = doc_data["docs"]
             ts = doc_data["timestamp"]
-            if now - ts < _CACHE_TTL * _DISK_TTL_MULTIPLIER:  # 磁盘缓存 TTL 更长（24小时）
+            if now - ts < _DISK_CACHE_TTL:  # 磁盘缓存长效保留，由建库主动失效
                 with _cache_lock:
                     # 内存 TTL 从“这次读出来”算起。沿磁盘里的旧 ts 会让内存缓存
                     # 下一次调用就判过期，反复反序列化同一份磁盘文件
@@ -393,7 +360,7 @@ def get_cached_bm25(collection_name: str, builder_fn: Callable[[], Any]) -> Any:
                 bm25_data = pickle.load(f)
             bm25 = bm25_data["bm25"]
             ts = bm25_data["timestamp"]
-            if now - ts < _CACHE_TTL * _DISK_TTL_MULTIPLIER:  # 磁盘缓存 TTL 更长（24小时）
+            if now - ts < _DISK_CACHE_TTL:  # 磁盘缓存长效保留，由建库主动失效
                 with _cache_lock:
                     # 同上：内存 TTL 刷新成 now，否则命中磁盘后立刻又被判过期
                     _bm25_cache[collection_name] = (bm25, now)
@@ -455,12 +422,18 @@ def make_llm_cache_key(question: str, context: str, model: str = "") -> str:
 # === 缓存管理 ===
 
 def invalidate_collection(collection_name: str) -> None:
-    """失效某个collection的缓存（文档更新时调用）"""
+    """失效某个collection的内存与磁盘缓存（文档更新时调用）"""
     with _cache_lock:
         for cache in [_doc_cache, _bm25_cache]:
             if collection_name in cache:
                 del cache[collection_name]
                 logger.info(f"Cache invalidated: {collection_name}")
+        for p in (_doc_cache_path(collection_name), _bm25_cache_path(collection_name)):
+            try:
+                if p.exists():
+                    p.unlink()
+            except OSError:
+                pass
 
 
 def get_cache_stats() -> dict:

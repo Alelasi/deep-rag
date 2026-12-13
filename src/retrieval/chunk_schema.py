@@ -1,15 +1,15 @@
-"""Qdrant payload 契约（W0 冻结）。
+"""Qdrant payload 契约。
 
-现状（src/retrieval/qdrant_retriever.py:64-74）写入的 payload 形如::
+payload 写入格式形如::
 
     {"content": ..., "source": ..., "page": ..., "doc_id": ..., **其他meta}
 
-线上 7.3GB 老库里**只有 source / page**，没有本模块新增的任何字段。
+历史库中仅包含 ``source`` 与 ``page``，未写入本模块新增扩展字段。
 
 核心约束
 --------
-``page`` 字段语义**保持不变 = chunk 序号（i + 1）**，一个字节都不许改，
-否则老库的定位全部错位。物理页另开 ``file_page`` 字段承载。
+``page`` 字段语义**保持不变 = chunk 序号（i + 1）**，确保与既有索引的定位语义兼容；
+物理页码由独立字段 ``file_page`` 承载。
 
 本模块**零项目内依赖**（只依赖标准库），避免与 retrieval 包形成 import 环。
 """

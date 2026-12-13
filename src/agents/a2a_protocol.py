@@ -7,8 +7,7 @@
 2. Task状态机 — submitted→working→completed/failed
 3. Agent间任务委托机制
 
-参考：Google A2A协议规范 (2025)
-面试要点：A2A是Agent间的横向通信，MCP是Agent到工具的纵向通信
+参考：Google A2A协议规范 (2025)，定义Agent间的横向任务委派与状态同步契约。
 
 用法：
     from src.agents.a2a_protocol import AgentCard, Task, A2AProtocol

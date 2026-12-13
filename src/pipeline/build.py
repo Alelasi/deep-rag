@@ -387,7 +387,7 @@ def node_retrieve(state: RAGState) -> dict:
                 indexer, bm25=_peek_cached_bm25(state["collection_name"])
             )
         else:
-            from src.retrieval.hybrid_retriever import ParallelHybridRetriever as HybridRetriever
+            from src.retrieval.hybrid import HybridRetriever
             retriever = HybridRetriever(indexer)
         try:
             from src.config import RETRIEVE_TOP_K as _BASE_TOP_K
@@ -493,9 +493,41 @@ def node_web_search(state: RAGState) -> dict:
     }
 
 
+def _collect_evidence_docs(state: RAGState) -> tuple[list[dict], bool]:
+    """合并知识库评分文档、真实 Web 结果与多轮先验事实，供生成与事实校验共用。"""
+    source_docs = [
+        d for d in (state.get("graded_docs") or [])
+        if d.get("grade") in ("relevant", "ambiguous")
+    ]
+    from src.pipeline_routing import filter_real_web_results
+
+    web_results = state.get("web_results") or []
+    real_web = filter_real_web_results(web_results)
+    used_mock_web = bool(state.get("used_mock_web")) or (
+        bool(web_results) and not real_web
+    )
+    for wr in real_web:
+        source_docs.append({**wr, "grade": "relevant", "relevance_score": 0.5, "reasoning": "web"})
+
+    prior_context = (state.get("prior_context") or "").strip()
+    if prior_context:
+        source_docs = [
+            {
+                "doc_id": "dialog_prior",
+                "content": prior_context[:1200],
+                "source": "会话已确认事实",
+                "page": 0,
+                "grade": "relevant",
+                "relevance_score": 1.0,
+                "reasoning": "dialog_consistency",
+            }
+        ] + source_docs
+    return source_docs, used_mock_web
+
+
 @trace_node("generate")
 def node_generate(state: RAGState) -> dict:
-    """5.带引用的答案生成（v2.3：添加追踪；Self-RAG regenerate 时跳过缓存）"""
+    """5.带引用的答案生成（Self-RAG regenerate 时跳过缓存）"""
     import time
     start_time = time.time()
 
@@ -512,36 +544,8 @@ def node_generate(state: RAGState) -> dict:
     else:
         log.info("Generating answer with citations...")
 
-    # 使用 relevant+ambiguous 文档；真实 Web 结果可并入；mock Web 不作为证据
-    source_docs = [
-        d for d in (state.get("graded_docs") or [])
-        if d.get("grade") in ("relevant", "ambiguous")
-    ]
-    # mock Web 不得进入证据链（统一逻辑见 pipeline_routing）
-    from src.pipeline_routing import filter_real_web_results
-
-    web_results = state.get("web_results") or []
-    real_web = filter_real_web_results(web_results)
-    used_mock_web = bool(state.get("used_mock_web")) or (
-        bool(web_results) and not real_web
-    )
-    for wr in real_web:
-        source_docs.append({**wr, "grade": "relevant", "relevance_score": 0.5, "reasoning": "web"})
-
-    # 多轮一致性：把 prior_context 作为最高优先证据注入
+    source_docs, used_mock_web = _collect_evidence_docs(state)
     prior_context = (state.get("prior_context") or "").strip()
-    if prior_context:
-        source_docs = [
-            {
-                "doc_id": "dialog_prior",
-                "content": prior_context[:1200],
-                "source": "会话已确认事实",
-                "page": 0,
-                "grade": "relevant",
-                "relevance_score": 1.0,
-                "reasoning": "dialog_consistency",
-            }
-        ] + source_docs
 
     no_knowledge = len(source_docs) == 0
     history_extra_note = ""
@@ -671,7 +675,7 @@ def node_fact_check(state: RAGState) -> dict:
         }
 
     log.info("Fact-checking answer against sources...")
-    source_docs = [d for d in (state.get("graded_docs") or []) if d.get("grade") in ("relevant", "ambiguous")]
+    source_docs, _ = _collect_evidence_docs(state)
     result = check_facts(state["answer"], source_docs)
 
     log.info(
@@ -807,8 +811,8 @@ def build_graph() -> StateGraph:
     # Self-RAG分支
     # 这是**第二处回环**：事实校验不过 → regenerate 回到 generate。
     # 与上面的改写回环是两回事：上面纠的是"输入不对"，这里纠的是"输出不对"。
-    # 该回环受 ENABLE_SELF_RAG_LOOP 开关控制（默认关），关闭时
-    # route_after_fact_check 恒返回 check_conflicts，回环不会触发。
+    # 配置回环由 ENABLE_SELF_RAG_LOOP 控制（默认关）；主图包装器另有质量兜底：
+    # 校验失败、非无知识拒答且尚未重生成时，仍允许一次 regenerate。
     graph.add_conditional_edges("fact_check", route_after_fact_check, {
         "check_conflicts": "check_conflicts",
         "regenerate": "generate",  # 重新生成（循环）

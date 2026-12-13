@@ -60,8 +60,7 @@ os.environ.setdefault('QDRANT_MODE', os.getenv('QDRANT_MODE', 'server'))
 os.environ.setdefault('QDRANT_HOST', os.getenv('QDRANT_HOST', '127.0.0.1'))
 os.environ.setdefault('QDRANT_PORT', os.getenv('QDRANT_PORT', '6333'))
 # 注意：不要在这里给 QDRANT_PATH 兜底。
-# local(嵌入) 模式的默认数据目录由 src/retrieval/qdrant_client_factory.py 统一推导
-# （项目根同级的 哲思灵智/qdrant_data，即历史真实落盘位置）。
+# local(嵌入) 模式的默认数据目录由 src/retrieval/qdrant_client_factory.py 统一推导。
 # 在此 setdefault 会覆盖掉那份正确默认值，把库指到不存在的空目录。
 # 需要自定义时，请在 .env 显式设置 QDRANT_PATH。
 os.environ.setdefault('VECTOR_DB', os.getenv('VECTOR_DB', 'qdrant'))

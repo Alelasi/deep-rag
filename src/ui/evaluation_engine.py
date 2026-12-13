@@ -167,25 +167,6 @@ class EvaluationEngine:
         except Exception:
             pass
 
-        # === 7. 详细评分（来自 rag_evaluation_v3.py）===
-        try:
-            import sys
-            from pathlib import Path
-            eval_script = Path(__file__).resolve().parent.parent.parent / "scripts" / "evaluation" / "rag_evaluation_v3.py"
-            if eval_script.exists():
-                import importlib.util
-                spec = importlib.util.spec_from_file_location("rag_evaluation_v3", eval_script)
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                detail = mod.evaluate_detailed(question, answer, contexts)
-                metrics["accuracy_score"] = detail.get("accuracy", 0) / 100
-                metrics["relevance_score"] = detail.get("relevance", 0) / 100
-                metrics["conciseness_score"] = detail.get("conciseness", 0) / 100
-                metrics["faithfulness_score"] = detail.get("faithfulness", 0) / 100
-                metrics["completeness_score"] = detail.get("completeness", 0) / 100
-        except Exception:
-            pass
-
         # === 计算加权综合评分 ===
         overall = self._weighted_score(metrics)
         group_scores = self._group_scores(metrics)

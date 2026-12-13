@@ -4,9 +4,6 @@ DeepRAG 编排入口（从 god-module src/graph.py 抽出）
 - query / stream_query / batch_query：对外主入口
 - precision_query / _precision_re_search：v2.8.5 精准双Agent模式
 
-注意：function_calling_query 对 query 的回退已在 function_calling.py 内惰性导入，
-避免与本项目产生循环依赖。
-
 ────────────────────────────────────────────────────────────────────
 查询的「前置闸门」顺序（query 与 stream_query 必须保持一致）
 ────────────────────────────────────────────────────────────────────
@@ -56,7 +53,6 @@ from src.retrieval.hybrid import HybridRetriever  # 主 Hybrid：HybridRetriever
 
 from src.pipeline.build import create_app
 from src.rag.react import create_agentic_app
-from src.rag.function_calling import function_calling_query
 from src.rag.guards import (
     _auto_route_collection,
     _query_realtime_web,
@@ -65,6 +61,24 @@ from src.rag.guards import (
 )
 
 log = logging.getLogger("deeprag")
+
+
+def _maybe_record_error(question: str, state: dict) -> None:
+    """当回答未通过事实校验、触发人工复核或无证据拒答时自动记入错题集（失败非阻塞）。"""
+    try:
+        need_record = (
+            not state.get("fact_check_passed", True)
+            or bool(state.get("need_human_review"))
+            or bool(state.get("no_knowledge"))
+            or float(state.get("hallucination_score") or 0.0) > 0.3
+        )
+        if not need_record or not (question or "").strip():
+            return
+        from src.agents.error_book import ErrorBook
+
+        ErrorBook().record(question, str(state.get("answer") or ""), state)
+    except Exception as exc:
+        log.debug("Auto-record to ErrorBook skipped: %s", exc)
 
 
 def query(question: str, collection_name: str = "default",
@@ -165,11 +179,6 @@ def query(question: str, collection_name: str = "default",
     # 如果指定了mode，临时覆盖配置：mode 参数 > 配置项 RETRIEVAL_MODE > 兜底 enhanced
     # 注意 RETRIEVAL_MODE 可能是枚举，所以用 getattr 取 .value 而不是直接当字符串用
     actual_mode = mode or getattr(RETRIEVAL_MODE, 'value', 'enhanced')
-
-    # === Function Calling 模式（v2.9新增）===
-    # 由 LLM 自己决定调哪个工具，不预设检索链路；迭代上限复用 max_retries
-    if actual_mode == "function_calling":
-        return function_calling_query(question, collection_name, max_iterations=max_retries)
 
     # === Agentic ReAct 模式（v2.4新增）===
     # 与上面两条（Function Calling / 下面的 Pipeline）的根本差别：
@@ -282,7 +291,9 @@ def query(question: str, collection_name: str = "default",
     # 最后两道「兜底闸门」：领域不匹配检查 → 保证有答案或明确拒答。
     # 放在这里而不是图内部，是为了让所有模式（含 ReAct / Function Calling）共用同一套出口。
     out = _guard_domain_mismatch(question, out)
-    return _ensure_answer_or_refuse(question, out)
+    out = _ensure_answer_or_refuse(question, out)
+    _maybe_record_error(question, out)
+    return out
 
 
 def stream_query(question: str, collection_name: str = "default",
@@ -413,13 +424,6 @@ def stream_query(question: str, collection_name: str = "default",
         }
         return
 
-    # Function Calling模式不支持流式，降级为普通query
-    if actual_mode == "function_calling":
-        result = function_calling_query(question, collection_name, max_iterations=max_retries)
-        yield {"type": "token", "content": result.get("answer", "")}
-        yield {"type": "metadata", "state": result}
-        return
-
     # ReAct模式不支持流式，降级为普通query
     if actual_mode == "agentic_react":
         result = query(question, collection_name, max_retries, mode)
@@ -518,6 +522,14 @@ def stream_query(question: str, collection_name: str = "default",
         yield {"type": "token", "content": token}
 
     answer = "".join(answer_parts)
+    if not answer.strip():
+        from src.agents.generator import generate_answer_offline
+        offline_res = generate_answer_offline(question, source_docs)
+        fallback_text = (offline_res.get("answer") or "").strip() or (
+            "【直接回答】当前模型响应超时或未返回正文，已保留上方检索参考片段。\n\n【引用来源】（见参考片段）"
+        )
+        answer = fallback_text
+        yield {"type": "token", "content": fallback_text}
     _stage("GENERATE_DONE")
     log.info(f"[Stream] Answer generated ({len(answer)} chars)")
 
@@ -545,20 +557,9 @@ def stream_query(question: str, collection_name: str = "default",
     # 8. 提取引用
     # 判定口径是「溯源字符串真的出现在答案里」才认这条引用：
     #   · source 出现在答案中（模型照抄了来源名），或
-    #   · 答案里写了「第N块」（模型按块号指路）
-    # 这是**刻意保守**的做法——宁可少给引用，也不给没被答案实际用到的来源，
-    # 避免出现"列了 5 个引用但其实只用了 1 个"的虚假溯源。
-    citations = []
-    for doc in source_docs:
-        source = doc.get("source", "")
-        page = doc.get("page", 0)
-        if source and (source in answer or f"第{page}块" in answer):
-            citations.append({
-                # 引用正文截断到 200 字符：前端只用于展示片段，全文由 retrieved_docs 承载
-                "text": doc.get("content", "")[:200],
-                "source": source,
-                "page": page,
-            })
+    # 8. 统一使用 [n] 编号 + 原文片段定位提取引用（回落文件名与 top-1）
+    from src.agents.citation_extractor import extract_citations
+    citations = extract_citations(answer, source_docs, mode="hybrid")
 
     # 9. 构造完整 state
     # 流式链路的最终 state 是**手工拼**出来的（不像同步链路能从 checkpointer 取），
@@ -603,6 +604,7 @@ def stream_query(question: str, collection_name: str = "default",
         "retrieval_round": 0,
     }
 
+    _maybe_record_error(question, final_state)
     yield {"type": "metadata", "state": final_state}
 
 
@@ -946,7 +948,7 @@ def precision_query(question: str, collection_name: str = "default",
     log.info(f"[Precision] 完成: verdict={precision_result['verdict']}, "
              f"re_searched={precision_result['re_searched']}, {elapsed}s")
 
-    return {
+    out = {
         "question": question,
         "collection_name": collection_name,
         "question_type": analyze_result.get("question_type", "factual"),
@@ -992,3 +994,5 @@ def precision_query(question: str, collection_name: str = "default",
         "re_searched": precision_result["re_searched"],
         "show_both": precision_result.get("show_both", False),
     }
+    _maybe_record_error(question, out)
+    return out

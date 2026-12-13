@@ -2,14 +2,11 @@
 
 替代 ChromaDB 版 HybridRetriever，解决 HNSW 重启损坏问题。
 
-v2.9 修复（W1-A）：
-1. **BM25 断链**：查询进程里的 indexer 从未跑过 index_directory()，
-   `indexer.get_bm25()` 恒返回 (None, [])，导致 _bm25_search 恒返回 []，
-   "混合检索"实际退化为纯向量。现支持由调用方注入已构建好的 BM25。
-2. **payload 丢弃**：RRF 层构造 Document 时用 metadata={"rrf_score": ...}
-   覆盖了上游 payload，现改为合并。
-3. RRF 逻辑抽到 src/retrieval/fusion.py（纯函数，可单测）。
-4. k / 权重改为从 src.config 读取。
+v2.9 架构要点：
+1. **BM25 同步注入**：支持调用方注入已构建好的 BM25 索引，避免查询进程退化为纯向量检索。
+2. **payload 保留**：RRF 融合构造 Document 时合并上游完整 payload 与 rrf_score。
+3. **融合解耦**：RRF 逻辑抽到 src/retrieval/fusion.py（纯函数，可单测）。
+4. **配置集中化**：k 与权重参数统一从 src.config 读取。
 """
 import logging
 
