@@ -14,9 +14,15 @@ import os
 import time
 import abc
 import threading
+import gzip
 import hashlib
 import logging
 import pickle
+
+try:
+    import zstandard as _zstd  # type: ignore
+except ImportError:  # pragma: no cover - 可选无损压缩依赖
+    _zstd = None
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -254,8 +260,55 @@ def _evict(cache: "OrderedDict[str, Tuple[Any, float]]") -> None:
 # === 文档列表缓存（内存 + 磁盘持久化）===
 
 def _doc_cache_path(collection_name: str) -> Path:
-    """文档缓存文件路径"""
+    """文档缓存基础路径（优先匹配 .pkl.zst / .pkl.gz / .pkl）"""
     return CACHE_DIR / f"docs_{collection_name}.pkl"
+
+
+def _candidate_cache_paths(base_path: Path) -> List[Path]:
+    """按优先级返回可能存在的磁盘缓存文件路径。"""
+    return [
+        base_path.with_suffix(".pkl.zst"),
+        base_path.with_suffix(".pkl.gz"),
+        base_path,
+    ]
+
+
+def _load_disk_pickle(base_path: Path) -> Optional[Any]:
+    """透明读取磁盘缓存（依次尝试 zstd -> gzip -> 原生 pickle）。"""
+    for cand in _candidate_cache_paths(base_path):
+        if not cand.exists():
+            continue
+        if cand.name.endswith(".pkl.zst"):
+            if _zstd is None:
+                continue
+            with open(cand, "rb") as f:
+                with _zstd.ZstdDecompressor().stream_reader(f) as reader:
+                    return pickle.load(reader)
+        if cand.name.endswith(".pkl.gz"):
+            with gzip.open(cand, "rb") as f:
+                return pickle.load(f)
+        with open(cand, "rb") as f:
+            return pickle.load(f)
+    return None
+
+
+def _dump_disk_pickle(base_path: Path, payload: Any) -> Path:
+    """无损压缩写入磁盘缓存（优先 zstd，其次 gzip，兜底原生 pickle）。"""
+    if _zstd is not None:
+        target = base_path.with_suffix(".pkl.zst")
+        tmp = target.with_suffix(".zst.tmp")
+        cctx = _zstd.ZstdCompressor(level=6, threads=2)
+        with open(tmp, "wb") as f:
+            with cctx.stream_writer(f) as writer:
+                pickle.dump(payload, writer, protocol=pickle.HIGHEST_PROTOCOL)
+        tmp.replace(target)
+        return target
+    target = base_path.with_suffix(".pkl.gz")
+    tmp = target.with_suffix(".gz.tmp")
+    with gzip.open(tmp, "wb", compresslevel=5) as f:
+        pickle.dump(payload, f, protocol=pickle.HIGHEST_PROTOCOL)
+    tmp.replace(target)
+    return target
 
 
 def get_cached_documents(collection_name: str, fetcher_fn: Callable[[], Any]) -> list:
@@ -284,21 +337,21 @@ def get_cached_documents(collection_name: str, fetcher_fn: Callable[[], Any]) ->
 
     # 2. 检查磁盘缓存
     cache_path = _doc_cache_path(collection_name)
-    if cache_path.exists():
+    if any(p.exists() for p in _candidate_cache_paths(cache_path)):
         try:
-            with open(cache_path, "rb") as f:
-                doc_data = pickle.load(f)
-            docs = doc_data["docs"]
-            ts = doc_data["timestamp"]
-            if now - ts < _DISK_CACHE_TTL:  # 磁盘缓存长效保留，由建库主动失效
-                with _cache_lock:
-                    # 内存 TTL 从“这次读出来”算起。沿磁盘里的旧 ts 会让内存缓存
-                    # 下一次调用就判过期，反复反序列化同一份磁盘文件
-                    _doc_cache[collection_name] = (docs, now)
-                logger.info(f"Doc cache HIT (disk): {collection_name} ({len(docs)} docs)")
-                return docs
-            else:
-                logger.debug(f"Doc cache EXPIRED (disk): {collection_name}")
+            doc_data = _load_disk_pickle(cache_path)
+            if isinstance(doc_data, dict):
+                docs = doc_data["docs"]
+                ts = doc_data["timestamp"]
+                if now - ts < _DISK_CACHE_TTL:  # 磁盘缓存长效保留，由建库主动失效
+                    with _cache_lock:
+                        # 内存 TTL 从“这次读出来”算起。沿磁盘里的旧 ts 会让内存缓存
+                        # 下一次调用就判过期，反复反序列化同一份磁盘文件
+                        _doc_cache[collection_name] = (docs, now)
+                    logger.info(f"Doc cache HIT (disk): {collection_name} ({len(docs)} docs)")
+                    return docs
+                else:
+                    logger.debug(f"Doc cache EXPIRED (disk): {collection_name}")
         except Exception as e:
             logger.warning(f"Doc disk cache load failed: {e}")
 
@@ -311,9 +364,8 @@ def get_cached_documents(collection_name: str, fetcher_fn: Callable[[], Any]) ->
 
     # 4. 持久化到磁盘
     try:
-        with open(cache_path, "wb") as f:
-            pickle.dump({"docs": docs, "timestamp": now}, f)
-        logger.info(f"Doc cache saved to disk: {cache_path}")
+        saved_path = _dump_disk_pickle(cache_path, {"docs": docs, "timestamp": now})
+        logger.info(f"Doc cache saved to disk: {saved_path}")
     except Exception as e:
         logger.warning(f"Doc disk cache save failed: {e}")
 
@@ -354,20 +406,20 @@ def get_cached_bm25(collection_name: str, builder_fn: Callable[[], Any]) -> Any:
 
     # 2. 检查磁盘缓存
     cache_path = _bm25_cache_path(collection_name)
-    if cache_path.exists():
+    if any(p.exists() for p in _candidate_cache_paths(cache_path)):
         try:
-            with open(cache_path, "rb") as f:
-                bm25_data = pickle.load(f)
-            bm25 = bm25_data["bm25"]
-            ts = bm25_data["timestamp"]
-            if now - ts < _DISK_CACHE_TTL:  # 磁盘缓存长效保留，由建库主动失效
-                with _cache_lock:
-                    # 同上：内存 TTL 刷新成 now，否则命中磁盘后立刻又被判过期
-                    _bm25_cache[collection_name] = (bm25, now)
-                logger.info(f"BM25 cache HIT (disk): {collection_name}")
-                return bm25
-            else:
-                logger.debug(f"BM25 cache EXPIRED (disk): {collection_name}")
+            bm25_data = _load_disk_pickle(cache_path)
+            if isinstance(bm25_data, dict):
+                bm25 = bm25_data["bm25"]
+                ts = bm25_data["timestamp"]
+                if now - ts < _DISK_CACHE_TTL:  # 磁盘缓存长效保留，由建库主动失效
+                    with _cache_lock:
+                        # 同上：内存 TTL 刷新成 now，否则命中磁盘后立刻又被判过期
+                        _bm25_cache[collection_name] = (bm25, now)
+                    logger.info(f"BM25 cache HIT (disk): {collection_name}")
+                    return bm25
+                else:
+                    logger.debug(f"BM25 cache EXPIRED (disk): {collection_name}")
         except Exception as e:
             logger.warning(f"BM25 disk cache load failed: {e}")
 
@@ -380,9 +432,8 @@ def get_cached_bm25(collection_name: str, builder_fn: Callable[[], Any]) -> Any:
 
     # 4. 持久化到磁盘
     try:
-        with open(cache_path, "wb") as f:
-            pickle.dump({"bm25": bm25, "timestamp": now}, f)
-        logger.info(f"BM25 cache saved to disk: {cache_path}")
+        saved_path = _dump_disk_pickle(cache_path, {"bm25": bm25, "timestamp": now})
+        logger.info(f"BM25 cache saved to disk: {saved_path}")
     except Exception as e:
         logger.warning(f"BM25 disk cache save failed: {e}")
 
@@ -428,12 +479,13 @@ def invalidate_collection(collection_name: str) -> None:
             if collection_name in cache:
                 del cache[collection_name]
                 logger.info(f"Cache invalidated: {collection_name}")
-        for p in (_doc_cache_path(collection_name), _bm25_cache_path(collection_name)):
-            try:
-                if p.exists():
-                    p.unlink()
-            except OSError:
-                pass
+        for base in (_doc_cache_path(collection_name), _bm25_cache_path(collection_name)):
+            for p in _candidate_cache_paths(base):
+                try:
+                    if p.exists():
+                        p.unlink()
+                except OSError:
+                    pass
 
 
 def get_cache_stats() -> dict:

@@ -157,11 +157,8 @@ def _peek_cached_bm25(collection_name: str):
                 return bm25
 
         cache_path = _cache._bm25_cache_path(collection_name)
-        if cache_path.exists():
-            import pickle
-
-            with open(cache_path, "rb") as f:
-                data = pickle.load(f)
+        data = _cache._load_disk_pickle(cache_path)
+        if isinstance(data, dict):
             if _time.time() - data["timestamp"] < _cache._CACHE_TTL * _cache._DISK_TTL_MULTIPLIER:
                 # 写回内存：11 万块的 BM25 缓存约 230MB，每次请求都从磁盘反序列化
                 # 会让搜索白白多花十几秒
