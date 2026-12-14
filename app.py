@@ -209,7 +209,7 @@ _check_vector_store()
 import streamlit as st
 import pandas as pd
 
-st.set_page_config(page_title="DeepRAG v2.9", page_icon="🔍", layout="wide")
+st.set_page_config(page_title="DeepRAG v2.9.x · 知识问答台", page_icon="◈", layout="wide")
 
 
 # === 前端鉴权闸门（与 API 同源：DEEP_RAG_API_KEY）===
@@ -239,6 +239,22 @@ def _require_frontend_auth():
 
 
 _require_frontend_auth()
+
+st.markdown(
+    """
+<style>
+.stage-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px 0; }
+.stage-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px; font-size: 0.82rem;
+  background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #a7f3d0;
+}
+.stage-pill .t { color: #6ee7b7; font-weight: 600; font-variant-numeric: tabular-nums; }
+</style>
+""",
+    unsafe_allow_html=True,
+)
 
 
 # === 缓存索引器（模块级定义，供多处调用）===
@@ -321,6 +337,23 @@ def index_stats_dict(stats) -> dict:
 
 # === 辅助函数 ===
 
+def _render_stage_pills(stages: list) -> str:
+    """将管线阶段耗时事件渲染为横向药丸 HTML。"""
+    import html as _html
+
+    if not stages:
+        return ""
+    chips = []
+    prev_ms = 0
+    for stg in stages:
+        label = _html.escape(str(stg.get("label") or stg.get("name") or ""))
+        ms = int(stg.get("elapsed_ms") or 0)
+        delta_s = max(0.0, (ms - prev_ms) / 1000.0)
+        prev_ms = ms
+        chips.append(f'<span class="stage-pill">✓ <span class="t">{delta_s:.1f}s</span> {label}</span>')
+    return '<div class="stage-bar">' + "".join(chips) + "</div>"
+
+
 def render_answer(answer_text: str):
     """渲染答案 — 尝试解析三段式结构（直接回答/详细解释/引用来源），否则直接展示。
 
@@ -334,8 +367,8 @@ def render_answer(answer_text: str):
     三个正则都用 DOTALL，且中段用 lookahead (?=...) 而非贪婪匹配——
     否则"详细解释"会把"引用来源"整段一起吃掉。
     """
-    if not answer_text:
-        st.info("（空回答）")
+    if not answer_text or not answer_text.strip():
+        st.warning("当前模型未返回有效正文，已保留上方检索参考或可切换纯规则模式查看依据。")
         return
 
     has_direct = "【直接回答】" in answer_text
@@ -393,9 +426,9 @@ def map_step_name(step_text: str) -> str:
 #     写 —— 用户改动后 save_to_env() 落盘，下次启动仍生效
 # 所以这里的 value=saved_env.get(...) 不是多余写法，是"记住上次选择"的实现。
 with st.sidebar:
-    st.title("🔍 DeepRAG v2.9")
+    st.title("◈ DeepRAG v2.9.x")
     st.markdown("**自纠错多源知识 Agent（可上线工程版）**")
-    st.markdown("CRAG + 可选 Self-RAG + 混合检索 + API 鉴权/限流")
+    st.markdown("CRAG + 可选 Self-RAG + RRF 混合检索 + 原文片段溯源")
     # 前端鉴权登出（与 API 同源 DEEP_RAG_API_KEY）
     if st.session_state.get("deeprag_authed"):
         if st.button("🚪 登出", help="清除本次会话的 API Key 鉴权状态"):
@@ -446,7 +479,7 @@ with st.sidebar:
         "cerebras", "groq", "siliconcloud", "zhipu",
         "anthropic", "openai", "ollama", "lmstudio", "none",
     ]
-    saved_backend = saved_env.get("LLM_BACKEND", "cerebras")
+    saved_backend = (saved_env.get("LLM_BACKEND") or os.environ.get("LLM_BACKEND") or "cerebras").strip().lower()
     backend_idx = backend_options.index(saved_backend) if saved_backend in backend_options else 0
 
     llm_backend = st.selectbox(
@@ -474,7 +507,7 @@ with st.sidebar:
     anthropic_key = ""
     openai_key = ""
     ollama_url = "http://localhost:11434"
-    saved_model = saved_env.get("LLM_MODEL", "gpt-oss-120b")
+    saved_model = (saved_env.get("LLM_MODEL") or os.environ.get("LLM_MODEL") or "gpt-oss-120b").strip()
 
     if llm_backend == "cerebras":
         cerebras_key = st.text_input(
@@ -1112,7 +1145,7 @@ def _stream_via_subprocess(question, collection_name, max_retries, mode,
 
 
 def stream_query_with_recovery(question, collection_name, max_retries, mode,
-                               dialog_turns, placeholder):
+                               dialog_turns, placeholder, stage_placeholder=None):
     """执行流式查询，遇 OS 级瞬时错误自动重试 / 降级到隔离子进程。
 
     Returns:
@@ -1150,16 +1183,23 @@ def stream_query_with_recovery(question, collection_name, max_retries, mode,
     for idx, (label, factory) in enumerate(attempts):
         collected_answer = ""
         final_state = None
+        stages = []
         try:
             for chunk in factory():
                 ctype = chunk.get("type")
-                if ctype == "token":
+                if ctype == "stage":
+                    stages.append(chunk)
+                    if stage_placeholder is not None:
+                        stage_placeholder.markdown(_render_stage_pills(stages), unsafe_allow_html=True)
+                elif ctype == "token":
                     collected_answer += chunk.get("content", "")
                     placeholder.markdown(collected_answer + "▌")
                 elif ctype == "metadata":
                     final_state = chunk.get("state")
                 elif ctype == "error":
                     raise RuntimeError(chunk.get("message", "子进程执行失败"))
+            if isinstance(final_state, dict) and stages:
+                final_state["_stages"] = stages
             return collected_answer, final_state, label
         except Exception as exc:
             last_exc = exc
@@ -1176,12 +1216,11 @@ def stream_query_with_recovery(question, collection_name, max_retries, mode,
 
 
 # === 主界面 ===
-st.title("🔍 DeepRAG v2.9 知识问答")
+st.title("◈ DeepRAG v2.9.x 知识问答台")
 
 st.caption(
-    "演示站点：知识库为个人整理的语料（心理学与人格分析方向，约 6100 条片段），"
-    "检索、出处引用与无证据拒答的链路与技术文档问答一致，可整库替换。"
-    "首次打开若遇到唤醒提示，约需 30 秒。"
+    "演示站点（v2.9.x）：支持阶段耗时追踪、原文片段偏移溯源与空流式兜底；"
+    "知识库为个人整理语料（心理学与人格分析方向，约 6100 条片段），可整库替换。首次打开若遇唤醒约需 30 秒。"
 )
 
 # v2.8: 向量数据库健康检查（优先 Qdrant，回退 ChromaDB）
@@ -1210,8 +1249,18 @@ config_cols = st.columns(5)
 config_cols[0].metric("LLM后端", llm_backend)
 config_cols[1].metric("模型", llm_model or "N/A")
 config_cols[2].metric("检索模式", mode)
+_ENV_KEY_BY_BACKEND = {
+    "cerebras": "CEREBRAS_API_KEY",
+    "groq": "GROQ_API_KEY",
+    "siliconcloud": "SILICONFLOW_API_KEY",
+    "zhipu": "ZHIPU_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "openai": "OPENAI_API_KEY",
+}
+_env_key_name = _ENV_KEY_BY_BACKEND.get(llm_backend, "")
 _has_key = bool(
     cerebras_key or groq_key or zhipu_key or anthropic_key or openai_key or siliconflow_key
+    or (_env_key_name and os.environ.get(_env_key_name))
     or llm_backend in ("ollama", "lmstudio", "none")
 )
 config_cols[3].metric("API Key", "✅ 已配置" if _has_key else "❌ 未配置")
@@ -1650,10 +1699,11 @@ with tab1:
         _dialog_turns = list(st.session_state.get("dialog_turns") or [])
         try:
             if use_stream and mode not in ("agentic_react", "precision"):
-                # === 流式输出（含 OS 级瞬时错误自动重试 / 子进程隔离降级）===
+                # === 流式输出（含阶段进度药丸与 OS 级瞬时错误自动重试 / 子进程隔离降级）===
+                stage_placeholder = st.empty()
                 answer_placeholder = st.empty()
 
-                with st.spinner("检索中..."):
+                with st.spinner("检索与生成中..."):
                     collected_answer, final_state, _path = stream_query_with_recovery(
                         question,
                         collection_name=collection,
@@ -1661,6 +1711,7 @@ with tab1:
                         mode=mode,
                         dialog_turns=_dialog_turns,
                         placeholder=answer_placeholder,
+                        stage_placeholder=stage_placeholder,
                     )
 
                 answer_placeholder.empty()
@@ -1890,16 +1941,21 @@ with tab1:
                         st.markdown(f"**⚠️ 此答案可能与Agent A存在差异**")
                     st.markdown(answer_b)
 
-        # 引用详情
+        # 引用详情（含定位片段与匹配度）
         citations = final_state.get("citations", [])
         if citations:
             st.markdown("---")
-            st.subheader("📎 引用来源")
-            for c in citations:
+            st.subheader(f"📎 引用来源（{len(citations)} 条）")
+            for idx, c in enumerate(citations, 1):
                 source = c.get("source", "?")
                 page = c.get("page", "?")
-                text = c.get("text", c.get("content", ""))[:200]
-                st.caption(f"[{source} p.{page}] {text}")
+                text = c.get("text", c.get("content", ""))
+                score = c.get("match_score")
+                offset_s, offset_e = c.get("char_start"), c.get("char_end")
+                badge = f" · 匹配度 {float(score):.0%}" if isinstance(score, (int, float)) and score > 0 else ""
+                loc = f" · 原文偏移 {offset_s}-{offset_e}" if isinstance(offset_s, int) and offset_e else ""
+                with st.expander(f"[{idx}] {source} · 第 {page} 块{badge}{loc}", expanded=(idx == 1)):
+                    st.markdown(text or "（无原文摘要）")
 
         # 执行历史（步骤名映射为中文）
         history = final_state.get("history", [])

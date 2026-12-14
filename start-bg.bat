@@ -20,31 +20,44 @@ if errorlevel 1 (
 
 echo [2/3] Qdrant
 netstat -ano | findstr ":6335" | findstr LISTENING >nul
-if errorlevel 1 (
-    set "QDRANT__SERVICE__HTTP_PORT=6335"
-    set "QDRANT__SERVICE__GRPC_PORT=6336"
-    set "QDRANT__STORAGE__STORAGE_PATH=%cd%\qdrant_storage"
-    start "Qdrant 6335" /min cmd /c "bin\qdrant.exe"
-    timeout /t 4 >nul
-) else (
-    echo   already listening on 6335
-)
+if not errorlevel 1 goto QDRANT_OK
+set "QDRANT__SERVICE__HTTP_PORT=6335"
+set "QDRANT__SERVICE__GRPC_PORT=6336"
+set "QDRANT__STORAGE__STORAGE_PATH=%cd%\qdrant_storage"
+start "Qdrant 6335" /min cmd /c "bin\qdrant.exe"
+ping -n 5 127.0.0.1 >nul
+goto AFTER_QDRANT
 
-echo [3/3] API (cold import ~15-25s)
+:QDRANT_OK
+echo   already listening on 6335
+
+:AFTER_QDRANT
+echo [3/3] API (cold import ~20-60s)
 netstat -ano | findstr ":8000" | findstr LISTENING >nul
-if errorlevel 1 (
-    start "DeepRAG API 8000" /min cmd /c "%PY% -m uvicorn api:app --host 0.0.0.0 --port 8000"
-    echo   waiting for http://127.0.0.1:8000/health ...
-    "%PY%" -c "import time,urllib.request;ok=False
-for _ in range(90):
-    try:
-        with urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=1) as r:
-            if r.status==200: ok=True; break
-    except Exception: time.sleep(0.5)
-print('  API ready' if ok else '  [!] API still starting, check DeepRAG API 8000 window')"
-) else (
-    echo   already listening on 8000
-)
+if not errorlevel 1 goto API_OK
+start "DeepRAG API 8000" /min cmd /c "%PY% -m uvicorn api:app --host 0.0.0.0 --port 8000"
+echo   waiting for port 8000 ...
+set /a TRIES=0
 
+:WAIT_API
+netstat -ano | findstr ":8000" | findstr LISTENING >nul
+if not errorlevel 1 goto API_READY
+set /a TRIES+=1
+if %TRIES% GEQ 90 goto API_TIMEOUT
+ping -n 2 127.0.0.1 >nul
+goto WAIT_API
+
+:API_READY
+echo   API listening on http://127.0.0.1:8000/
+goto DONE
+
+:API_TIMEOUT
+echo   [!] API not listening yet after 90s, check DeepRAG API 8000 window
+goto DONE
+
+:API_OK
+echo   already listening on 8000
+
+:DONE
 echo done. open http://127.0.0.1:8000/
 endlocal
