@@ -35,14 +35,19 @@ APP_ROOT = Path(__file__).resolve().parent
 # 本项目各处都用 os.getenv 读配置，所以要在第一次读取之前桥接一次
 # （下面 QDRANT_* 的 setdefault 也依赖它，桥接晚一步就会被默认值占住）。
 try:
+    from collections.abc import Mapping as _Mapping
     import streamlit as _st_boot
-    for _k, _v in dict(_st_boot.secrets).items():
-        if isinstance(_v, str):
-            os.environ.setdefault(_k, _v)
-        elif isinstance(_v, dict):
-            for _sk, _sv in _v.items():
-                if isinstance(_sv, str):
-                    os.environ.setdefault(_sk, _sv)
+
+    def _inject_secrets(obj) -> None:
+        if not isinstance(obj, _Mapping):
+            return
+        for _k, _v in obj.items():
+            if isinstance(_v, _Mapping):
+                _inject_secrets(_v)
+            elif _v is not None and isinstance(_v, (str, int, float, bool)):
+                os.environ.setdefault(str(_k), str(_v))
+
+    _inject_secrets(_st_boot.secrets)
 except Exception:
     pass
 
@@ -188,32 +193,35 @@ except Exception:
         return logging.getLogger(n)
 logger = get_logger(__name__)
 
-# === Qdrant 向量数据库（替代 ChromaDB，解决 HNSW 重启损坏问题）===
+import streamlit as st
+import pandas as pd
+
+st.set_page_config(page_title="DeepRAG v2.9.x · 知识问答台", page_icon="◈", layout="wide")
+
+
+# === Qdrant 向量数据库（缓存首屏轻探活，避免阻塞首屏加载嵌入模型）===
+@st.cache_resource
 def _check_vector_store():
-    """检查向量数据库状态：优先有数据的 collection"""
+    """检查向量数据库状态：仅查询集合元信息，不触发嵌入模型冷加载。"""
     try:
-        from src.retrieval.qdrant_retriever import get_qdrant_retriever, list_collection_stats
+        from src.retrieval.qdrant_retriever import list_collection_stats
         stats = list_collection_stats()
         nonempty = [s for s in stats if s.get("points", 0) > 0]
         if nonempty:
             best = max(nonempty, key=lambda x: x["points"])
-            retriever = get_qdrant_retriever(best["name"])
-            logger.info(f"[Qdrant] Connected collections={len(stats)} "
-                        f"best={best['name']} docs={best['points']}")
+            logger.info(
+                f"[Qdrant] Connected collections={len(stats)} "
+                f"best={best['name']} docs={best['points']}"
+            )
             return True
-        retriever = get_qdrant_retriever("proj_psychology")
-        logger.info(f"[Qdrant] Connected, {retriever.count()} documents (psychology)")
+        logger.info(f"[Qdrant] Connected collections={len(stats)}")
         return True
     except Exception as e:
         logger.error(f"[Qdrant] Connection failed: {e}")
         return False
 
+
 _check_vector_store()
-
-import streamlit as st
-import pandas as pd
-
-st.set_page_config(page_title="DeepRAG v2.9.x · 知识问答台", page_icon="◈", layout="wide")
 
 
 # === 前端鉴权闸门（与 API 同源：DEEP_RAG_API_KEY）===
@@ -269,14 +277,31 @@ section[data-testid="stSidebar"] {
   background: rgba(19, 22, 27, 0.92) !important;
   border-right: 1px solid var(--dr-line);
 }
-section[data-testid="stSidebar"] .stRadio > div { gap: 4px; }
-section[data-testid="stSidebar"] .stRadio label {
-  padding: 6px 10px; border-radius: 10px;
-  border: 1px solid transparent; transition: background .15s;
+section[data-testid="stSidebar"] .stRadio > div {
+  gap: 4px; padding: 6px; border: 1px solid var(--dr-line);
+  border-radius: 16px; background: var(--dr-surface);
 }
-section[data-testid="stSidebar"] .stRadio label:hover {
-  background: rgba(255,255,255,0.04); border-color: var(--dr-line);
+section[data-testid="stSidebar"] div[role="radiogroup"] label > div:first-child {
+  display: none !important;
 }
+section[data-testid="stSidebar"] div[role="radiogroup"] label {
+  padding: 8px 12px !important; border-radius: 10px !important; margin: 0 !important;
+  border: 1px solid transparent; transition: background .15s, color .15s;
+  color: var(--dr-muted); width: 100%;
+}
+section[data-testid="stSidebar"] div[role="radiogroup"] label:hover {
+  background: rgba(255,255,255,0.04); color: var(--dr-ink);
+}
+section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) {
+  background: rgba(140, 190, 194, 0.14) !important; color: var(--dr-ink) !important;
+}
+.dr-side-card {
+  margin-top: 10px; padding: 12px 14px; border: 1px solid var(--dr-line);
+  border-radius: 16px; background: var(--dr-surface); font-size: 12.5px;
+}
+.dr-side-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; color: var(--dr-faint); }
+.dr-side-row b { color: var(--dr-ink); font-family: monospace; font-size: 11.5px; font-weight: 500; }
+.block-container { padding-top: 3.4rem !important; max-width: 1240px; }
 .dr-topbar {
   display: flex; align-items: center; justify-content: space-between;
   flex-wrap: wrap; gap: 12px; padding: 12px 16px; margin-bottom: 14px;
@@ -329,8 +354,7 @@ section[data-testid="stSidebar"] .stRadio label:hover {
   background: rgba(230, 139, 139, 0.10); border: 1px solid rgba(230, 139, 139, 0.38); color: #fca5a5;
 }
 .dr-empty {
-  padding: 28px 20px; text-align: center; border-radius: 16px;
-  border: 1px dashed var(--dr-line); background: var(--dr-surface-2); margin: 14px 0;
+  padding: 44px 20px; text-align: center; margin: 18px 0;
 }
 .dr-direct-box {
   margin: 6px 0 12px 0; padding: 12px 15px; border-radius: 12px;
@@ -399,8 +423,9 @@ def uploadable_types() -> list:
     拿到空列表时兜底成 ["md", "txt"]，保证上传框至少不是完全禁用状态。
     """
     try:
-        from src.retrieval.qdrant_indexer import _active_exts
-        exts = sorted(e.lstrip(".") for e in _active_exts() if e)
+        from src.retrieval.parsers import supported_exts
+        base = {".txt", ".md", ".py", ".json", ".yaml", ".yml", ".html"}
+        exts = sorted(e.lstrip(".") for e in (base | set(supported_exts())) if e)
     except Exception:
         exts = ["md", "txt", "py", "json", "yaml", "yml", "html"]
     return exts or ["md", "txt"]
@@ -609,10 +634,11 @@ with st.sidebar:
     )
     nav_view = st.radio(
         "主导航",
-        ["⌘ 问答台", "↺ 历史记录", "▤ 向量库", "▦ 评估报告", "◫ 测试集", "◎ 错题集"],
+        ["⌘ 问答台", "↺ 历史记录", "▤ 向量库", "▦ 评估报告", "◫ 测试集 · 错题", "◎ 成本与预算"],
         label_visibility="collapsed",
         key="nav_view",
     )
+    _side_card_slot = st.empty()
     st.markdown("---")
     # 前端鉴权登出（与 API 同源 DEEP_RAG_API_KEY）
     if st.session_state.get("deeprag_authed"):
@@ -1406,6 +1432,16 @@ _has_key = bool(
 )
 
 import html as _html_top
+from src.security.api_auth import is_auth_enabled as _api_auth_enabled
+_side_card_slot.markdown(
+    f'<div class="dr-side-card">'
+    f'  <div class="dr-side-row"><span>后端</span><b>{_html_top.escape(str(db_type))}</b></div>'
+    f'  <div class="dr-side-row"><span>集合</span><b>{_html_top.escape(str(collection))}</b></div>'
+    f'  <div class="dr-side-row"><span>向量数</span><b>{db_docs:,}</b></div>'
+    f'  <div class="dr-side-row"><span>鉴权</span><b>{"API Key" if _api_auth_enabled() else "开发模式"}</b></div>'
+    f'</div>',
+    unsafe_allow_html=True,
+)
 _db_pill = (
     f'<span class="dr-pill"><span class="dr-dot-ok">●</span> 向量库 <b>{db_type} {db_cols}集合/{db_docs}篇</b></span>'
     if db_ok else
@@ -1814,13 +1850,13 @@ if nav_view == "⌘ 问答台":
         else:
             _render_chat_assistant_turn(m)
 
-    # 快捷示例问题按钮
+    # 快捷示例问题（贴齐 frontend ↳ 风格）
     _samples = [
-        ("荣格八维 Ni 与 Ne 差异？", "荣格八维中 Ni 与 Ne 的核心差异，以及两者在决策中的典型表现？"),
-        ("主导功能常见误区有哪些？", "主导功能有哪些常见的误区？"),
-        ("INTJ 功能堆栈与特点？", "INTJ 的功能堆栈与认知特点是什么？"),
+        ("↳ 荣格八维 Ni 与 Ne 差异？", "荣格八维中 Ni 与 Ne 的核心差异，以及两者在决策中的典型表现？"),
+        ("↳ 主导功能常见误区有哪些？", "主导功能有哪些常见的误区？"),
+        ("↳ INTJ 功能堆栈与特点？", "INTJ 的功能堆栈与认知特点是什么？"),
     ]
-    st.caption("示例问题（点击直接提问）")
+    st.caption("示例问题 · 点击直接提问")
     scols = st.columns(len(_samples))
     clicked_sample = None
     for s_idx, (s_lbl, s_txt) in enumerate(_samples):
@@ -2401,181 +2437,176 @@ elif nav_view == "▦ 评估报告":
 
 
 # ========================================
-# Tab 5: 🧪 测试集
+# Tab 5: ◫ 测试集 · 错题（对齐前端视图结构）
 # ========================================
-# 管理评测用的题集（浏览 / 增删 / 触发跑分）。与 Tab 4 是一对：
-# 本 Tab 负责"题目"，Tab 4 负责"成绩"。
-# 在这里改动题集会直接影响评测口径，所以增删题目的操作要有明确反馈，
-# 不能静默生效。
-elif nav_view == "◫ 测试集":
-    st.header("🧪 测试集管理")
+elif nav_view == "◫ 测试集 · 错题":
+    st.header("◫ 测试集 · 错题")
+    _tab_ds, _tab_err = st.tabs(["🧪 测试集与准确率", "📕 错题集"])
+    with _tab_ds:
+        st.subheader("📋 构建测试集")
+        st.markdown("从 xlsx 文件构建测试集，80/20划分训练/验证集")
 
-    # 构建测试集
-    st.subheader("📋 构建测试集")
-    st.markdown("从 xlsx 文件构建测试集，80/20划分训练/验证集")
+        xlsx_path = st.text_input("xlsx文件路径", value="rag_evaluation_template.xlsx")
+        sample_size = st.number_input("采样数量", value=100, min_value=1, max_value=4000)
 
-    xlsx_path = st.text_input("xlsx文件路径", value="rag_evaluation_template.xlsx")
-    sample_size = st.number_input("采样数量", value=100, min_value=1, max_value=4000)
-
-    if st.button("🔨 构建测试集"):
-        from scripts.build_test_set import build_test_set
-        try:
-            with st.spinner("构建中..."):
-                result = build_test_set(xlsx_path, sample_size=int(sample_size))
-            st.success(f"构建完成: 训练集{result['train_count']}条, 验证集{result['val_count']}条, 总计{result['total']}条")
-        except Exception as e:
-            st.error(f"构建失败: {str(e)[:300]}")
-
-    st.markdown("---")
-
-    # 运行测试
-    st.subheader("🏃 运行准确率测试")
-    test_mode = st.selectbox("测试模式", ["enhanced", "agentic_react"])
-    test_subset = st.selectbox("数据集", ["validation", "train"])
-    test_limit = st.number_input("测试数量", value=20, min_value=1, max_value=1000, key="test_limit")
-
-    if st.button("🚀 开始测试"):
-        from tests.test_accuracy import AccuracyTester
-        tester = AccuracyTester()
-
-        # 确保索引（跳过已有数据的集合）
-        indexer = get_indexer_cached(collection)
-        if not indexer.is_already_indexed():
-            if doc_dir and os.path.isdir(doc_dir):
-                with st.spinner("首次索引中..."):
-                    indexer.index_directory(doc_dir)
-
-        with st.spinner(f"运行{test_limit}条测试..."):
+        if st.button("🔨 构建测试集"):
+            from scripts.build_test_set import build_test_set
             try:
-                result = tester.run_test_set(
-                    mode=test_mode,
-                    subset=test_subset,
-                    limit=int(test_limit),
-                )
+                with st.spinner("构建中..."):
+                    result = build_test_set(xlsx_path, sample_size=int(sample_size))
+                st.success(f"构建完成: 训练集{result['train_count']}条, 验证集{result['val_count']}条, 总计{result['total']}条")
             except Exception as e:
-                st.error(f"测试失败: {str(e)[:300]}")
-                st.stop()
+                st.error(f"构建失败: {str(e)[:300]}")
 
-        if "error" in result:
-            st.error(result["error"])
-        else:
-            # 结果展示
-            col1, col2, col3, col4 = st.columns(4)
-            col1.metric("总数", result["total"])
-            col2.metric("通过", result["passed"])
-            col3.metric("准确率", f"{result['accuracy']}%")
-            col4.metric("平均耗时", f"{result['avg_time']}s")
+        st.markdown("---")
+        st.subheader("🏃 运行准确率测试")
+        test_mode = st.selectbox("测试模式", ["enhanced", "agentic_react"])
+        test_subset = st.selectbox("数据集", ["validation", "train"])
+        test_limit = st.number_input("测试数量", value=20, min_value=1, max_value=1000, key="test_limit")
 
-            # 失败案例
-            failures = result.get("failures", [])
-            if failures:
-                st.markdown("---")
-                st.subheader(f"❌ 失败案例 ({len(failures)} 个)")
-                for f in failures[:10]:
-                    q = f.get("question", "")[:60]
-                    sim = f.get("similarity", "N/A")
-                    with st.expander(f"Q: {q}... (相似度: {sim})"):
-                        st.markdown(f"**期望答案**: {f.get('expected', 'N/A')[:200]}")
-                        st.markdown(f"**实际答案**: {f.get('actual', 'N/A')[:200]}")
+        if st.button("🚀 开始测试"):
+            from tests.test_accuracy import AccuracyTester
+            tester = AccuracyTester()
+            indexer = get_indexer_cached(collection)
+            if not indexer.is_already_indexed():
+                if doc_dir and os.path.isdir(doc_dir):
+                    with st.spinner("首次索引中..."):
+                        indexer.index_directory(doc_dir)
+            with st.spinner(f"运行{test_limit}条测试..."):
+                try:
+                    result = tester.run_test_set(
+                        mode=test_mode,
+                        subset=test_subset,
+                        limit=int(test_limit),
+                    )
+                except Exception as e:
+                    st.error(f"测试失败: {str(e)[:300]}")
+                    st.stop()
+            if "error" in result:
+                st.error(result["error"])
             else:
-                st.success("🎉 全部通过！")
-
-
-# ========================================
-# Tab 6: 📕 错题集
-# ========================================
-# 把低质量回答记下来并按错误类型归类，支持标记修正。
-# 它的价值不在界面本身，而在于**把失败案例变成可复盘的资产**：
-# 评测分数只告诉你"错了多少"，错题集才告诉你"错在哪类"。
-# 后端是 src/agents/error_book.py。
-elif nav_view == "◎ 错题集":
-    st.header("📕 错题集")
-    st.caption("记录低质量回答，按错误类型分类，支持标记修正")
-
-    from src.agents.error_book import ErrorBook
-
-    error_book = ErrorBook()
-    records = error_book.records
-
-    # 错误类型分布统计
-    st.subheader("📊 错误类型分布")
-    type_counts = {
-        "knowledge_gap": 0,
-        "grading_error": 0,
-        "hallucination": 0,
-        "fact_check_fail": 0,
-    }
-    for r in records:
-        etype = r.get("error_type", "unknown")
-        if etype in type_counts:
-            type_counts[etype] += 1
-
-    ec1, ec2, ec3, ec4 = st.columns(4)
-    ec1.metric("知识库无匹配", type_counts["knowledge_gap"])
-    ec2.metric("文档评分失败", type_counts["grading_error"])
-    ec3.metric("幻觉", type_counts["hallucination"])
-    ec4.metric("事实校验失败", type_counts["fact_check_fail"])
-
-    st.markdown("---")
-
-    # 错题列表
-    st.subheader(f"📋 错题记录（共 {len(records)} 条）")
-
-    if not records:
-        st.info("暂无错题记录。当系统产生低质量回答时会自动记录到此。")
-    else:
-        for rec in reversed(records):
-            rid = rec.get("id", "?")
-            ts = rec.get("timestamp", "")[:19]
-            q = rec.get("question", "")[:60]
-            etype = rec.get("error_type", "unknown")
-            corrected = rec.get("corrected", False)
-            status_icon = "✅" if corrected else "❌"
-
-            type_label = {
-                "knowledge_gap": "知识库无匹配",
-                "grading_error": "文档评分失败",
-                "hallucination": "幻觉",
-                "fact_check_fail": "事实校验失败",
-                "unknown": "未知",
-            }.get(etype, etype)
-
-            with st.expander(f"{status_icon} [{ts}] {q}... （{type_label}）"):
-                st.markdown(f"**问题**: {rec.get('question', '')}")
-                st.markdown(f"**回答**: {rec.get('answer', '')[:500]}")
-                st.caption(f"错误类型: {type_label} | ID: {rid}")
-
-                metrics = rec.get("metrics", {})
-                if metrics:
-                    em1, em2, em3, em4 = st.columns(4)
-                    em1.metric("检索文档数", metrics.get("retrieved_count", 0))
-                    em2.metric("相关文档数", metrics.get("relevant_count", 0))
-                    # v2.6修复：错题集可信度计算
-                    err_relevant = metrics.get("relevant_count", 0)
-                    err_halluc = metrics.get("hallucination_score", 0)
-                    if err_relevant == 0:
-                        err_cred = 0.0
-                    else:
-                        err_cred = 1 - err_halluc
-                    em3.metric("可信度", f"{err_cred:.0%}")
-                    em4.metric("事实校验", _fc_label(metrics))
-
-                if corrected:
-                    st.success(f"**已修正**: {rec.get('correction', '')}")
+                col1, col2, col3, col4 = st.columns(4)
+                col1.metric("总数", result["total"])
+                col2.metric("通过", result["passed"])
+                col3.metric("准确率", f"{result['accuracy']}%")
+                col4.metric("平均耗时", f"{result['avg_time']}s")
+                failures = result.get("failures", [])
+                if failures:
+                    st.markdown("---")
+                    st.subheader(f"❌ 失败案例 ({len(failures)} 个)")
+                    for f in failures[:10]:
+                        q = f.get("question", "")[:60]
+                        sim = f.get("similarity", "N/A")
+                        with st.expander(f"Q: {q}... (相似度: {sim})"):
+                            st.markdown(f"**期望答案**: {f.get('expected', 'N/A')[:200]}")
+                            st.markdown(f"**实际答案**: {f.get('actual', 'N/A')[:200]}")
                 else:
-                    with st.form(f"correct_form_{rid}"):
-                        correction_text = st.text_area(
-                            "输入修正内容（正确回答或建议）",
-                            key=f"correction_input_{rid}",
-                            height=100,
-                        )
-                        if st.form_submit_button("标记为已修正"):
-                            if correction_text.strip():
-                                error_book.mark_corrected(rid, correction_text.strip())
-                                st.success("已标记为修正")
-                                st.rerun()
-                            else:
-                                st.warning("请输入修正内容")
+                    st.success("🎉 全部通过！")
 
-    st.markdown("---")
-    st.caption("错题集文件: data/error_book.json | 修正提示会在后续查询中自动应用")
+    with _tab_err:
+        st.caption("记录低质量回答，按错误类型分类，支持标记修正")
+        from src.agents.error_book import ErrorBook
+
+        error_book = ErrorBook()
+        records = error_book.records
+
+        type_counts = {
+            "knowledge_gap": 0,
+            "grading_error": 0,
+            "hallucination": 0,
+            "fact_check_fail": 0,
+        }
+        for r in records:
+            etype = r.get("error_type", "unknown")
+            if etype in type_counts:
+                type_counts[etype] += 1
+
+        ec1, ec2, ec3, ec4 = st.columns(4)
+        ec1.metric("知识库无匹配", type_counts["knowledge_gap"])
+        ec2.metric("文档评分失败", type_counts["grading_error"])
+        ec3.metric("幻觉", type_counts["hallucination"])
+        ec4.metric("事实校验失败", type_counts["fact_check_fail"])
+        st.markdown("---")
+        st.subheader(f"📋 错题记录（共 {len(records)} 条）")
+
+        if not records:
+            st.info("暂无错题记录。当系统产生低质量回答时会自动记录到此。")
+        else:
+            for rec in reversed(records):
+                rid = rec.get("id", "?")
+                ts = rec.get("timestamp", "")[:19]
+                q = rec.get("question", "")[:60]
+                etype = rec.get("error_type", "unknown")
+                corrected = rec.get("corrected", False)
+                status_icon = "✅" if corrected else "❌"
+                type_label = {
+                    "knowledge_gap": "知识库无匹配",
+                    "grading_error": "文档评分失败",
+                    "hallucination": "幻觉",
+                    "fact_check_fail": "事实校验失败",
+                    "unknown": "未知",
+                }.get(etype, etype)
+                with st.expander(f"{status_icon} [{ts}] {q}... （{type_label}）"):
+                    st.markdown(f"**问题**: {rec.get('question', '')}")
+                    st.markdown(f"**回答**: {rec.get('answer', '')[:500]}")
+                    st.caption(f"错误类型: {type_label} | ID: {rid}")
+                    metrics = rec.get("metrics", {})
+                    if metrics:
+                        em1, em2, em3, em4 = st.columns(4)
+                        em1.metric("检索文档数", metrics.get("retrieved_count", 0))
+                        em2.metric("相关文档数", metrics.get("relevant_count", 0))
+                        err_relevant = metrics.get("relevant_count", 0)
+                        err_halluc = metrics.get("hallucination_score", 0)
+                        err_cred = 0.0 if err_relevant == 0 else 1 - err_halluc
+                        em3.metric("可信度", f"{err_cred:.0%}")
+                        em4.metric("事实校验", _fc_label(metrics))
+                    if corrected:
+                        st.success(f"**已修正**: {rec.get('correction', '')}")
+                    else:
+                        with st.form(f"correct_form_{rid}"):
+                            correction_text = st.text_area(
+                                "输入修正内容（正确回答或建议）",
+                                key=f"correction_input_{rid}",
+                                height=100,
+                            )
+                            if st.form_submit_button("标记为已修正"):
+                                if correction_text.strip():
+                                    error_book.mark_corrected(rid, correction_text.strip())
+                                    st.success("已标记为修正")
+                                    st.rerun()
+                                else:
+                                    st.warning("请输入修正内容")
+        st.caption("错题集文件: data/error_book.json | 修正提示会在后续查询中自动应用")
+
+
+# ========================================
+# Tab 6: ◎ 成本与预算（对齐前端视图）
+# ========================================
+elif nav_view == "◎ 成本与预算":
+    st.header("◎ 成本与预算")
+    st.caption("读取 cost_tracker 汇总；开启硬拦截后可在调用模型前按预算限制拦截请求。")
+    try:
+        from src.observability import cost_tracker
+        _bs = cost_tracker.get_summary()
+        _bcfg = _bs.get("budget") or {}
+        bc1, bc2, bc3, bc4, bc5 = st.columns(5)
+        bc1.metric("累计成本", f"${float(_bs.get('total_cost') or 0.0):.4f}")
+        bc2.metric("调用次数", int(_bs.get("total_calls") or 0))
+        bc3.metric("Token 总量", int(_bs.get("total_tokens") or 0))
+        bc4.metric(
+            "预算上限",
+            f"${float(_bcfg['budget_usd']):.2f}" if _bcfg.get("budget_usd") is not None else "未设置",
+        )
+        bc5.metric("硬拦截", "开启" if _bcfg.get("enforce") else "关闭")
+
+        st.markdown("---")
+        with st.form("st_budget_form"):
+            _b_usd = st.number_input("上限（USD）", min_value=0.01, step=0.1, value=float(_bcfg.get("budget_usd") or 1.0))
+            _b_thr = st.slider("告警阈值（0–1）", min_value=0.05, max_value=1.0, step=0.05, value=float(_bcfg.get("warning_threshold") or 0.8))
+            _b_enf = st.checkbox("超限时硬拦截", value=bool(_bcfg.get("enforce")))
+            if st.form_submit_button("保存预算配置"):
+                cost_tracker.set_budget(budget_usd=float(_b_usd), warning_threshold=float(_b_thr), enforce=bool(_b_enf))
+                st.success("预算配置已更新")
+                st.rerun()
+    except Exception as _be:
+        st.info(f"成本追踪模块暂不可用: {_be}")
