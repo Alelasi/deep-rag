@@ -281,8 +281,7 @@ section[data-testid="stSidebar"] .stRadio > div {
   gap: 4px; padding: 6px; border: 1px solid var(--dr-line);
   border-radius: 16px; background: var(--dr-surface);
 }
-section[data-testid="stSidebar"] div[role="radiogroup"] label > div:first-of-type,
-section[data-testid="stSidebar"] label[data-baseweb="radio"] > div:first-of-type {
+section[data-testid="stSidebar"] div[role="radiogroup"] label div:not([data-testid="stMarkdownContainer"]):not(:has([data-testid="stMarkdownContainer"])) {
   display: none !important;
 }
 section[data-testid="stSidebar"] div[role="radiogroup"] label {
