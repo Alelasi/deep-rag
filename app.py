@@ -39,6 +39,10 @@ try:
     for _k, _v in dict(_st_boot.secrets).items():
         if isinstance(_v, str):
             os.environ.setdefault(_k, _v)
+        elif isinstance(_v, dict):
+            for _sk, _sv in _v.items():
+                if isinstance(_sv, str):
+                    os.environ.setdefault(_sk, _sv)
 except Exception:
     pass
 
@@ -605,551 +609,506 @@ with st.sidebar:
         st.caption("GPU: ❌ PyTorch未安装")
 
     # === 加载已保存的配置 ===
-    # 只在侧边栏渲染时读一次 .env，后续所有控件都从这个 dict 取默认值，
-    # 避免每个控件各自去读文件（既慢又可能读到不一致的状态）。
     from src.ui.config_persistence import load_env_dict, save_to_env
     saved_env = load_env_dict()
 
-    # === LLM 配置 ===
-    # 后端列表的顺序是**按推荐程度排的**，不是字母序：免费快链
-    # （Cerebras → Groq → Silicon → Zhipu）排前面，付费的（Anthropic/OpenAI）居中，
-    # 本地部署（Ollama/LM Studio）和纯规则模式（none）垫底。
-    st.subheader("⚙️ LLM 配置")
+    # 若未显式指定 LLM_BACKEND，优先匹配已配置的环境变量/Secrets Key
+    _explicit_backend = (saved_env.get("LLM_BACKEND") or os.environ.get("LLM_BACKEND") or "").strip().lower()
+    if not _explicit_backend:
+        for _cand_b, _cand_k in (
+            ("cerebras", "CEREBRAS_API_KEY"),
+            ("zhipu", "ZHIPU_API_KEY"),
+            ("siliconcloud", "SILICONFLOW_API_KEY"),
+            ("groq", "GROQ_API_KEY"),
+            ("anthropic", "ANTHROPIC_API_KEY"),
+            ("openai", "OPENAI_API_KEY"),
+        ):
+            if os.environ.get(_cand_k):
+                _explicit_backend = _cand_b
+                break
 
-    backend_options = [
-        "cerebras", "groq", "siliconcloud", "zhipu",
-        "anthropic", "openai", "ollama", "lmstudio", "none",
-    ]
-    saved_backend = (saved_env.get("LLM_BACKEND") or os.environ.get("LLM_BACKEND") or "cerebras").strip().lower()
-    backend_idx = backend_options.index(saved_backend) if saved_backend in backend_options else 0
-
-    llm_backend = st.selectbox(
-        "LLM 后端",
-        backend_options,
-        index=backend_idx,
-        format_func=lambda x: {
-            "cerebras": "⚡ Cerebras（免费超快 · gpt-oss-120b）",
-            "groq": "⚡ Groq（免费低延迟 · Llama3.1-8B）",
-            "siliconcloud": "🆓 硅基流动 SiliconCloud（GLM-Z1-9B）",
-            "zhipu": "🆓 智谱 AI（GLM-4-Flash）",
-            "anthropic": "🟠 Anthropic Claude",
-            "openai": "🟢 OpenAI GPT",
-            "ollama": "🖥️ 本地 Ollama",
-            "lmstudio": "🏠 本地 LM Studio",
-            "none": "📋 纯规则模式（无LLM）",
-        }.get(x, x),
-        help="推荐免费快链：Cerebras → Groq → Silicon → Zhipu（见 2026-07-18 评测）",
-    )
-
-    zhipu_key = ""
-    siliconflow_key = ""
-    cerebras_key = ""
-    groq_key = ""
-    anthropic_key = ""
-    openai_key = ""
-    ollama_url = "http://localhost:11434"
-    saved_model = (saved_env.get("LLM_MODEL") or os.environ.get("LLM_MODEL") or "gpt-oss-120b").strip()
-
-    if llm_backend == "cerebras":
-        cerebras_key = st.text_input(
-            "Cerebras API Key",
-            value=saved_env.get("CEREBRAS_API_KEY", ""),
-            type="password",
-            placeholder="https://cloud.cerebras.ai 注册",
-        )
-        _cb_models = ["gpt-oss-120b", "gemma-4-31b", "zai-glm-4.7"]
-        default_idx = _cb_models.index(saved_model) if saved_model in _cb_models else 0
-        llm_model = st.selectbox("选择模型", _cb_models, index=default_idx)
-        st.caption("⚡ 实测 ~0.8s · 综合分最高 · 日额度约 1M tokens")
-
-    elif llm_backend == "groq":
-        groq_key = st.text_input(
-            "Groq API Key",
-            value=saved_env.get("GROQ_API_KEY", ""),
-            type="password",
-            placeholder="https://console.groq.com 注册",
-        )
-        _gq_models = [
-            "llama-3.1-8b-instant",
-            "qwen/qwen3.6-27b",
-            "openai/gpt-oss-20b",
-            "openai/gpt-oss-120b",
-            "llama-3.3-70b-versatile",
+    with st.expander("⚙️ 模型与 API 设置", expanded=False):
+        backend_options = [
+            "cerebras", "groq", "siliconcloud", "zhipu",
+            "anthropic", "openai", "ollama", "lmstudio", "none",
         ]
-        default_idx = _gq_models.index(saved_model) if saved_model in _gq_models else 0
-        llm_model = st.selectbox("选择模型", _gq_models, index=default_idx)
-        st.caption("⚡ ~30 RPM · 默认 8B 最稳；大模型易限流")
+        saved_backend = _explicit_backend or "cerebras"
+        backend_idx = backend_options.index(saved_backend) if saved_backend in backend_options else 0
 
-    elif llm_backend == "siliconcloud":
-        siliconflow_key = st.text_input(
-            "SiliconFlow API Key", value=saved_env.get("SILICONFLOW_API_KEY", ""),
-            type="password", placeholder="在 https://cloud.siliconflow.cn 注册获取"
+        llm_backend = st.selectbox(
+            "LLM 后端",
+            backend_options,
+            index=backend_idx,
+            format_func=lambda x: {
+                "cerebras": "⚡ Cerebras（免费超快 · gpt-oss-120b）",
+                "groq": "⚡ Groq（免费低延迟 · Llama3.1-8B）",
+                "siliconcloud": "🆓 硅基流动 SiliconCloud（GLM-Z1-9B）",
+                "zhipu": "🆓 智谱 AI（GLM-4-Flash）",
+                "anthropic": "🟠 Anthropic Claude",
+                "openai": "🟢 OpenAI GPT",
+                "ollama": "🖥️ 本地 Ollama",
+                "lmstudio": "🏠 本地 LM Studio",
+                "none": "📋 纯规则模式（无LLM）",
+            }.get(x, x),
+            help="推荐免费快链：Cerebras → Groq → Silicon → Zhipu（见 2026-07-18 评测）",
         )
-        # SiliconCloud 免费模型列表
-        _sf_free_models = [
-            "THUDM/GLM-Z1-9B-0414",       # 免费, 9B推理模型
-            "THUDM/GLM-4-9B-0414",
-            "Qwen/Qwen2.5-7B-Instruct",
-            "Qwen/Qwen3-8B",
-        ]
-        _sf_paid_models = [
-            "deepseek-ai/DeepSeek-V4-Flash",  # ¥1/M, 极速
-            "deepseek-ai/DeepSeek-V3.2",      # ¥4/M, 高质量
-            "Qwen/Qwen3.5-35B-A3B",           # ¥0.4/M, MoE
-        ]
-        _sf_all_models = _sf_free_models + _sf_paid_models
-        default_idx = 0
-        if saved_model in _sf_all_models:
-            default_idx = _sf_all_models.index(saved_model)
-        llm_model = st.selectbox(
-            "选择模型", _sf_all_models, index=default_idx,
-            format_func=lambda x: f"{x} {'🆓免费' if x in _sf_free_models else '💰付费'}"
-        )
-        st.caption("🆓 有额度模型 | 质量尚可但延迟常 3–15s（不配当高速主模型）")
 
-    elif llm_backend == "zhipu":
-        zhipu_key = st.text_input(
-            "智谱 API Key", value=saved_env.get("ZHIPU_API_KEY", ""),
-            type="password", placeholder="在 https://open.bigmodel.cn 注册获取"
-        )
-        _zp_models = ["glm-4.7-flash"]  # 旧 Flash 档 2026-01-30 下线，只留当前免费模型
-        default_idx = _zp_models.index(saved_model) if saved_model in _zp_models else 0
-        llm_model = st.selectbox("选择模型", _zp_models, index=default_idx)
-        st.caption("🆓 Flash 档 · 中文稳 · 偏慢")
-    elif llm_backend == "anthropic":
-        anthropic_key = st.text_input("Anthropic API Key", value=saved_env.get("ANTHROPIC_API_KEY", ""), type="password")
-        llm_model = st.text_input("模型名称", value=saved_model or "claude-sonnet-4-20250514")
-    elif llm_backend == "openai":
-        openai_key = st.text_input("OpenAI API Key", value=saved_env.get("OPENAI_API_KEY", ""), type="password")
-        llm_model = st.text_input("模型名称", value=saved_model or "gpt-4o-mini")
-    elif llm_backend == "ollama":
-        ollama_url = st.text_input("Ollama URL", value=saved_env.get("OLLAMA_URL", "http://localhost:11434"))
-        # v2.8.2: 动态列出已安装的 Ollama 模型
-        try:
-            import urllib.request as _urllib
-            _r = _urllib.urlopen("http://localhost:11434/api/tags", timeout=3)
-            _data = json.loads(_r.read())
-            _model_names = [m["name"] for m in _data.get("models", [])]
-            if _model_names:
-                # 按大小排序，小的在前
-                _model_names.sort(key=lambda n: next(
-                    (m.get("size", 0) for m in _data.get("models", []) if m.get("name") == n), 0
-                ))
-                default_idx = 0
-                if saved_model in _model_names:
-                    default_idx = _model_names.index(saved_model)
-                elif f"{saved_model}:latest" in _model_names:
-                    default_idx = _model_names.index(f"{saved_model}:latest")
-                llm_model = st.selectbox("选择模型", _model_names, index=default_idx)
-            else:
-                llm_model = st.text_input("模型名称", value=saved_model or "qwen2.5:7b")
-                st.warning("Ollama 中没有已安装的模型，请先 `ollama pull <model>`")
-        except Exception:
-            llm_model = st.text_input("模型名称", value=saved_model or "qwen2.5:7b")
-            st.warning("无法连接 Ollama (http://localhost:11434)，请确认 Ollama 正在运行。")
+        zhipu_key = ""
+        siliconflow_key = ""
+        cerebras_key = ""
+        groq_key = ""
+        anthropic_key = ""
+        openai_key = ""
+        ollama_url = "http://localhost:11434"
+        saved_model = (saved_env.get("LLM_MODEL") or os.environ.get("LLM_MODEL") or "gpt-oss-120b").strip()
 
-        # v2.8.2: 思考模式开关（仅对 qwen3 系列有效）
-        if "qwen3" in (llm_model or "").lower():
-            _think_enabled = st.checkbox(
-                "🧠 思考模式（复杂问题开启，简单问题关闭以加速）",
-                value=saved_env.get("OLLAMA_THINK", "false").lower() == "true",
-                help="开启后 Qwen3 会先推理再回答，质量更高但速度慢5-10倍。关闭后直接回答，速度快。"
+        if llm_backend == "cerebras":
+            cerebras_key = st.text_input(
+                "Cerebras API Key",
+                value=saved_env.get("CEREBRAS_API_KEY", ""),
+                type="password",
+                placeholder="https://cloud.cerebras.ai 注册",
             )
-            # 同步到全局
-            from src.llm.ollama_helper import set_think_mode
-            set_think_mode(_think_enabled)
-            # 保存到环境变量
-            os.environ["OLLAMA_THINK"] = "true" if _think_enabled else "false"
-    elif llm_backend == "lmstudio":
-        st.info("🏠 LM Studio API: http://localhost:11434/v1（需要在 LM Studio 中加载模型）")
-        # 列出可用模型
-        try:
-            import urllib.request as _urllib
-            _r = _urllib.urlopen("http://localhost:11434/v1/models", timeout=3)
-            _data = json.loads(_r.read())
-            _model_ids = [m["id"] for m in _data.get("data", [])]
-            if _model_ids:
-                default_idx = 0
-                if saved_model in _model_ids:
-                    default_idx = _model_ids.index(saved_model)
-                llm_model = st.selectbox("选择已加载模型", _model_ids, index=default_idx)
-            else:
-                llm_model = st.text_input("模型名称", value=saved_model or "google/gemma-3-4b")
-                st.warning("LM Studio 中没有已加载的模型，请先在 LM Studio 中加载一个模型。")
-        except Exception:
-            llm_model = st.text_input("模型名称", value=saved_model or "google/gemma-3-4b")
-            st.warning("无法连接 LM Studio (http://localhost:11434)，请确认 LM Studio 正在运行。")
-    else:
-        llm_model = ""
-        st.info("📋 纯规则模式：不调用LLM，使用正则匹配路由")
+            _cb_models = ["gpt-oss-120b", "gemma-4-31b", "zai-glm-4.7"]
+            default_idx = _cb_models.index(saved_model) if saved_model in _cb_models else 0
+            llm_model = st.selectbox("选择模型", _cb_models, index=default_idx)
+            st.caption("⚡ 实测 ~0.8s · 综合分最高 · 日额度约 1M tokens")
 
-    temperature = st.slider("Temperature", 0.0, 1.0, 0.3, 0.1)
+        elif llm_backend == "groq":
+            groq_key = st.text_input(
+                "Groq API Key",
+                value=saved_env.get("GROQ_API_KEY", ""),
+                type="password",
+                placeholder="https://console.groq.com 注册",
+            )
+            _gq_models = [
+                "llama-3.1-8b-instant",
+                "qwen/qwen3.6-27b",
+                "openai/gpt-oss-20b",
+                "openai/gpt-oss-120b",
+                "llama-3.3-70b-versatile",
+            ]
+            default_idx = _gq_models.index(saved_model) if saved_model in _gq_models else 0
+            llm_model = st.selectbox("选择模型", _gq_models, index=default_idx)
+            st.caption("⚡ ~30 RPM · 默认 8B 最稳；大模型易限流")
 
-    # 保存配置按钮
-    if st.button("💾 保存配置到.env"):
-        env_updates = {"LLM_BACKEND": llm_backend, "LLM_MODEL": llm_model, "TEMPERATURE": str(temperature)}
-        if llm_backend == "ollama":
-            env_updates["OLLAMA_THINK"] = os.environ.get("OLLAMA_THINK", "false")
-        env_updates["ENABLE_RERANKER"] = os.environ.get("ENABLE_RERANKER", "false")
-        if zhipu_key:
-            env_updates["ZHIPU_API_KEY"] = zhipu_key
-        if siliconflow_key or os.environ.get("SILICONFLOW_API_KEY"):
-            env_updates["SILICONFLOW_API_KEY"] = os.environ.get("SILICONFLOW_API_KEY", siliconflow_key)
-        if cerebras_key or os.environ.get("CEREBRAS_API_KEY"):
-            env_updates["CEREBRAS_API_KEY"] = cerebras_key or os.environ.get("CEREBRAS_API_KEY", "")
-        if groq_key or os.environ.get("GROQ_API_KEY"):
-            env_updates["GROQ_API_KEY"] = groq_key or os.environ.get("GROQ_API_KEY", "")
-        if anthropic_key:
-            env_updates["ANTHROPIC_API_KEY"] = anthropic_key
-        if openai_key:
-            env_updates["OPENAI_API_KEY"] = openai_key
-        save_to_env(env_updates)
-        st.success("配置已保存，重启后自动加载")
+        elif llm_backend == "siliconcloud":
+            siliconflow_key = st.text_input(
+                "SiliconFlow API Key", value=saved_env.get("SILICONFLOW_API_KEY", ""),
+                type="password", placeholder="在 https://cloud.siliconflow.cn 注册获取"
+            )
+            _sf_free_models = [
+                "THUDM/GLM-Z1-9B-0414",
+                "THUDM/GLM-4-9B-0414",
+                "Qwen/Qwen2.5-7B-Instruct",
+                "Qwen/Qwen3-8B",
+            ]
+            _sf_paid_models = [
+                "deepseek-ai/DeepSeek-V4-Flash",
+                "deepseek-ai/DeepSeek-V3.2",
+                "Qwen/Qwen3.5-35B-A3B",
+            ]
+            _sf_all_models = _sf_free_models + _sf_paid_models
+            default_idx = _sf_all_models.index(saved_model) if saved_model in _sf_all_models else 0
+            llm_model = st.selectbox(
+                "选择模型", _sf_all_models, index=default_idx,
+                format_func=lambda x: f"{x} {'🆓免费' if x in _sf_free_models else '💰付费'}"
+            )
+            st.caption("🆓 有额度模型 | 质量尚可但延迟常 3–15s")
 
-    # 应用配置到环境变量
-    os.environ["LLM_BACKEND"] = llm_backend
-    os.environ["LLM_MODEL"] = llm_model
-    if siliconflow_key:
-        os.environ["SILICONFLOW_API_KEY"] = siliconflow_key
-    if zhipu_key:
-        os.environ["ZHIPU_API_KEY"] = zhipu_key
-    if cerebras_key:
-        os.environ["CEREBRAS_API_KEY"] = cerebras_key
-    if groq_key:
-        os.environ["GROQ_API_KEY"] = groq_key
-    if anthropic_key:
-        os.environ["ANTHROPIC_API_KEY"] = anthropic_key
-    if openai_key:
-        os.environ["OPENAI_API_KEY"] = openai_key
-
-    # LLM 连接测试
-    if st.button("🔌 测试 LLM 连接"):
-        if llm_backend == "none":
-            st.warning("当前为纯规则模式，无LLM连接")
-        else:
-            with st.spinner("测试中..."):
-                try:
-                    # 先 reload src.config 再 get_llm：上面刚把 API Key 写进 os.environ，
-                    # 而 config 模块在**导入时**就把配置读成了模块级常量，不 reload
-                    # 的话测的还是旧 Key——会出现"明明填对了却说连接失败"的假故障。
-                    import importlib
-                    import src.config
-                    importlib.reload(src.config)
-                    from src.config import get_llm
-                    llm = get_llm(temperature)
-                    if llm is not None:
-                        from langchain_core.messages import HumanMessage
-                        resp = llm.invoke([HumanMessage(content="说'连接成功'四个字")])
-                        text = resp.content if hasattr(resp, "content") else str(resp)
-                        st.success(f"✅ 连接成功！模型回复: {text[:50]}")
-                    else:
-                        st.error("❌ LLM返回None，请检查API Key")
-                except Exception as e:
-                    st.error(f"❌ 连接失败: {str(e)[:200]}")
-
-    st.markdown("---")
-
-    # === Embedding 切换 ===
-    st.subheader("🔤 Embedding 模型")
-    saved_emb_mode = saved_env.get("EMBEDDING_MODE", "precise")
-    emb_options = ["precise", "fast"]
-    emb_idx = emb_options.index(saved_emb_mode) if saved_emb_mode in emb_options else 0
-    embedding_mode = st.radio(
-        "模式",
-        emb_options,
-        index=emb_idx,
-        format_func=lambda x: {
-            "precise": "🎯 精确模式 (bge-base-zh, 768维)",
-            "fast": "⚡ 快速模式 (bge-small-zh, 512维)",
-        }.get(x, x),
-    )
-    if st.button("切换Embedding"):
-        # 落盘 + 清缓存 + rerun，三步缺一不可：
-        #   save_to_env  —— 让下次启动仍是新模式
-        #   clear_all_caches —— **关键**：embedding 模型是全局缓存的，
-        #       不清的话本次会话仍在用旧维度的模型，会出现"切了却没生效"
-        #       （更糟的情况是两个维度的向量混进同一个库，检索结果完全错乱）
-        #   rerun —— 让界面重新按新配置渲染
-        save_to_env({"EMBEDDING_MODE": embedding_mode})
-        from src.ui.model_cache import clear_all_caches
-        clear_all_caches()
-        st.success(f"已切换到{embedding_mode}模式，缓存已清除")
-        st.rerun()
-
-    st.markdown("---")
-
-    # === 检索配置 ===
-    st.subheader("🔧 检索配置")
-    mode = st.radio(
-        "检索模式",
-        ["enhanced", "agentic_react", "precision"],
-        index=0,  # 默认 Enhanced：通常 5–15s；ReAct 常 40s+ 不适合默认
-        format_func=lambda x: {
-            "enhanced": "🔄 Enhanced RAG（推荐·固定Pipeline·较快）",
-            "agentic_react": "🤖 Agentic ReAct（慢·多轮LLM·40s+）",
-            "precision": "🎯 精准模式（双Agent·更慢）",
-        }.get(x, x),
-    )
-    max_retries = st.slider("最大检索轮次", 1, 5, 1)  # 默认 1 轮，控延迟
-    top_k = st.slider("Top-K 检索数量", 1, 20, 5)
-
-    # 三组前置校验：把"选了但跑不起来"的组合在**点提交之前**就提示出来，
-    # 而不是等用户等半分钟才失败。这类即时反馈对新手尤其重要——
-    # 否则用户会以为是自己网络问题。
-    if mode == "agentic_react":
-        st.warning("⚠️ ReAct 会多轮调用 LLM，免费云模型常见 30–60s；要 <10s 请用 Enhanced")
-    if mode == "agentic_react" and llm_backend == "none":
-        st.warning("⚠️ ReAct模式需要LLM，纯规则模式会自动降级")
-    if mode == "precision" and llm_backend == "none":
-        st.warning("⚠️ 精准模式需要LLM做双Agent对比，纯规则模式无法使用")
-
-    # v2.8.6: 精准模式双Agent配置
-    # 四个选项都是"两个 Agent 各用哪个模型 + 用哪套提示词"的组合，
-    # 命名里带了实测延迟与准确率，方便直接按需求挑：
-    #     追求速度 → cross_fast / flash_dual
-    #     追求质量 → z1_dual
-    # 三项配置写进 session_state 后由 Tab1 的查询逻辑读取。
-    if mode == "precision":
-        st.markdown("**双Agent配置:**")
-        precision_config = st.selectbox(
-            "配置方案",
-            ["cross_fast", "flash_dual", "cross", "z1_dual"],
-            format_func=lambda x: {
-                "cross_fast": "🎯 Z1+Flash 极速（推荐~6s, 准确率8.9）",
-                "flash_dual": "⚡ Flash × 2（最快~5s）",
-                "cross": "🔄 Z1 + Flash 标准（~9s）",
-                "z1_dual": "📝 Z1 × 2（质量最优~15s）",
-            }.get(x, x),
-        )
-        st.session_state["precision_config"] = precision_config
-
-        strategy_choice = st.selectbox(
-            "提示词策略",
-            ["socratic_concise", "direct_analytical", "cot_concise", "socratic_analytical"],
-            format_func=lambda x: {
-                "socratic_concise": "苏格拉底+精简（推荐, 准确率最高）",
-                "direct_analytical": "直接+分析（均衡）",
-                "cot_concise": "思维链+精简（推理强）",
-                "socratic_analytical": "苏格拉底+分析（深度好）",
-            }.get(x, x),
-        )
-        st.session_state["precision_strategy"] = strategy_choice
-
-        fast_mode = st.checkbox("极速模式（跳过LLM对比，本地检测矛盾）", value=True)
-        st.session_state["precision_fast"] = fast_mode
-
-    st.markdown("---")
-
-    # === Reranker 配置（v2.8.3）===
-    # 默认关闭，且**不要轻易在 7B 本地模型下打开**：
-    # RTX 4060 8GB 上 qwen2.5:7b(4.6G) + embedding(0.5G) + Chroma(0.5G) ≈ 5.6G，
-    # 再加 Reranker(1.2G) 会超预算，导致 Ollama 反复驱逐/重载模型——
-    # 实测延迟从 5s 飙到 41-55s。所以这里的勾选框是给有条件的环境用的。
-    st.subheader("🎯 Reranker 精排")
-    enable_reranker = st.checkbox(
-        "启用 Reranker",
-        value=saved_env.get("ENABLE_RERANKER", "false").lower() == "true",
-        help="开启后对检索结果做Cross-Encoder精排，提升准确率"
-    )
-    # 直接写 os.environ 而不是走 config 重载：下游是在**调用时**读这个变量
-    # （src/graph.py 的检索处），所以改环境变量即刻生效，无需 reload。
-    # 注：v2.8.2 之前 here 设了也不生效——那时检索代码压根没检查这个配置。
-    os.environ["ENABLE_RERANKER"] = "true" if enable_reranker else "false"
-
-    if enable_reranker:
-        reranker_api_key = st.text_input(
-            "SiliconFlow API Key（可选，启用API毫秒级rerank）",
-            value=saved_env.get("SILICONFLOW_API_KEY", ""),
-            type="password",
-            placeholder="在 https://cloud.siliconflow.cn 注册获取",
-            help="有Key走API模式(~200ms)，无Key走CPU模式(~500ms-1s)，均不占GPU显存"
-        )
-        if reranker_api_key:
-            os.environ["SILICONFLOW_API_KEY"] = reranker_api_key
-            st.caption("🟢 API模式（~200ms，不占VRAM）")
-        else:
-            st.caption("🟡 CPU模式（~500ms-1s，不占VRAM）")
-
-    st.markdown("---")
-
-    # === 知识库管理 ===
-    st.subheader("📚 知识库管理")
-
-    # v2.6: 动态获取可用collection列表
-    def get_available_collections():
-        """获取 collection 列表 + 点数（有数据优先）"""
-        try:
-            from src.retrieval.qdrant_retriever import list_collection_stats
-            stats = list_collection_stats()
-            stats = sorted(stats, key=lambda s: -s.get("points", 0))
-            return stats if stats else [{"name": "proj_psychology", "points": 0}]
-        except Exception:
+        elif llm_backend == "zhipu":
+            zhipu_key = st.text_input(
+                "智谱 API Key", value=saved_env.get("ZHIPU_API_KEY", ""),
+                type="password", placeholder="在 https://open.bigmodel.cn 注册获取"
+            )
+            _zp_models = ["glm-4.7-flash"]
+            default_idx = _zp_models.index(saved_model) if saved_model in _zp_models else 0
+            llm_model = st.selectbox("选择模型", _zp_models, index=default_idx)
+            st.caption("🆓 Flash 档 · 中文稳 · 偏慢")
+        elif llm_backend == "anthropic":
+            anthropic_key = st.text_input("Anthropic API Key", value=saved_env.get("ANTHROPIC_API_KEY", ""), type="password")
+            llm_model = st.text_input("模型名称", value=saved_model or "claude-sonnet-4-20250514")
+        elif llm_backend == "openai":
+            openai_key = st.text_input("OpenAI API Key", value=saved_env.get("OPENAI_API_KEY", ""), type="password")
+            llm_model = st.text_input("模型名称", value=saved_model or "gpt-4o-mini")
+        elif llm_backend == "ollama":
+            ollama_url = st.text_input("Ollama URL", value=saved_env.get("OLLAMA_URL", "http://localhost:11434"))
             try:
-                from src.config import get_chroma_client
-                client = get_chroma_client()
-                cols = client.list_collections()
-                return [{"name": c.name, "points": c.count()} for c in cols] or [
-                    {"name": "general_kb", "points": 0}
-                ]
+                import urllib.request as _urllib
+                _r = _urllib.urlopen("http://localhost:11434/api/tags", timeout=3)
+                _data = json.loads(_r.read())
+                _model_names = [m["name"] for m in _data.get("models", [])]
+                if _model_names:
+                    _model_names.sort(key=lambda n: next(
+                        (m.get("size", 0) for m in _data.get("models", []) if m.get("name") == n), 0
+                    ))
+                    default_idx = 0
+                    if saved_model in _model_names:
+                        default_idx = _model_names.index(saved_model)
+                    elif f"{saved_model}:latest" in _model_names:
+                        default_idx = _model_names.index(f"{saved_model}:latest")
+                    llm_model = st.selectbox("选择模型", _model_names, index=default_idx)
+                else:
+                    llm_model = st.text_input("模型名称", value=saved_model or "qwen2.5:7b")
+                    st.warning("Ollama 中没有已安装的模型，请先 `ollama pull <model>`")
             except Exception:
-                return [{"name": "proj_psychology", "points": 0}]
+                llm_model = st.text_input("模型名称", value=saved_model or "qwen2.5:7b")
+                st.warning("无法连接 Ollama (http://localhost:11434)，请确认 Ollama 正在运行。")
 
-    _col_stats = get_available_collections()
-    _col_names = [s["name"] for s in _col_stats]
-    # 心理库更适合 MBTI/人格问题；论文库选中时给醒目提示
-    _default_idx = 0
-    for i, n in enumerate(_col_names):
-        if n == "proj_psychology":
-            _default_idx = i
-            break
-    collection = st.selectbox(
-        "知识库",
-        _col_names,
-        index=_default_idx if _col_names else 0,
-        format_func=lambda n: f"{n} ({next((s['points'] for s in _col_stats if s['name']==n), 0)} 条)",
-    )
-    if collection == "proj_thesis":
-        st.warning("⚠️ 当前是**论文库**，问 INTJ/MBTI 会检索到算法/实验文档 → 答非所问。人格问题请选 **proj_psychology**。")
-    elif collection and "thesis" in collection:
-        st.warning("⚠️ 该库偏论文技术内容，人格/MBTI 问题请换心理/工作区知识库。")
-    # 目录路径由用户手输（不是文件选择器）：因为目标通常在本机磁盘上，
-    # 浏览器上传通道反而更麻烦。留空是合法的——空目录表示"不索引，直接用
-    # 已有数据查询"，下面的查询按钮会据此判断要不要先建索引。
-    doc_dir = st.text_input("文档目录", value="", placeholder="输入文档目录路径，如 data/docs")
-
-    # 三种索引模式的差别只在"要不要动已有的向量"，代价差异很大：
-    #     skip        —— 集合里有数据就整体跳过。默认值，最省时间，安全
-    #     incremental —— 按文件 md5 指纹比对，只处理新增/变更的文件
-    #     force       —— 全量重新嵌入并覆盖写入。**会改写已有向量**，
-    #                    是三者中唯一有破坏性的，所以要额外警告
-    index_mode = st.radio(
-        "索引模式",
-        ["skip", "incremental", "force"],
-        index=0,
-        horizontal=True,
-        key="index_mode",
-        help=(
-            "skip：集合已有数据则整体跳过（默认，保持原行为）；"
-            "incremental：按文件指纹增量，只处理新增/变更文件；"
-            "force：全量重新嵌入并覆盖写入"
-        ),
-    )
-    if index_mode == "force":
-        st.warning("⚠️ force 模式会对目录内**全部文件**重新嵌入并覆盖写入，耗时较长且会改写已有向量。")
-
-    # 写保护检查放在**按钮渲染之前**：这样两个写入入口（索引文档 / 上传入库）
-    # 都能直接用同一个布尔值去 disabled，不必各自再查一次，避免出现
-    # "一个入口拦住了、另一个忘了拦"的不一致。
-    _write_protected = collection_write_protected(collection)
-    if _write_protected:
-        st.info(f"🔒 `{collection}` 为生产库写保护中，需在 .env 设 ALLOW_WRITE_PROJ=true 才能写入。")
-
-    if st.button("📥 索引文档", disabled=_write_protected):
-        if not doc_dir:
-            st.warning("请先输入文档目录路径")
-        elif not os.path.isdir(doc_dir):
-            st.error(f"目录不存在: {doc_dir}")
-        else:
-            indexer = get_indexer_cached(collection)
+            if "qwen3" in (llm_model or "").lower():
+                _think_enabled = st.checkbox(
+                    "🧠 思考模式（复杂问题开启，简单问题关闭以加速）",
+                    value=saved_env.get("OLLAMA_THINK", "false").lower() == "true",
+                    help="开启后 Qwen3 会先推理再回答，质量更高但速度慢5-10倍。关闭后直接回答，速度快。"
+                )
+                from src.llm.ollama_helper import set_think_mode
+                set_think_mode(_think_enabled)
+                os.environ["OLLAMA_THINK"] = "true" if _think_enabled else "false"
+        elif llm_backend == "lmstudio":
+            st.info("🏠 LM Studio API: http://localhost:11434/v1（需要在 LM Studio 中加载模型）")
             try:
-                if index_mode == "skip":
-                    with st.spinner("索引中..."):
-                        count = indexer.index_directory(doc_dir)
-                    st.success(f"已索引 {count} 个文档块")
+                import urllib.request as _urllib
+                _r = _urllib.urlopen("http://localhost:11434/v1/models", timeout=3)
+                _data = json.loads(_r.read())
+                _model_ids = [m["id"] for m in _data.get("data", [])]
+                if _model_ids:
+                    default_idx = _model_ids.index(saved_model) if saved_model in _model_ids else 0
+                    llm_model = st.selectbox("选择已加载模型", _model_ids, index=default_idx)
                 else:
-                    with st.spinner(f"{index_mode} 索引中..."):
-                        stats = index_stats_dict(
-                            indexer.index_directory_ex(doc_dir, mode=index_mode)
-                        )
-                    d1, d2, d3, d4 = st.columns(4)
-                    d1.metric("新增", stats.get("added", 0))
-                    d2.metric("更新", stats.get("updated", 0))
-                    d3.metric("跳过", stats.get("skipped", 0))
-                    d4.metric("删除", stats.get("deleted", 0))
-                    st.caption(f"文件 {stats.get('files', 0)} 个 / 失败 {stats.get('errors', 0)} 个")
-                st.session_state["indexed"] = True
-            except PermissionError as e:
-                st.error(f"🔒 写保护拦截：{e}")
-            except AttributeError:
-                st.error("当前索引器不支持该模式（非 Qdrant 后端），请改用 skip 模式。")
-            except Exception as e:
-                st.error(f"索引失败: {e}")
-
-    # === 上传文档入库（增量）===
-    st.markdown("**📤 上传文档入库**")
-    _types = uploadable_types()
-    uploaded_files = st.file_uploader(
-        "选择文件（可多选）",
-        type=_types,
-        accept_multiple_files=True,
-        key="kb_uploader",
-        help=f"当前可解析格式：{', '.join(_types)}",
-    )
-
-    if uploaded_files:
-        st.caption(f"已选择 {len(uploaded_files)} 个文件，点击下方按钮入库")
-
-    _done_batches = st.session_state.setdefault("_indexed_upload_batches", [])
-
-    if st.button(
-        "🚀 上传并增量索引",
-        disabled=_write_protected or not uploaded_files,
-        key="btn_upload_index",
-    ):
-        # 批次指纹先去重，再落盘：重复点击时连临时目录都不用建，直接返回。
-        _sig = upload_batch_signature(uploaded_files)
-        if _sig in _done_batches:
-            st.info("该批文件刚刚已索引过，已跳过重复处理。")
+                    llm_model = st.text_input("模型名称", value=saved_model or "google/gemma-3-4b")
+                    st.warning("LM Studio 中没有已加载的模型，请先在 LM Studio 中加载一个模型。")
+            except Exception:
+                llm_model = st.text_input("模型名称", value=saved_model or "google/gemma-3-4b")
+                st.warning("无法连接 LM Studio (http://localhost:11434)，请确认 LM Studio 正在运行。")
         else:
-            # 上传的流程是「先落临时目录，再让索引器按目录读取」，而不是直接把
-            # 内存里的 bytes 喂给索引器。多一次磁盘写入，换来的是**复用同一条
-            # 索引代码路径**（index_directory_ex）——否则上传和本地目录索引会
-            # 变成两套逻辑，行为差异极难对齐。
-            # 用 mkdtemp 而非固定目录名，避免并发上传互相覆盖。
-            _tmpdir = tempfile.mkdtemp(prefix="deeprag_upload_")
-            try:
-                saved = 0
-                for uf in uploaded_files:
-                    # ⚠️ 安全关键：只取 Path(...).name，把浏览器传来的文件名里
-                    # 任何目录部分全部剥掉。文件名的来源不可信——若原样拼接，
-                    # 形如 "../../../.env" 的构造名会让写入落到临时目录之外，
-                    # 覆盖掉项目里的任意文件。这一行是目录穿越的唯一防线，别删。
-                    safe_name = Path(getattr(uf, "name", "")).name
-                    if not safe_name:
-                        continue
-                    with open(Path(_tmpdir) / safe_name, "wb") as fh:
-                        fh.write(uf.getbuffer())
-                    saved += 1
+            llm_model = ""
+            st.info("📋 纯规则模式：不调用LLM，使用正则匹配路由")
 
-                if saved == 0:
-                    st.warning("没有有效文件可索引")
-                else:
-                    # 统一走 incremental 模式：上传场景下"跳过未变、只加新的"正是
-                    # 期望行为，不需要给用户选 force（会覆盖已有向量，风险高）。
-                    indexer = get_indexer_cached(collection)
-                    with st.spinner(f"解析并增量入库 {saved} 个文件..."):
-                        stats = index_stats_dict(
-                            indexer.index_directory_ex(_tmpdir, mode="incremental")
-                        )
-                    u1, u2, u3, u4 = st.columns(4)
-                    u1.metric("新增", stats.get("added", 0))
-                    u2.metric("更新", stats.get("updated", 0))
-                    u3.metric("跳过", stats.get("skipped", 0))
-                    u4.metric("删除", stats.get("deleted", 0))
-                    st.caption(f"文件 {stats.get('files', 0)} 个 / 失败 {stats.get('errors', 0)} 个")
-                    st.success(f"已入库 {collection}")
-                    _done_batches.append(_sig)
-                    # 只保留最近 20 个批次指纹，避免 session_state 无限增长
-                    st.session_state["_indexed_upload_batches"] = _done_batches[-20:]
+        temperature = st.slider("Temperature", 0.0, 1.0, 0.3, 0.1)
+
+        if st.button("💾 保存配置到.env"):
+            env_updates = {"LLM_BACKEND": llm_backend, "LLM_MODEL": llm_model, "TEMPERATURE": str(temperature)}
+            if llm_backend == "ollama":
+                env_updates["OLLAMA_THINK"] = os.environ.get("OLLAMA_THINK", "false")
+            env_updates["ENABLE_RERANKER"] = os.environ.get("ENABLE_RERANKER", "false")
+            if zhipu_key:
+                env_updates["ZHIPU_API_KEY"] = zhipu_key
+            if siliconflow_key or os.environ.get("SILICONFLOW_API_KEY"):
+                env_updates["SILICONFLOW_API_KEY"] = os.environ.get("SILICONFLOW_API_KEY", siliconflow_key)
+            if cerebras_key or os.environ.get("CEREBRAS_API_KEY"):
+                env_updates["CEREBRAS_API_KEY"] = cerebras_key or os.environ.get("CEREBRAS_API_KEY", "")
+            if groq_key or os.environ.get("GROQ_API_KEY"):
+                env_updates["GROQ_API_KEY"] = groq_key or os.environ.get("GROQ_API_KEY", "")
+            if anthropic_key:
+                env_updates["ANTHROPIC_API_KEY"] = anthropic_key
+            if openai_key:
+                env_updates["OPENAI_API_KEY"] = openai_key
+            save_to_env(env_updates)
+            st.success("配置已保存，重启后自动加载")
+
+        os.environ["LLM_BACKEND"] = llm_backend
+        os.environ["LLM_MODEL"] = llm_model
+        if siliconflow_key:
+            os.environ["SILICONFLOW_API_KEY"] = siliconflow_key
+        if zhipu_key:
+            os.environ["ZHIPU_API_KEY"] = zhipu_key
+        if cerebras_key:
+            os.environ["CEREBRAS_API_KEY"] = cerebras_key
+        if groq_key:
+            os.environ["GROQ_API_KEY"] = groq_key
+        if anthropic_key:
+            os.environ["ANTHROPIC_API_KEY"] = anthropic_key
+        if openai_key:
+            os.environ["OPENAI_API_KEY"] = openai_key
+
+        if st.button("🔌 测试 LLM 连接"):
+            if llm_backend == "none":
+                st.warning("当前为纯规则模式，无LLM连接")
+            else:
+                with st.spinner("测试中..."):
+                    try:
+                        import importlib
+                        import src.config
+                        importlib.reload(src.config)
+                        from src.config import get_llm
+                        llm = get_llm(temperature)
+                        if llm is not None:
+                            from langchain_core.messages import HumanMessage
+                            resp = llm.invoke([HumanMessage(content="说'连接成功'四个字")])
+                            text = resp.content if hasattr(resp, "content") else str(resp)
+                            st.success(f"✅ 连接成功！模型回复: {text[:50]}")
+                        else:
+                            st.error("❌ LLM返回None，请检查API Key")
+                    except Exception as e:
+                        st.error(f"❌ 连接失败: {str(e)[:200]}")
+
+        st.markdown("---")
+        st.markdown("**🔤 Embedding 模型**")
+        saved_emb_mode = saved_env.get("EMBEDDING_MODE", "precise")
+        emb_options = ["precise", "fast"]
+        emb_idx = emb_options.index(saved_emb_mode) if saved_emb_mode in emb_options else 0
+        embedding_mode = st.radio(
+            "Embedding 维度",
+            emb_options,
+            index=emb_idx,
+            format_func=lambda x: {
+                "precise": "🎯 精确模式 (bge-base-zh, 768维)",
+                "fast": "⚡ 快速模式 (bge-small-zh, 512维)",
+            }.get(x, x),
+        )
+        if st.button("切换Embedding"):
+            save_to_env({"EMBEDDING_MODE": embedding_mode})
+            from src.ui.model_cache import clear_all_caches
+            clear_all_caches()
+            st.success(f"已切换到{embedding_mode}模式，缓存已清除")
+            st.rerun()
+
+    with st.expander("🔧 检索与重排参数", expanded=False):
+        mode = st.radio(
+            "检索模式",
+            ["enhanced", "agentic_react", "precision"],
+            index=0,
+            format_func=lambda x: {
+                "enhanced": "🔄 Enhanced RAG（推荐·固定Pipeline·较快）",
+                "agentic_react": "🤖 Agentic ReAct（慢·多轮LLM·40s+）",
+                "precision": "🎯 精准模式（双Agent·更慢）",
+            }.get(x, x),
+        )
+        max_retries = st.slider("最大检索轮次", 1, 5, 1)
+        top_k = st.slider("Top-K 检索数量", 1, 20, 5)
+
+        if mode == "agentic_react":
+            st.warning("⚠️ ReAct 会多轮调用 LLM，免费云模型常见 30–60s；要 <10s 请用 Enhanced")
+        if mode == "agentic_react" and llm_backend == "none":
+            st.warning("⚠️ ReAct模式需要LLM，纯规则模式会自动降级")
+        if mode == "precision" and llm_backend == "none":
+            st.warning("⚠️ 精准模式需要LLM做双Agent对比，纯规则模式无法使用")
+
+        if mode == "precision":
+            st.markdown("**双Agent配置:**")
+            precision_config = st.selectbox(
+                "配置方案",
+                ["cross_fast", "flash_dual", "cross", "z1_dual"],
+                format_func=lambda x: {
+                    "cross_fast": "🎯 Z1+Flash 极速（推荐~6s, 准确率8.9）",
+                    "flash_dual": "⚡ Flash × 2（最快~5s）",
+                    "cross": "🔄 Z1 + Flash 标准（~9s）",
+                    "z1_dual": "📝 Z1 × 2（质量最优~15s）",
+                }.get(x, x),
+            )
+            st.session_state["precision_config"] = precision_config
+
+            strategy_choice = st.selectbox(
+                "提示词策略",
+                ["socratic_concise", "direct_analytical", "cot_concise", "socratic_analytical"],
+                format_func=lambda x: {
+                    "socratic_concise": "苏格拉底+精简（推荐, 准确率最高）",
+                    "direct_analytical": "直接+分析（均衡）",
+                    "cot_concise": "思维链+精简（推理强）",
+                    "socratic_analytical": "苏格拉底+分析（深度好）",
+                }.get(x, x),
+            )
+            st.session_state["precision_strategy"] = strategy_choice
+
+            fast_mode = st.checkbox("极速模式（跳过LLM对比，本地检测矛盾）", value=True)
+            st.session_state["precision_fast"] = fast_mode
+
+        st.markdown("---")
+        enable_reranker = st.checkbox(
+            "启用 Reranker 精排",
+            value=saved_env.get("ENABLE_RERANKER", "false").lower() == "true",
+            help="开启后对检索结果做Cross-Encoder精排，提升准确率"
+        )
+        os.environ["ENABLE_RERANKER"] = "true" if enable_reranker else "false"
+        if enable_reranker:
+            reranker_api_key = st.text_input(
+                "SiliconFlow API Key（可选，启用API毫秒级rerank）",
+                value=saved_env.get("SILICONFLOW_API_KEY", ""),
+                type="password",
+                placeholder="在 https://cloud.siliconflow.cn 注册获取",
+            )
+            if reranker_api_key:
+                os.environ["SILICONFLOW_API_KEY"] = reranker_api_key
+                st.caption("🟢 API模式（~200ms，不占VRAM）")
+            else:
+                st.caption("🟡 CPU模式（~500ms-1s，不占VRAM）")
+
+    with st.expander("📚 知识库与索引", expanded=False):
+        def get_available_collections():
+            """获取 collection 列表 + 点数（有数据优先）"""
+            try:
+                from src.retrieval.qdrant_retriever import list_collection_stats
+                stats = list_collection_stats()
+                stats = sorted(stats, key=lambda s: -s.get("points", 0))
+                return stats if stats else [{"name": "proj_psychology", "points": 0}]
+            except Exception:
+                try:
+                    from src.config import get_chroma_client
+                    client = get_chroma_client()
+                    cols = client.list_collections()
+                    return [{"name": c.name, "points": c.count()} for c in cols] or [
+                        {"name": "general_kb", "points": 0}
+                    ]
+                except Exception:
+                    return [{"name": "proj_psychology", "points": 0}]
+
+        _col_stats = get_available_collections()
+        _col_names = [s["name"] for s in _col_stats]
+        _pref_col = (saved_env.get("QDRANT_COLLECTION") or os.environ.get("QDRANT_COLLECTION") or "").strip()
+        _default_idx = 0
+        for i, n in enumerate(_col_names):
+            if _pref_col and n == _pref_col:
+                _default_idx = i
+                break
+            if not _pref_col and n == "proj_psychology":
+                _default_idx = i
+                break
+        collection = st.selectbox(
+            "知识库",
+            _col_names,
+            index=_default_idx if _col_names else 0,
+            format_func=lambda n: f"{n} ({next((s['points'] for s in _col_stats if s['name']==n), 0)} 条)",
+        )
+        if collection == "proj_thesis":
+            st.warning("⚠️ 当前是**论文库**，问 INTJ/MBTI 会检索到算法/实验文档 → 答非所问。人格问题请选 **proj_psychology**。")
+        elif collection and "thesis" in collection:
+            st.warning("⚠️ 该库偏论文技术内容，人格/MBTI 问题请换心理/工作区知识库。")
+        doc_dir = st.text_input("文档目录", value="", placeholder="输入文档目录路径，如 data/docs")
+
+        index_mode = st.radio(
+            "索引模式",
+            ["skip", "incremental", "force"],
+            index=0,
+            horizontal=True,
+            key="index_mode",
+            help=(
+                "skip：集合已有数据则整体跳过（默认，保持原行为）；"
+                "incremental：按文件指纹增量，只处理新增/变更文件；"
+                "force：全量重新嵌入并覆盖写入"
+            ),
+        )
+        if index_mode == "force":
+            st.warning("⚠️ force 模式会对目录内**全部文件**重新嵌入并覆盖写入，耗时较长且会改写已有向量。")
+
+        _write_protected = collection_write_protected(collection)
+        if _write_protected:
+            st.info(f"🔒 `{collection}` 为生产库写保护中，需在 .env 设 ALLOW_WRITE_PROJ=true 才能写入。")
+
+        if st.button("📥 索引文档", disabled=_write_protected):
+            if not doc_dir:
+                st.warning("请先输入文档目录路径")
+            elif not os.path.isdir(doc_dir):
+                st.error(f"目录不存在: {doc_dir}")
+            else:
+                indexer = get_indexer_cached(collection)
+                try:
+                    if index_mode == "skip":
+                        with st.spinner("索引中..."):
+                            count = indexer.index_directory(doc_dir)
+                        st.success(f"已索引 {count} 个文档块")
+                    else:
+                        with st.spinner(f"{index_mode} 索引中..."):
+                            stats = index_stats_dict(
+                                indexer.index_directory_ex(doc_dir, mode=index_mode)
+                            )
+                        d1, d2, d3, d4 = st.columns(4)
+                        d1.metric("新增", stats.get("added", 0))
+                        d2.metric("更新", stats.get("updated", 0))
+                        d3.metric("跳过", stats.get("skipped", 0))
+                        d4.metric("删除", stats.get("deleted", 0))
+                        st.caption(f"文件 {stats.get('files', 0)} 个 / 失败 {stats.get('errors', 0)} 个")
                     st.session_state["indexed"] = True
-            except PermissionError as e:
-                st.error(f"🔒 写保护拦截：{e}")
-            except AttributeError:
-                st.error("当前索引器不支持增量入库（非 Qdrant 后端）。")
-            except Exception as e:
-                st.error(f"上传索引失败: {e}")
-            finally:
-                shutil.rmtree(_tmpdir, ignore_errors=True)
+                except PermissionError as e:
+                    st.error(f"🔒 写保护拦截：{e}")
+                except AttributeError:
+                    st.error("当前索引器不支持该模式（非 Qdrant 后端），请改用 skip 模式。")
+                except Exception as e:
+                    st.error(f"索引失败: {e}")
+
+        st.markdown("**📤 上传文档入库**")
+        _types = uploadable_types()
+        uploaded_files = st.file_uploader(
+            "选择文件（可多选）",
+            type=_types,
+            accept_multiple_files=True,
+            key="kb_uploader",
+            help=f"当前可解析格式：{', '.join(_types)}",
+        )
+
+        if uploaded_files:
+            st.caption(f"已选择 {len(uploaded_files)} 个文件，点击下方按钮入库")
+
+        _done_batches = st.session_state.setdefault("_indexed_upload_batches", [])
+
+        if st.button(
+            "🚀 上传并增量索引",
+            disabled=_write_protected or not uploaded_files,
+            key="btn_upload_index",
+        ):
+            _sig = upload_batch_signature(uploaded_files)
+            if _sig in _done_batches:
+                st.info("该批文件刚刚已索引过，已跳过重复处理。")
+            else:
+                _tmpdir = tempfile.mkdtemp(prefix="deeprag_upload_")
+                try:
+                    saved = 0
+                    for uf in uploaded_files:
+                        safe_name = Path(getattr(uf, "name", "")).name
+                        if not safe_name:
+                            continue
+                        with open(Path(_tmpdir) / safe_name, "wb") as fh:
+                            fh.write(uf.getbuffer())
+                        saved += 1
+
+                    if saved == 0:
+                        st.warning("没有有效文件可索引")
+                    else:
+                        indexer = get_indexer_cached(collection)
+                        with st.spinner(f"解析并增量入库 {saved} 个文件..."):
+                            stats = index_stats_dict(
+                                indexer.index_directory_ex(_tmpdir, mode="incremental")
+                            )
+                        u1, u2, u3, u4 = st.columns(4)
+                        u1.metric("新增", stats.get("added", 0))
+                        u2.metric("更新", stats.get("updated", 0))
+                        u3.metric("跳过", stats.get("skipped", 0))
+                        u4.metric("删除", stats.get("deleted", 0))
+                        st.caption(f"文件 {stats.get('files', 0)} 个 / 失败 {stats.get('errors', 0)} 个")
+                        st.success(f"已入库 {collection}")
+                        _done_batches.append(_sig)
+                        st.session_state["_indexed_upload_batches"] = _done_batches[-20:]
+                        st.session_state["indexed"] = True
+                except PermissionError as e:
+                    st.error(f"🔒 写保护拦截：{e}")
+                except AttributeError:
+                    st.error("当前索引器不支持增量入库（非 Qdrant 后端）。")
+                except Exception as e:
+                    st.error(f"上传索引失败: {e}")
+                finally:
+                    shutil.rmtree(_tmpdir, ignore_errors=True)
+
+    with st.expander("🏗️ 架构说明", expanded=False):
+        arch_mode = st.radio("查看架构", ["Enhanced Pipeline", "Agentic ReAct"], key="arch_radio")
+        if arch_mode == "Enhanced Pipeline":
+            st.markdown("""
+            ```
+            用户提问 → [1.查询分析] → [2.混合检索] → [3.文档评分(CRAG)]
+                → 有relevant → [5.生成] → [6.事实校验(Self-RAG)] → [7.冲突检测] → 输出
+                → 无relevant → [4.查询改写] → 回到[2]（纠错循环）
+                → 重试耗尽 → [4b.Web兜底] → [5.生成]
+            ```
+            """)
+        else:
+            st.markdown("""
+            ```
+            用户提问 → ┌→ [Agent决策] → 选择工具(vector/exact/graph/web/generate)
+                       │    ↓
+                       │  [执行检索] → 结果加入文档列表
+                       └← 返回Agent决策（ReAct循环，最多N轮）
+                            ↓
+                        [生成答案] → [事实校验] → 输出
+            ```
+            """)
 
 
 # === 延迟导入（缓存重型模块，避免每次交互重新加载）===
@@ -1429,9 +1388,9 @@ if nav_view == "⌘ 问答台":
     if "qa_messages" not in st.session_state:
         st.session_state["qa_messages"] = []
 
-    hc_left, hc_s1, hc_s2, hc_s3, hc_btn = st.columns([4.2, 1.1, 1.3, 1.3, 1.1])
-    with hc_left:
-        st.markdown("### 问答台")
+    st.markdown("### 问答台")
+    hc_sub, hc_s1, hc_s2, hc_s3, hc_btn = st.columns([4.6, 0.9, 1.2, 1.2, 1.0], vertical_alignment="center")
+    with hc_sub:
         st.caption("检索 → 判分 → 生成 → 事实校验。引用可展开原文，执行轨迹可折叠查看。")
     with hc_s1:
         use_stream = st.checkbox("流式", value=True, key="opt_stream_qa")
@@ -1966,31 +1925,6 @@ if nav_view == "⌘ 问答台":
         }
         st.session_state["qa_messages"].append(assistant_msg)
         st.rerun()
-
-    with st.expander("🏗️ 架构说明"):
-        arch_mode = st.radio("查看架构", ["Enhanced Pipeline", "Agentic ReAct"], key="arch_radio")
-        if arch_mode == "Enhanced Pipeline":
-            st.markdown("""
-            ```
-            用户提问 → [1.查询分析] → [2.混合检索] → [3.文档评分(CRAG)]
-                → 有relevant → [5.生成] → [6.事实校验(Self-RAG)] → [7.冲突检测] → 输出
-                → 无relevant → [4.查询改写] → 回到[2]（纠错循环）
-                → 重试耗尽 → [4b.Web兜底] → [5.生成]
-            ```
-            **技术决策**：CRAG纠正检索质量，Self-RAG纠正生成质量，RRF融合不需归一化分数
-            """)
-        else:
-            st.markdown("""
-            ```
-            用户提问 → ┌→ [Agent决策] → 选择工具(vector/exact/graph/web/generate)
-                       │    ↓
-                       │  [执行检索] → 结果加入文档列表
-                       └← 返回Agent决策（ReAct循环，最多N轮）
-                            ↓
-                        [生成答案] → [事实校验] → 输出
-            ```
-            **v2.4新增**：LLM自主决策+4工具全部可用+ReAct循环
-            """)
 
 
 # ========================================
