@@ -243,14 +243,91 @@ _require_frontend_auth()
 st.markdown(
     """
 <style>
-.stage-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px 0; }
+:root {
+  --dr-bg: #0d0f12;
+  --dr-surface: rgba(23, 26, 31, 0.78);
+  --dr-surface-2: rgba(255, 255, 255, 0.04);
+  --dr-ink: #e9e7e1;
+  --dr-muted: #a9a59c;
+  --dr-faint: #8a867e;
+  --dr-line: rgba(255, 255, 255, 0.09);
+  --dr-accent: #8cbec2;
+  --dr-ok: #63d3a4;
+  --dr-warn: #e6b565;
+}
+.stApp {
+  background:
+    radial-gradient(1100px 560px at 12% -8%, rgba(76, 140, 148, 0.16), transparent 62%),
+    radial-gradient(850px 480px at 92% 4%, rgba(120, 90, 160, 0.11), transparent 58%),
+    var(--dr-bg) !important;
+}
+section[data-testid="stSidebar"] {
+  background: rgba(19, 22, 27, 0.92) !important;
+  border-right: 1px solid var(--dr-line);
+}
+section[data-testid="stSidebar"] .stRadio > div { gap: 4px; }
+section[data-testid="stSidebar"] .stRadio label {
+  padding: 6px 10px; border-radius: 10px;
+  border: 1px solid transparent; transition: background .15s;
+}
+section[data-testid="stSidebar"] .stRadio label:hover {
+  background: rgba(255,255,255,0.04); border-color: var(--dr-line);
+}
+.dr-topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 12px; padding: 12px 16px; margin-bottom: 14px;
+  border: 1px solid var(--dr-line); border-radius: 14px;
+  background: var(--dr-surface); backdrop-filter: blur(14px);
+}
+.dr-brand { display: flex; align-items: center; gap: 8px; }
+.dr-brand .mark { color: var(--dr-accent); font-size: 18px; }
+.dr-brand .name { font-weight: 650; font-size: 16px; color: var(--dr-ink); }
+.dr-brand .ver { font-size: 12px; color: var(--dr-faint); font-family: monospace; }
+.dr-pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dr-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px; font-size: 12px;
+  border: 1px solid var(--dr-line); background: var(--dr-surface-2); color: var(--dr-muted);
+}
+.dr-pill b { color: var(--dr-ink); font-weight: 560; }
+.dr-dot-ok { color: var(--dr-ok); }
+.dr-dot-warn { color: var(--dr-warn); }
+.dr-user-row { display: flex; justify-content: flex-end; margin: 12px 0 6px 0; }
+.dr-user-bubble {
+  max-width: 78%; padding: 10px 16px; border-radius: 16px 16px 4px 16px;
+  background: rgba(34, 48, 56, 0.88); border: 1px solid rgba(140, 190, 194, 0.25);
+  color: var(--dr-ink); font-size: 15px; line-height: 1.55;
+}
+.dr-meta {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; color: var(--dr-faint); margin: 4px 0 6px 0;
+}
+.dr-meta .ok { color: var(--dr-ink); font-weight: 600; }
+.dr-meta .stats { font-family: monospace; color: var(--dr-accent); }
+.stage-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px 0; }
 .stage-pill {
   display: inline-flex; align-items: center; gap: 6px;
-  padding: 4px 10px; border-radius: 999px; font-size: 0.82rem;
-  background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35);
+  padding: 4px 10px; border-radius: 999px; font-size: 0.80rem;
+  background: rgba(16, 185, 129, 0.10); border: 1px solid rgba(16, 185, 129, 0.30);
   color: #a7f3d0;
 }
 .stage-pill .t { color: #6ee7b7; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dr-fc-box {
+  padding: 10px 14px; border-radius: 10px; margin: 10px 0; font-size: 13px; line-height: 1.5;
+}
+.dr-fc-warn {
+  background: rgba(230, 181, 101, 0.08); border: 1px solid rgba(230, 181, 101, 0.35); color: #f3d7a3;
+}
+.dr-fc-ok {
+  background: rgba(99, 211, 164, 0.08); border: 1px solid rgba(99, 211, 164, 0.32); color: #a7f3d0;
+}
+.dr-fc-bad {
+  background: rgba(230, 139, 139, 0.10); border: 1px solid rgba(230, 139, 139, 0.38); color: #fca5a5;
+}
+.dr-empty {
+  padding: 28px 20px; text-align: center; border-radius: 16px;
+  border: 1px dashed var(--dr-line); background: var(--dr-surface-2); margin: 14px 0;
+}
 </style>
 """,
     unsafe_allow_html=True,
@@ -354,6 +431,72 @@ def _render_stage_pills(stages: list) -> str:
     return '<div class="stage-bar">' + "".join(chips) + "</div>"
 
 
+def _render_chat_assistant_turn(msg: dict) -> None:
+    """按对话台统一样式渲染一轮助手回答（状态行 + 阶段药丸 + 正文 + 校验卡 + 引用 + 轨迹）。"""
+    import html as _html
+
+    elapsed = float(msg.get("elapsed") or 0.0)
+    mdl = _html.escape(str(msg.get("model") or "rule"))
+    no_kb = bool(msg.get("no_knowledge"))
+    status_txt = "无依据拒答" if no_kb else "已完成"
+    st.markdown(
+        f'<div class="dr-meta"><span class="ok">{status_txt}</span>'
+        f'<span class="stats">{elapsed:.1f}s · 完成 · {mdl}</span></div>',
+        unsafe_allow_html=True,
+    )
+    stages = msg.get("stages") or []
+    if stages:
+        st.markdown(_render_stage_pills(stages), unsafe_allow_html=True)
+
+    render_answer(msg.get("answer", ""))
+
+    # 事实校验横幅（对齐前端深色样式）
+    cites = msg.get("citations") or []
+    rel_cnt = int(msg.get("relevant_count") or 0)
+    fc_skipped = bool(msg.get("fact_check_skipped"))
+    fc_conf = msg.get("fact_check_confidence", None)
+    fc_ok = msg.get("fact_check_passed", True)
+    h_score = float(msg.get("hallucination_score") or 0.0)
+
+    if fc_skipped or (fc_conf is not None and float(fc_conf) <= 0.0):
+        st.markdown(
+            f'<div class="dr-fc-box dr-fc-warn"><b>未做事实校验</b><br>'
+            f'当前档位跳过逐句核查或校验不可用，不代表 0 风险。引用 {len(cites)} 条 · 相关片段 {rel_cnt} 个 · 校验：跳过</div>',
+            unsafe_allow_html=True,
+        )
+    elif fc_ok is False:
+        st.markdown(
+            f'<div class="dr-fc-box dr-fc-bad"><b>事实校验未通过</b><br>'
+            f'检测到未支撑断言（幻觉分 {h_score:.2f}）。引用 {len(cites)} 条 · 相关片段 {rel_cnt} 个</div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            f'<div class="dr-fc-box dr-fc-ok"><b>事实校验通过</b><br>'
+            f'回答断言与检索证据基本一致（幻觉分 {h_score:.2f}）。引用 {len(cites)} 条 · 相关片段 {rel_cnt} 个</div>',
+            unsafe_allow_html=True,
+        )
+
+    if cites:
+        st.caption("引用")
+        for idx, c in enumerate(cites, 1):
+            source = c.get("source", "?")
+            page = c.get("page", "?")
+            text = c.get("text", c.get("content", ""))
+            score = c.get("match_score")
+            offset_s, offset_e = c.get("char_start"), c.get("char_end")
+            badge = f" · 匹配度 {float(score):.0%}" if isinstance(score, (int, float)) and score > 0 else ""
+            loc = f" · 偏移 {offset_s}-{offset_e}" if isinstance(offset_s, int) and offset_e else ""
+            with st.expander(f"[{idx}] {source} · 第 {page} 块{badge}{loc} · 展开原文", expanded=False):
+                st.markdown(text or "（无原文摘要）")
+
+    history = msg.get("history") or []
+    if history:
+        with st.expander(f"执行轨迹（{len(history)} 步）", expanded=False):
+            for h in history:
+                st.text(f"  → {map_step_name(h)}")
+
+
 def render_answer(answer_text: str):
     """渲染答案 — 尝试解析三段式结构（直接回答/详细解释/引用来源），否则直接展示。
 
@@ -426,31 +569,29 @@ def map_step_name(step_text: str) -> str:
 #     写 —— 用户改动后 save_to_env() 落盘，下次启动仍生效
 # 所以这里的 value=saved_env.get(...) 不是多余写法，是"记住上次选择"的实现。
 with st.sidebar:
-    st.title("◈ DeepRAG v2.9.x")
-    st.markdown("**自纠错多源知识 Agent（可上线工程版）**")
-    st.markdown("CRAG + 可选 Self-RAG + RRF 混合检索 + 原文片段溯源")
+    st.markdown(
+        '<div class="dr-brand" style="margin-bottom:8px">'
+        '<span class="mark">◈</span><span class="name">DeepRAG</span>'
+        '<span class="ver">v2.9.x</span></div>',
+        unsafe_allow_html=True,
+    )
+    nav_view = st.radio(
+        "主导航",
+        ["⌘ 问答台", "↺ 历史记录", "▤ 向量库", "▦ 评估报告", "◫ 测试集", "◎ 错题集"],
+        label_visibility="collapsed",
+        key="nav_view",
+    )
+    st.markdown("---")
     # 前端鉴权登出（与 API 同源 DEEP_RAG_API_KEY）
     if st.session_state.get("deeprag_authed"):
         if st.button("🚪 登出", help="清除本次会话的 API Key 鉴权状态"):
             st.session_state.pop("deeprag_authed", None)
             st.rerun()
-    st.caption("API: `uvicorn api:app --port 8000` · 文档见 `/docs`")
-    st.markdown("---")
-
-    # 生产开关（写入 session，并提示 .env）
-    st.subheader("🛡️ 生产/质量开关")
     try:
         from src.config import ENABLE_SELF_RAG_LOOP, USE_LLM_PIPELINE_NODES, PACKAGE_VERSION
-        st.caption(f"包版本 {PACKAGE_VERSION} | Self-RAG闭环={ENABLE_SELF_RAG_LOOP} | LLM节点={USE_LLM_PIPELINE_NODES}")
+        st.caption(f"包 {PACKAGE_VERSION} | Self-RAG={ENABLE_SELF_RAG_LOOP} | LLM节点={USE_LLM_PIPELINE_NODES}")
     except Exception:
         pass
-    st.checkbox(
-        "Self-RAG 重新生成闭环（需 .env ENABLE_SELF_RAG_LOOP=true 重启生效）",
-        value=False,
-        disabled=True,
-        help="运行时改 env 需重启进程；默认关闭以省延迟",
-    )
-    st.markdown("---")
 
     # === GPU 状态 ===
     try:
@@ -1215,15 +1356,7 @@ def stream_query_with_recovery(question, collection_name, max_retries, mode,
     raise last_exc
 
 
-# === 主界面 ===
-st.title("◈ DeepRAG v2.9.x 知识问答台")
-
-st.caption(
-    "演示站点（v2.9.x）：支持阶段耗时追踪、原文片段偏移溯源与空流式兜底；"
-    "知识库为个人整理语料（心理学与人格分析方向，约 6100 条片段），可整库替换。首次打开若遇唤醒约需 30 秒。"
-)
-
-# v2.8: 向量数据库健康检查（优先 Qdrant，回退 ChromaDB）
+# === 顶部状态栏（对齐新版前端单行状态药丸）===
 def check_vector_db_health():
     """检查向量数据库状态（汇总全部 collection）"""
     try:
@@ -1242,13 +1375,9 @@ def check_vector_db_health():
         except Exception:
             return False, "None", 0, 0
 
+
 db_ok, db_type, db_cols, db_docs = check_vector_db_health()
 
-# 配置状态栏
-config_cols = st.columns(5)
-config_cols[0].metric("LLM后端", llm_backend)
-config_cols[1].metric("模型", llm_model or "N/A")
-config_cols[2].metric("检索模式", mode)
 _ENV_KEY_BY_BACKEND = {
     "cerebras": "CEREBRAS_API_KEY",
     "groq": "GROQ_API_KEY",
@@ -1263,64 +1392,60 @@ _has_key = bool(
     or (_env_key_name and os.environ.get(_env_key_name))
     or llm_backend in ("ollama", "lmstudio", "none")
 )
-config_cols[3].metric("API Key", "✅ 已配置" if _has_key else "❌ 未配置")
-if db_ok:
-    config_cols[4].metric(db_type, f"✅ {db_cols}集合/{db_docs}篇")
-else:
-    config_cols[4].metric("向量DB", "❌ 未连接")
-    st.error("⚠️ 向量数据库未连接！请确保 Qdrant 本地数据目录可访问。")
 
-st.markdown("---")
-
-# === 6 个 Tab ===
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["💬 问答", "📜 历史记录", "🗄️ 向量DB", "📊 评估报告", "🧪 测试集", "📕 错题集"])
+import html as _html_top
+_db_pill = (
+    f'<span class="dr-pill"><span class="dr-dot-ok">●</span> 向量库 <b>{db_type} {db_cols}集合/{db_docs}篇</b></span>'
+    if db_ok else
+    '<span class="dr-pill"><span class="dr-dot-warn">●</span> 向量库 <b>未连接</b></span>'
+)
+_key_pill = (
+    '<span class="dr-pill"><span class="dr-dot-ok">●</span> 密钥 <b>已就绪</b></span>'
+    if _has_key else
+    '<span class="dr-pill"><span class="dr-dot-warn">●</span> 密钥 <b>未配置（可用规则检索）</b></span>'
+)
+st.markdown(
+    f'<div class="dr-topbar">'
+    f'  <div class="dr-brand"><span class="mark">◈</span><span class="name">DeepRAG</span><span class="ver">v2.9.x</span></div>'
+    f'  <div class="dr-pills">'
+    f'    {_db_pill}'
+    f'    <span class="dr-pill">模型 <b>{_html_top.escape(str(llm_backend))}/{_html_top.escape(str(llm_model or "rule"))}</b></span>'
+    f'    {_key_pill}'
+    f'    <span class="dr-pill">集合 <b>{_html_top.escape(str(collection))}</b></span>'
+    f'    <span class="dr-pill">模式 <b>{_html_top.escape(str(mode))}</b></span>'
+    f'  </div>'
+    f'</div>',
+    unsafe_allow_html=True,
+)
+if not db_ok:
+    st.error("⚠️ 向量数据库未连接！请确保 Qdrant 服务或云端配置可访问。")
 
 # ========================================
-# Tab 1: 💬 问答
+# 视图 1: ⌘ 问答台（对话式主界面）
 # ========================================
-# 整个应用的主战场，占本文件近三分之一。
-# 承担的职责：选库 + 选模式 → 收集问题（单次或队列）→ 调查询 → 流式渲染答案
-# → 展示 history 里的执行步骤 → 把结果写入会话状态供其他 Tab 使用。
-# 这里同时是三套容错机制的交汇点：前端鉴权闸门、瞬时 OS 错误重试/降级
-# （stream_query_with_recovery）、写保护拦截。
-with tab1:
-    # 多轮会话：相关追问可借鉴前几轮答案（如 INTJ 堆栈一致性）
-    # 用 setdefault 式的初始化而不是直接赋值——直接赋值会在每次 rerun 时
-    # 把已有记忆清空（Streamlit 每次交互都重跑脚本，这一点极易踩坑）。
+if nav_view == "⌘ 问答台":
     if "dialog_turns" not in st.session_state:
         st.session_state["dialog_turns"] = []
+    if "qa_messages" not in st.session_state:
+        st.session_state["qa_messages"] = []
 
-    # 两种输入模式的差别是「一次问一个」还是「攒一批再跑」：
-    #   单次查询 —— 主输入框 + 一个查询按钮，最常用
-    #   队列模式 —— 可以先录一批问题、逐个处理、中途还能追问
-    # 队列模式的存在是为了演示"批量评测"场景（对应 evaluation/ 下的批量脚本）。
-    input_mode = st.radio(
-        "输入模式",
-        ["单次查询", "队列模式"],
-        format_func=lambda x: {
-            "单次查询": "💬 单次查询",
-            "队列模式": "📋 队列模式（可中途追问）",
-        }.get(x, x),
-        horizontal=True,
-    )
-    # 默认开启流式：首字延迟体感差异极大。ReAct / 精准模式本身不支持流式，
-    # 勾了也会在下面的分支里被绕过（不是忽略，而是走各自专用的非流式路径）。
-    use_stream = st.checkbox("流式输出", value=True)
-    c_mem1, c_mem2 = st.columns([3, 1])
-    with c_mem1:
-        n_turns = len(st.session_state.get("dialog_turns") or [])
-        if n_turns:
-            st.caption(f"🧠 会话记忆：已缓存最近 {n_turns} 轮，相关追问会自动借鉴并防矛盾")
-        else:
-            st.caption("🧠 会话记忆：空（答完第一题后，相关第二题会自动沿用已确认事实）")
-    with c_mem2:
-        if st.button("清空会话记忆", key="clear_dialog_turns"):
+    hc_left, hc_s1, hc_s2, hc_s3, hc_btn = st.columns([4.2, 1.1, 1.3, 1.3, 1.1])
+    with hc_left:
+        st.markdown("### 问答台")
+        st.caption("检索 → 判分 → 生成 → 事实校验。引用可展开原文，执行轨迹可折叠查看。")
+    with hc_s1:
+        use_stream = st.checkbox("流式", value=True, key="opt_stream_qa")
+    with hc_s2:
+        use_memory = st.checkbox("多轮记忆", value=True, key="opt_mem_qa")
+    with hc_s3:
+        queue_mode = st.checkbox("队列模式", value=False, key="opt_queue_qa")
+    with hc_btn:
+        if st.button("新会话", key="btn_new_chat_qa"):
+            st.session_state["qa_messages"] = []
             st.session_state["dialog_turns"] = []
             st.rerun()
 
-    # 单次查询模式才显示主输入框
-    if input_mode == "单次查询":
-        question = st.text_input("请输入问题", value="荣格八维中 Ni 与 Ne 的核心差异，以及两者在决策中的典型表现？")
+    input_mode = "队列模式" if queue_mode else "单次查询"
 
     # === 队列模式（v2.9.2：完整增删改查 + 勾选处理）===
     # 队列是"问题池 + 结果池"两个列表，都放在 session_state 里跨 rerun 存活。
@@ -1655,13 +1780,53 @@ with tab1:
 
         st.stop()
 
-    # === 单次查询模式 ===
-    # 查询按钮下的逻辑按"用哪条执行路径"分成三支，**顺序不能调换**：
-    #     1. 流式（use_stream 且 mode 不是 ReAct/精准）—— 体验最好，首选
-    #     2. 精准模式 —— 双 Agent 并行，本身就是非流式，必须单独处理
-    #     3. 其余（ReAct / 关掉流式）—— 走普通同步查询
-    # 判断顺序若反过来，ReAct 会先命中第 1 支而被当成流式跑，结果拿不到输出。
-    if st.button("🚀 查询", type="primary"):
+    # === 单次对话模式（对齐前端对话气泡 + 阶段耗时药丸 + 校验卡）===
+    import html as _html_msg
+
+    qa_msgs = st.session_state.get("qa_messages") or []
+    if not qa_msgs:
+        st.markdown(
+            '<div class="dr-empty">'
+            '<div style="font-size:16px;font-weight:600;color:#e9e7e1;margin-bottom:6px">还没有对话</div>'
+            '<div style="font-size:13px;color:#8a867e">先问一句或点下方示例问题，系统将展示实时检索阶段耗时、证据引用与事实校验状态。</div>'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+
+    for m in qa_msgs:
+        if m.get("role") == "user":
+            st.markdown(
+                f'<div class="dr-user-row"><div class="dr-user-bubble">{_html_msg.escape(str(m.get("content", "")))}</div></div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            _render_chat_assistant_turn(m)
+
+    # 快捷示例问题按钮
+    _samples = [
+        "荣格八维中 Ni 与 Ne 的核心差异，以及两者在决策中的典型表现？",
+        "主导功能有哪些常见的误区？",
+        "INTJ 的功能堆栈与认知特点是什么？",
+    ]
+    st.caption("示例问题（点击直接提问）")
+    scols = st.columns(len(_samples))
+    clicked_sample = None
+    for s_idx, s_txt in enumerate(_samples):
+        short_lbl = s_txt[:16] + "…" if len(s_txt) > 16 else s_txt
+        if scols[s_idx].button(short_lbl, key=f"sample_q_{s_idx}"):
+            clicked_sample = s_txt
+
+    chat_prompt = st.chat_input("问点什么…（按回车发送）")
+    pending_question = chat_prompt or clicked_sample
+
+    if pending_question:
+        question = pending_question.strip()
+        st.session_state["qa_messages"].append({"role": "user", "content": question})
+        st.markdown(
+            f'<div class="dr-user-row"><div class="dr-user-bubble">{_html_msg.escape(question)}</div></div>',
+            unsafe_allow_html=True,
+        )
+
         # 确保索引（跳过已有数据的集合）
         indexer = get_indexer_cached(collection)
         if not indexer.is_already_indexed():
@@ -1671,35 +1836,21 @@ with tab1:
                 if count > 0:
                     st.info(f"索引了 {count} 个文档块")
             else:
-                # 空库不静默放行：否则检索返回 0 篇 → 走 Web 兜底 → 答案看似正常
-                # 却毫无知识库依据。最常见成因是向量库服务挂在了错误的 storage
-                # 目录（Qdrant 未设 QDRANT__STORAGE__STORAGE_PATH 时会用当前工作
-                # 目录下的 ./storage，并自动新建同名空集合）。
                 st.warning(
-                    f"⚠️ 知识库 `{collection}` 当前为空（0 篇文档），本次回答将不会有知识库依据。\n\n"
-                    "常见原因：向量库服务指向了错误的存储目录。请确认 Qdrant 启动时已设置 "
-                    "`QDRANT__STORAGE__STORAGE_PATH` 指向真实语料目录，或在上方指定文档目录后重新索引。"
+                    f"⚠️ 知识库 `{collection}` 当前为空（0 篇文档），本次回答将不会有知识库依据。"
                 )
 
-        # 重新加载配置
-        # 每次查询前 reload：侧边栏可能刚改过 LLM 后端 / Key / 模型名，而 config
-        # 模块是在导入时把这些读成模块级常量的，不 reload 就还在用旧值。
-        # 代价是每次查询多几十毫秒，换来"改了立刻生效"的一致性，值得。
         import importlib
         import src.config
         importlib.reload(src.config)
 
-        # 计时从**这里**开始，不含上面的索引与配置重载——
-        # 展示给用户的"耗时"应该是纯查询耗时，否则首次查询会把建索引的时间
-        # 也算进去，看起来像系统很慢。
         start_time = time.time()
         final_state = None
         collected_answer = ""
+        _dialog_turns = list(st.session_state.get("dialog_turns") or []) if use_memory else []
 
-        _dialog_turns = list(st.session_state.get("dialog_turns") or [])
         try:
             if use_stream and mode not in ("agentic_react", "precision"):
-                # === 流式输出（含阶段进度药丸与 OS 级瞬时错误自动重试 / 子进程隔离降级）===
                 stage_placeholder = st.empty()
                 answer_placeholder = st.empty()
 
@@ -1713,13 +1864,10 @@ with tab1:
                         placeholder=answer_placeholder,
                         stage_placeholder=stage_placeholder,
                     )
-
                 answer_placeholder.empty()
                 if _path != "inproc":
-                    st.info(f"ℹ️ 首次执行遇到系统级瞬时错误，已通过 `{_path}` 自动恢复并完成本次查询。")
-                render_answer(collected_answer)
+                    st.info(f"ℹ️ 首次执行遇到系统级瞬时错误，已通过 `{_path}` 自动恢复。")
             elif mode == "precision":
-                # === 精准模式（非流式，双Agent并行）===
                 _pc = st.session_state.get("precision_config", "cross_fast")
                 _precision_models = {
                     "cross_fast": ("THUDM/GLM-Z1-9B-0414", "glm-4-flash", "glm-4-flash"),
@@ -1728,7 +1876,6 @@ with tab1:
                     "z1_dual": ("THUDM/GLM-Z1-9B-0414", "THUDM/GLM-Z1-9B-0414", "glm-4-flash"),
                 }
                 _ma, _mb, _mc = _precision_models.get(_pc, _precision_models["cross_fast"])
-
                 _sc = st.session_state.get("precision_strategy", "socratic_concise")
                 _strategy_map = {
                     "socratic_concise": ("socratic", "concise"),
@@ -1738,19 +1885,21 @@ with tab1:
                 }
                 _sa, _sb = _strategy_map.get(_sc, _strategy_map["socratic_concise"])
                 _fast = st.session_state.get("precision_fast", True)
-
                 with st.spinner("🎯 双Agent并行生成中..."):
                     precision_fn = get_precision_query()
-                    final_state = precision_fn(question, collection_name=collection,
-                                               max_retries=max_retries,
-                                               model_a=_ma, model_b=_mb, compare_model=_mc,
-                                               strategy_a=_sa, strategy_b=_sb,
-                                               fast_mode=_fast)
+                    final_state = precision_fn(
+                        question,
+                        collection_name=collection,
+                        max_retries=max_retries,
+                        model_a=_ma,
+                        model_b=_mb,
+                        compare_model=_mc,
+                        strategy_a=_sa,
+                        strategy_b=_sb,
+                        fast_mode=_fast,
+                    )
                 collected_answer = final_state.get("answer", "")
-                render_answer(collected_answer)
             else:
-                # === 非流式输出 ===
-                # 错库自动纠正（与 graph 内路由一致，UI 先提示）
                 try:
                     from src.retrieval.collection_router import collection_conflicts_with_query
                     _c, _msg, _sug = collection_conflicts_with_query(question, collection)
@@ -1769,25 +1918,13 @@ with tab1:
                         dialog_turns=_dialog_turns,
                     )
                 collected_answer = final_state.get("answer", "")
-                if final_state.get("routed_collection") and final_state.get("routed_collection") != collection:
-                    st.info(f"实际使用知识库：`{final_state.get('routed_collection')}`")
-                render_answer(collected_answer)
-
         except Exception as e:
-            # 错误处理是**双通道**的：
-            #   给用户 —— st.error 显示截断到 300 字的摘要 + 可展开的完整 traceback
-            #   给开发 —— 完整 traceback 追加写入 logs/query_errors.log
-            # 无头/真机环境下没有终端可看，不落盘就等于"报错了但查不到原因"。
             import traceback as _tb
             _err_msg = f"查询失败: {str(e)[:300]}"
-            # 落盘完整 traceback，便于无头/真机环境下定位偶发错误
             try:
-                import os as _os
-                _os.makedirs("logs", exist_ok=True)
+                os.makedirs("logs", exist_ok=True)
                 with open("logs/query_errors.log", "a", encoding="utf-8") as _ef:
-                    _ef.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n")
-                    _ef.write(_err_msg + "\n")
-                    _ef.write(_tb.format_exc() + "\n")
+                    _ef.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n{_err_msg}\n{_tb.format_exc()}\n")
             except Exception:
                 pass
             st.error(_err_msg)
@@ -1796,189 +1933,40 @@ with tab1:
             st.stop()
 
         elapsed = time.time() - start_time
+        final_state = final_state or {}
+        ans_final = (collected_answer or final_state.get("answer") or "").strip()
 
-        # 保存到历史 + 会话记忆（相关追问用）
-        if final_state and collected_answer:
+        if ans_final:
             try:
                 from src.ui.history_manager import save_qa
-                save_qa(question, collected_answer, mode,
-                        metrics=final_state, citations=final_state.get("citations", []))
+                save_qa(question, ans_final, mode, metrics=final_state, citations=final_state.get("citations", []))
             except Exception as e:
                 st.warning(f"历史保存失败: {e}")
-            turns = list(st.session_state.get("dialog_turns") or [])
-            turns.append({"q": question, "a": collected_answer})
-            st.session_state["dialog_turns"] = turns[-5:]
-            if any(h for h in (final_state.get("history") or []) if "prior_context" in str(h) or "dialog" in str(h)):
-                st.caption("✅ 本轮已注入相关前轮上下文（一致性约束生效）")
+            if use_memory:
+                turns = list(st.session_state.get("dialog_turns") or [])
+                turns.append({"q": question, "a": ans_final})
+                st.session_state["dialog_turns"] = turns[-5:]
 
-        # 指标
-        st.markdown("---")
-        col1, col2, col3, col4, col5 = st.columns(5)
+        assistant_msg = {
+            "role": "assistant",
+            "answer": ans_final,
+            "elapsed": elapsed,
+            "model": llm_model or llm_backend,
+            "stages": final_state.get("_stages") or [],
+            "citations": final_state.get("citations") or [],
+            "relevant_count": int(final_state.get("relevant_count") or 0),
+            "hallucination_score": float(final_state.get("hallucination_score") or 0.0),
+            "fact_check_passed": final_state.get("fact_check_passed", True),
+            "fact_check_skipped": bool(final_state.get("fact_check_skipped")),
+            "fact_check_confidence": final_state.get("fact_check_confidence", None),
+            "no_knowledge": bool(final_state.get("no_knowledge")),
+            "history": final_state.get("history") or [],
+            "unsupported_claims": final_state.get("unsupported_claims") or [],
+            "conflicts": final_state.get("conflicts") or [],
+        }
+        st.session_state["qa_messages"].append(assistant_msg)
+        st.rerun()
 
-        # 可信度：拒答/无引用/无相关文档绝不能显示 100%
-        answer_text = final_state.get("answer", "") or ""
-        relevant_count = int(final_state.get("relevant_count") or 0)
-        halluc_score = float(final_state.get("hallucination_score") or 0)
-        citations = final_state.get("citations") or []
-        no_knowledge = bool(final_state.get("no_knowledge"))
-        refuse_marks = (
-            "未找到", "无法回答", "未明确提及", "无关", "无法提供",
-            "不能回答", "没有相关", "未检索到", "知识库与外部", "未提及",
-            "答非所问", "无法基于",
-        )
-        is_refuse = no_knowledge or any(m in answer_text for m in refuse_marks)
-
-        fact_ok = final_state.get("fact_check_passed", True)
-        # 2026-09-21 修复：区分「真的通过校验」与「校验压根没跑成」。
-        # fact_checker 产出 confidence（1.0=真校验 / 0.4=离线粗筛 / 0.0=没检查成），
-        # 但过去 build.py 未传递、此处又 default=True 兜底 ——
-        # 结果是"没校验成"被渲染成 ✅，并通过 1-hallucination_score 显示成高可信度
-        # （UNAVAILABLE_SCORE=0.2 → 0.8，即"未校验"显示 80% 可信度）。
-        _fc = final_state.get("fact_check_confidence", None)
-        fact_unchecked = _fc is not None and float(_fc) <= 0.0
-        if is_refuse or relevant_count <= 0:
-            credibility = 0.0
-            cred_delta = "无可靠依据"
-            cred_delta_color = "inverse"
-        elif fact_unchecked:
-            # 没检查成 ≠ 通过：按"未校验"处理，不给正面信号
-            credibility = min(0.50, max(0.0, 1.0 - halluc_score))
-            cred_delta = "事实校验未完成"
-            cred_delta_color = "inverse"
-        elif fact_ok is False:
-            # 事实校验未通过：可信度上限压到 50%
-            credibility = min(0.50, max(0.0, 1.0 - halluc_score))
-            cred_delta = "事实校验未通过"
-            cred_delta_color = "inverse"
-        elif len(citations) == 0:
-            # 有「相关」文档但模型没落引用 → 最多 30%
-            credibility = min(0.30, max(0.0, 1.0 - halluc_score))
-            cred_delta = "无引用·低可信"
-            cred_delta_color = "inverse"
-        else:
-            credibility = max(0.0, min(1.0, 1.0 - halluc_score))
-            # 引用很少时再打折
-            if len(citations) < 2:
-                credibility = min(credibility, 0.75)
-            cred_delta = "越高越好"
-            cred_delta_color = "normal"
-
-        col1.metric("可信度", f"{credibility:.0%}", delta=cred_delta,
-                     delta_color=cred_delta_color)
-        col2.metric("引用数", len(citations))
-        col3.metric("相关文档", relevant_count)
-        col4.metric("检索轮次", final_state.get("retrieval_round", 0) or final_state.get("retry_count", 0))
-        col5.metric("耗时", f"{elapsed:.1f}s")
-        if elapsed > 15 and mode == "agentic_react":
-            st.info("💡 本次偏慢主要因 **Agentic ReAct 多轮 LLM**。下次侧栏改成 **Enhanced RAG**，并选对知识库，通常可压到 10s 内（视模型而定）。")
-
-        # ReAct Agent 决策信息
-        if mode == "agentic_react":
-            used_tools = final_state.get("used_tools", [])
-            if used_tools:
-                st.markdown("---")
-                st.subheader("🤖 Agent 决策轨迹")
-                st.markdown(f"**使用工具**: {' → '.join(used_tools)}")
-                reason = final_state.get("agent_reason", "")
-                if reason:
-                    st.caption(f"决策理由: {reason}")
-
-        # 精准模式双Agent对比结果
-        if mode == "precision":
-            verdict = final_state.get("verdict", "")
-            answer_a = final_state.get("answer_a", "")
-            answer_b = final_state.get("answer_b", "")
-            re_searched = final_state.get("re_searched", False)
-            conflict_points = final_state.get("conflict_points", [])
-            recommendation = final_state.get("recommendation", "")
-            show_both = final_state.get("show_both", False)
-            strategy_a = final_state.get("strategy_a", "direct")
-            strategy_b = final_state.get("strategy_b", "analytical")
-            elapsed_a = final_state.get("elapsed_a", 0)
-            elapsed_b = final_state.get("elapsed_b", 0)
-
-            st.markdown("---")
-            st.subheader("🎯 双Agent对比结果")
-
-            # 对比结论
-            verdict_colors = {"agree": "✅", "conflict": "❌", "partial": "⚠️", "skipped": "⏭️"}
-            verdict_labels = {"agree": "一致", "conflict": "矛盾", "partial": "部分一致", "skipped": "跳过"}
-            verdict_icon = verdict_colors.get(verdict, "❓")
-            verdict_label = verdict_labels.get(verdict, verdict)
-
-            vcol1, vcol2, vcol3, vcol4 = st.columns(4)
-            vcol1.metric("对比结果", f"{verdict_icon} {verdict_label}")
-            vcol2.metric("策略", recommendation)
-            vcol3.metric("重新搜索", "是" if re_searched else "否")
-            vcol4.metric("双答案展示", "是" if show_both else "否")
-
-            if conflict_points:
-                st.warning(f"**检测到差异**: {' / '.join(conflict_points)}")
-
-            # 双答案并排展示（矛盾时高亮显示让用户分辨）
-            if show_both:
-                st.info("💡 两个Agent给出了不同答案，请自行分辨哪个更准确：")
-
-            strategy_labels = {
-                "direct": "直接策略", "analytical": "分析策略",
-                "socratic": "苏格拉底策略", "chain_of_thought": "思维链策略",
-                "concise": "精简策略",
-            }
-            sa_label = strategy_labels.get(strategy_a, strategy_a)
-            sb_label = strategy_labels.get(strategy_b, strategy_b)
-
-            col_a, col_b = st.columns(2)
-            with col_a:
-                exp_label = f"📝 Agent A（{sa_label}）| {elapsed_a}s | {len(answer_a)}字"
-                with st.expander(exp_label, expanded=show_both):
-                    if show_both:
-                        st.markdown(f"**⚠️ 此答案可能与Agent B存在差异**")
-                    st.markdown(answer_a)
-            with col_b:
-                exp_label = f"📝 Agent B（{sb_label}）| {elapsed_b}s | {len(answer_b)}字"
-                with st.expander(exp_label, expanded=show_both):
-                    if show_both:
-                        st.markdown(f"**⚠️ 此答案可能与Agent A存在差异**")
-                    st.markdown(answer_b)
-
-        # 引用详情（含定位片段与匹配度）
-        citations = final_state.get("citations", [])
-        if citations:
-            st.markdown("---")
-            st.subheader(f"📎 引用来源（{len(citations)} 条）")
-            for idx, c in enumerate(citations, 1):
-                source = c.get("source", "?")
-                page = c.get("page", "?")
-                text = c.get("text", c.get("content", ""))
-                score = c.get("match_score")
-                offset_s, offset_e = c.get("char_start"), c.get("char_end")
-                badge = f" · 匹配度 {float(score):.0%}" if isinstance(score, (int, float)) and score > 0 else ""
-                loc = f" · 原文偏移 {offset_s}-{offset_e}" if isinstance(offset_s, int) and offset_e else ""
-                with st.expander(f"[{idx}] {source} · 第 {page} 块{badge}{loc}", expanded=(idx == 1)):
-                    st.markdown(text or "（无原文摘要）")
-
-        # 执行历史（步骤名映射为中文）
-        history = final_state.get("history", [])
-        if history:
-            with st.expander(f"📜 执行历史（{len(history)}步）"):
-                for h in history:
-                    st.text(f"  → {map_step_name(h)}")
-
-        # 事实校验
-        unsupported = final_state.get("unsupported_claims", [])
-        if unsupported:
-            st.markdown("---")
-            st.error(f"⚠️ 未被文档支持的断言: {unsupported}")
-
-        # 冲突
-        conflicts = final_state.get("conflicts", [])
-        if conflicts:
-            st.subheader("⚠️ 多源冲突")
-            for cf in conflicts:
-                st.warning(f"**{cf['topic']}**: {cf.get('resolution', '')}")
-
-    # 架构说明
-    st.markdown("---")
     with st.expander("🏗️ 架构说明"):
         arch_mode = st.radio("查看架构", ["Enhanced Pipeline", "Agentic ReAct"], key="arch_radio")
         if arch_mode == "Enhanced Pipeline":
@@ -2006,12 +1994,9 @@ with tab1:
 
 
 # ========================================
-# Tab 2: 📜 历史记录
+# 视图 2: ↺ 历史记录
 # ========================================
-# 只读视图：浏览本会话已完成的问答（问题 / 答案 / 引用 / 耗时）。
-# 数据源是 st.session_state，**不落库**——刷新页面即清空。
-# 清空历史属于破坏性操作，按项目规范必须配确认 checkbox（见本 Tab 下方）。
-with tab2:
+elif nav_view == "↺ 历史记录":
     st.header("📜 问答历史")
 
     from src.ui.history_manager import load_history, search_history, clear_history, get_history_stats
@@ -2086,7 +2071,7 @@ with tab2:
 #     · 写保护     —— proj_* 库默认只读，需 ALLOW_WRITE_PROJ=true 才放行
 #     · 删除集合   —— 破坏性操作，必须确认
 # 改这个 Tab 时请优先考虑"误操作会造成什么"，而不是"功能全不全"。
-with tab3:
+elif nav_view == "▤ 向量库":
     st.header("🗄️ 向量数据库管理")
 
     from src.ui.vector_db_manager import (
@@ -2164,7 +2149,7 @@ with tab3:
 # 注意**口径**：这些都是自建题集 + 离线启发式评分，不是官方 RAGAS 云分数、
 # 也不是生产 SLA。展示时必须带上题集规模与口径说明，否则数字会被误读成
 # "通用准确率"——这是项目明确禁止的说法（见 面试/00_口径真相源）。
-with tab4:
+elif nav_view == "▦ 评估报告":
     st.header("📊 评估报告")
 
     from src.ui.evaluation_engine import EvaluationEngine, METRIC_WEIGHTS, METRIC_GROUPS
@@ -2418,7 +2403,7 @@ with tab4:
 # 本 Tab 负责"题目"，Tab 4 负责"成绩"。
 # 在这里改动题集会直接影响评测口径，所以增删题目的操作要有明确反馈，
 # 不能静默生效。
-with tab5:
+elif nav_view == "◫ 测试集":
     st.header("🧪 测试集管理")
 
     # 构建测试集
@@ -2499,7 +2484,7 @@ with tab5:
 # 它的价值不在界面本身，而在于**把失败案例变成可复盘的资产**：
 # 评测分数只告诉你"错了多少"，错题集才告诉你"错在哪类"。
 # 后端是 src/agents/error_book.py。
-with tab6:
+elif nav_view == "◎ 错题集":
     st.header("📕 错题集")
     st.caption("记录低质量回答，按错误类型分类，支持标记修正")
 
