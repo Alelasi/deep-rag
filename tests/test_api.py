@@ -172,6 +172,7 @@ def test_query_stream_contract_matches_query():
         assert key in a, f"answer 事件缺字段 {key}"
     assert a["citations"][0]["source"] == "doc1"
     assert a["fact_check_passed"] is False
+    assert isinstance(a.get("stages"), list) and len(a["stages"]) == 1
     assert any(e.get("type") == "step" for e in events)
 
 
@@ -217,3 +218,47 @@ def test_history_endpoint_never_500():
     r = client.get("/history?limit=5")
     assert r.status_code == 200
     assert "items" in r.json()
+
+
+def test_frontend_assets_contract():
+    """校验前端页面关键修复：集合切换器、Enter 发送提示、完成态不保留 pre-wrap。"""
+    html = client.get("/").text
+    assert 'id="qa-collection"' in html
+    assert "Enter 发送" in html
+
+    css = client.get("/static/style.css").text
+    # .reply-body 本身不能带 white-space: pre-wrap，仅 .streaming 阶段保留
+    import re as _re
+    m = _re.search(r"\.reply-body\s*\{([^}]*)\}", css)
+    assert m, "未找到 .reply-body 样式规则"
+    assert "pre-wrap" not in m.group(1)
+    assert ".reply-body.streaming" in css
+
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if node:
+        js_path = ROOT / "frontend" / "app.js"
+        chk = subprocess.run([node, "--check", str(js_path)], capture_output=True, text=True)
+        assert chk.returncode == 0, chk.stderr
+        script = (
+            "const fs = require('fs'), vm = require('vm');"
+            f"const code = fs.readFileSync({js_path.as_posix()!r}, 'utf8');"
+            "const sb = {document:{querySelector:()=>null,querySelectorAll:()=>[],documentElement:{setAttribute:()=>{}}},"
+            "window:{},localStorage:{getItem:()=>'',setItem:()=>{},removeItem:()=>{}},"
+            "matchMedia:()=>({matches:false}),fetch:async()=>({ok:false,text:async()=>''}),"
+            "setInterval:()=>0,setTimeout:()=>0,clearTimeout:()=>{},clearInterval:()=>{},console};"
+            "vm.runInNewContext(code.slice(0, code.indexOf('(async function boot()')), sb);"
+            "const h = sb.mdLite('【直接回答】结论。\\n\\n【详细解释】\\n1. 一\\n2. 二\\n\\n```py\\nx=1\\n```');"
+            "if (h.includes('</p>\\n<')) throw new Error('extra newline in mdLite: ' + h);"
+            "if (!h.includes('ans-direct') || !h.includes('<ol>') || !h.includes('<pre><code>x=1</code></pre>')) throw new Error('missing tags: ' + h);"
+            "const q = sb.splitQueue('DNA误区？\\n，牛顿定律？\\n，周期表？');"
+            "if (q.length !== 3 || q[1].startsWith('，')) throw new Error('splitQueue failed: ' + JSON.stringify(q));"
+            "const b1 = sb.credibilityBanner({no_knowledge:false}, [{source:'a',text:'b'}]);"
+            "if (!b1.includes('有据可查')) throw new Error('legacy banner regression: ' + b1);"
+            "const b2 = sb.credibilityBanner({no_knowledge:false,relevant_count:0}, [{source:'a',text:'b'}]);"
+            "if (!b2.includes('依据存疑')) throw new Error('zero relevant banner failed: ' + b2);"
+        )
+        run_js = subprocess.run([node, "-e", script], capture_output=True, text=True)
+        assert run_js.returncode == 0, run_js.stderr or run_js.stdout
+

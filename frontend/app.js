@@ -82,11 +82,15 @@ function setTheme(t) {
 function mdLite(src) {
   const lines = String(src || "").replace(/\r\n/g, "\n").split("\n");
   const out = [];
-  let inList = false, tableBuf = [];
+  let inList = false, listTag = "ul", inQuote = false, inCode = false;
+  let codeBuf = [], tableBuf = [];
   const inline = (s) => esc(s)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
-  const flushList = () => { if (inList) { out.push("</ul>"); inList = false; } };
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  const flushList = () => { if (inList) { out.push(`</${listTag}>`); inList = false; } };
+  const flushQuote = () => { if (inQuote) { out.push("</blockquote>"); inQuote = false; } };
   const flushTable = () => {
     if (!tableBuf.length) return;
     const rows = tableBuf.filter((l) => !/^\|?[\s:|-]+\|?$/.test(l));
@@ -99,28 +103,64 @@ function mdLite(src) {
     }
     tableBuf = [];
   };
+  let inDirect = false;
+  const closeDirect = () => { if (inDirect) { out.push("</div>"); inDirect = false; } };
   for (const raw of lines) {
+    if (/^\s*```/.test(raw)) {
+      flushList(); flushQuote(); flushTable();
+      if (!inCode) { inCode = true; codeBuf = []; }
+      else { out.push(`<pre><code>${esc(codeBuf.join("\n"))}</code></pre>`); inCode = false; codeBuf = []; }
+      continue;
+    }
+    if (inCode) { codeBuf.push(raw); continue; }
     const line = raw.trimEnd();
-    if (/^\|.*\|$/.test(line)) { flushList(); tableBuf.push(line); continue; }
+    if (/^\|.*\|$/.test(line)) { flushList(); flushQuote(); tableBuf.push(line); continue; }
     flushTable();
-    if (!line.trim()) { flushList(); continue; }
-    if (/^#{1,4}\s+/.test(line)) {
+    if (!line.trim()) { flushList(); flushQuote(); continue; }
+    if (/^【直接回答】/.test(line.trim())) {
+      flushList(); flushQuote(); closeDirect();
+      const rest = line.trim().replace(/^【直接回答】\s*/, "");
+      out.push(`<div class="ans-direct"><span class="ans-tag">直接回答</span>${rest ? `<p>${inline(rest)}</p>` : ""}`);
+      inDirect = true;
+      continue;
+    }
+    if (/^【(详细解释|引用来源)】/.test(line.trim())) {
+      flushList(); flushQuote(); closeDirect();
+      const m = line.trim().match(/^【(详细解释|引用来源)】\s*(.*)$/);
+      out.push(`<h3>${m[1]}</h3>`);
+      if (m[2]) out.push(`<p>${inline(m[2])}</p>`);
+      continue;
+    }
+    if (/^>\s?/.test(line)) {
       flushList();
-      const lvl = Math.min(3, (line.match(/^#+/) || ["#"])[0].length);
+      if (!inQuote) { out.push("<blockquote>"); inQuote = true; }
+      out.push(`<p>${inline(line.replace(/^>\s?/, ""))}</p>`);
+      continue;
+    }
+    flushQuote();
+    if (/^#{1,4}\s+/.test(line)) {
+      flushList(); closeDirect();
+      const lvl = Math.min(4, Math.max(3, (line.match(/^#+/) || ["#"])[0].length));
       out.push(`<h${lvl}>${inline(line.replace(/^#+\s+/, ""))}</h${lvl}>`);
       continue;
     }
-    if (/^(-{3,}|\*{3,})$/.test(line.trim())) { flushList(); out.push("<hr>"); continue; }
+    if (/^(-{3,}|\*{3,})$/.test(line.trim())) { flushList(); closeDirect(); out.push("<hr>"); continue; }
     if (/^\s*[-*+]\s+/.test(raw)) {
-      if (!inList) { out.push("<ul>"); inList = true; }
+      if (!inList || listTag !== "ul") { flushList(); out.push("<ul>"); inList = true; listTag = "ul"; }
       out.push(`<li>${inline(raw.replace(/^\s*[-*+]\s+/, ""))}</li>`);
+      continue;
+    }
+    if (/^\s*\d+[.)]\s+/.test(raw)) {
+      if (!inList || listTag !== "ol") { flushList(); out.push("<ol>"); inList = true; listTag = "ol"; }
+      out.push(`<li>${inline(raw.replace(/^\s*\d+[.)]\s+/, ""))}</li>`);
       continue;
     }
     flushList();
     out.push(`<p>${inline(line)}</p>`);
   }
-  flushList(); flushTable();
-  return out.join("\n");
+  if (inCode) out.push(`<pre><code>${esc(codeBuf.join("\n"))}</code></pre>`);
+  flushList(); flushQuote(); flushTable(); closeDirect();
+  return out.join("");
 }
 
 /* ── HTTP ─────────────────────────────────────────── */
@@ -241,6 +281,7 @@ async function refreshStatus() {
       $("#side-coll").textContent = state.collection;
       $("#side-points").textContent = num(total);
       $("#vec-summary").textContent = `${state.collections.length} 个集合 · 共 ${num(total)} 个向量`;
+      syncCollectionSelect();
     }
   } catch (_) { /* 登录层未完成时忽略 */ }
 
@@ -252,6 +293,20 @@ async function refreshStatus() {
     $("#pill-mode-val").textContent = `${s.current.backend}${shown ? " / " + shown : ""}${tag}`;
     state.llmInfo = s;
   } catch (_) {}
+}
+
+function syncCollectionSelect() {
+  const sel = $("#qa-collection");
+  if (!sel) return;
+  const cols = state.collections || [];
+  if (!cols.length) {
+    sel.innerHTML = `<option value="${esc(state.collection)}">${esc(state.collection)}</option>`;
+    return;
+  }
+  sel.innerHTML = cols.map((c) =>
+    `<option value="${esc(c.name)}">${esc(c.name)} (${num(c.points)})</option>`
+  ).join("");
+  if (cols.some((c) => c.name === state.collection)) sel.value = state.collection;
 }
 
 /* ── 视图 ─────────────────────────────────────────── */
@@ -441,7 +496,7 @@ function fillInput(text) {
   el.dispatchEvent(new Event("input"));
   el.focus();
   el.setSelectionRange(text.length, text.length);
-  toast("已填入输入框，Ctrl + Enter 发送", 1600);
+  toast("已填入输入框，按 Enter 发送", 1600);
 }
 
 /* ── 问答 ─────────────────────────────────────────── */
@@ -451,12 +506,13 @@ function newTurn(question) {
   if (empty) empty.remove();
   const turn = document.createElement("div");
   turn.className = "turn";
+  turn._stages = [];
   turn.innerHTML = `
     <div class="ask">${esc(question)}</div>
     <div class="reply">
       <div class="reply-head"><span class="st">检索中</span><span class="live"><b>0.0s</b> · 检索</span></div>
       <div class="stages"></div>
-      <div class="reply-body"></div>
+      <div class="reply-body md"></div>
       <div class="turn-extra"></div>
     </div>`;
   $("#chat").appendChild(turn);
@@ -468,6 +524,21 @@ function newTurn(question) {
   }, 200);
   turn.scrollIntoView({ block: "end", behavior: "smooth" });
   return turn;
+}
+
+function renderStages(box, stages) {
+  if (!box || !Array.isArray(stages) || !stages.length) return;
+  box.innerHTML = "";
+  let prev = 0;
+  for (const s of stages) {
+    const el = document.createElement("span");
+    el.className = "stage done";
+    const ms = Number(s.elapsed_ms || 0);
+    const delta = s.delta_ms != null ? Number(s.delta_ms) : Math.max(0, ms - prev);
+    if (s.elapsed_ms != null) prev = ms;
+    el.innerHTML = `<b>${(delta / 1000).toFixed(1)}s</b>${esc(s.label || s.name || "")}`;
+    box.appendChild(el);
+  }
 }
 
 function turnParts(turn) {
@@ -482,8 +553,9 @@ function turnParts(turn) {
 function credibilityBanner(p, cites) {
   const bits = [];
   let kind = "ok", title = "有据可查";
-  const relevant = Number(p.relevant_count ?? -1);
-  const hasRelevant = relevant > 0;
+  const hasRelevantField = p.relevant_count !== undefined && p.relevant_count !== null;
+  const relevant = hasRelevantField ? Number(p.relevant_count) : -1;
+  const hasRelevant = hasRelevantField ? relevant > 0 : cites.length > 0;
   if (p.no_knowledge) { kind = "bad"; title = "没有知识库依据"; bits.push("检索未命中可引用片段，答案不能当作有据结论。"); }
   else if (p.used_mock_web) { kind = "warn"; title = "联网兜底为占位数据"; bits.push("Web 结果不可用，可信度低于正常链路。"); }
   else if (!hasRelevant) {
@@ -506,7 +578,8 @@ function credibilityBanner(p, cites) {
   const hs = Number(p.hallucination_score || 0);
   if (!p.fact_check_skipped && hs >= 0.6 && kind === "ok") { kind = "warn"; title = "幻觉风险偏高"; }
   const scoreNote = (!hasRelevant && !p.fact_check_skipped) ? "（基于存疑片段，不能视为 0 风险）" : "";
-  bits.push(`引用 ${cites.length} 条 · 相关片段 ${Math.max(relevant, 0)} 个 · ` +
+  const relText = hasRelevantField ? ` · 相关片段 ${Math.max(relevant, 0)} 个` : "";
+  bits.push(`引用 ${cites.length} 条${relText} · ` +
     (p.fact_check_skipped ? "校验：跳过" : `幻觉分 ${hs.toFixed(2)}${scoreNote}`));
   return `<div class="banner" data-kind="${kind}"><div><b>${esc(title)}</b><span class="b-sub">${bits.join(" ")}</span></div></div>`;
 }
@@ -534,6 +607,11 @@ function finishTurn(turn, payload, record = true) {
   clearInterval(turn._timer);
   const { head, live, body, extra } = turnParts(turn);
   const cites = payload.citations || [];
+  const stages = (turn._stages && turn._stages.length) ? turn._stages : (payload.stages || []);
+  const stagesBox = turn.querySelector(".stages");
+  if (stagesBox && !stagesBox.children.length && stages.length) {
+    renderStages(stagesBox, stages);
+  }
   if (body) body.classList.remove("streaming");
   head.textContent = payload.no_knowledge ? "已拒答" : "已完成";
   const modelTag = payload.model ? ` · ${esc(payload.model)}` : "";
@@ -541,7 +619,7 @@ function finishTurn(turn, payload, record = true) {
   body.innerHTML = mdLite(payload.content || payload.answer || "（空答案）");
   extra.innerHTML = credibilityBanner(payload, cites) + renderCitations(cites) + renderTrace(payload.history, payload.conflicts);
   loadSuggestions();
-  if (record) rememberTurn(turn, payload);
+  if (record) rememberTurn(turn, payload, stages);
   // markdown 重排后高度会变，贴着底部时补一次对齐
   if (state.stick) stickToBottom();
 }
@@ -566,7 +644,7 @@ function saveSession() {
   try { localStorage.setItem(sessionKey(), JSON.stringify(state.session.slice(-40))); } catch (_) {}
 }
 
-function rememberTurn(turn, payload) {
+function rememberTurn(turn, payload, stages = []) {
   const q = (turn.querySelector(".ask") || {}).textContent || "";
   if (!q) return;
   state.session.push({
@@ -577,6 +655,13 @@ function rememberTurn(turn, payload) {
       model: payload.model || "",
       elapsed_ms: payload.elapsed_ms || 0,
       no_knowledge: !!payload.no_knowledge,
+      used_mock_web: !!payload.used_mock_web,
+      relevant_count: payload.relevant_count ?? 0,
+      fact_check_skipped: !!payload.fact_check_skipped,
+      fact_check_passed: payload.fact_check_passed !== false,
+      hallucination_score: Number(payload.hallucination_score || 0),
+      history: payload.history || [],
+      stages: stages || payload.stages || [],
       mode: payload.mode || "",
     },
   });
@@ -656,15 +741,18 @@ async function askOnce(question, turn) {
         if (live) { live.dataset.phase = "检索"; }
       } else if (ev.type === "stage") {
         const box = turn.querySelector(".stages");
+        const prev = turn._stageMs || 0;
+        const delta = Math.max(0, (ev.elapsed_ms || 0) - prev);
+        turn._stageMs = ev.elapsed_ms || 0;
+        turn._stages = turn._stages || [];
+        const stg = { name: ev.name || "", label: ev.label || ev.name || "", elapsed_ms: turn._stageMs, delta_ms: delta };
+        turn._stages.push(stg);
         if (box) {
           const el = document.createElement("span");
           el.className = "stage done";
-          const prev = turn._stageMs || 0;
-          const delta = Math.max(0, (ev.elapsed_ms || 0) - prev);
-          el.dataset.t0 = String(ev.elapsed_ms || 0);
-          el.innerHTML = `<b>${(delta / 1000).toFixed(1)}s</b>${esc(ev.label || ev.name || "")}`;
+          el.dataset.t0 = String(turn._stageMs);
+          el.innerHTML = `<b>${(delta / 1000).toFixed(1)}s</b>${esc(stg.label)}`;
           box.appendChild(el);
-          turn._stageMs = ev.elapsed_ms || 0;
           if (ev.name === "generate") turn._genEl = el;
         }
         if (live) live.dataset.phase = ev.name === "generate" ? "生成" : "检索";
@@ -680,8 +768,10 @@ async function askOnce(question, turn) {
       } else if (ev.type === "answer") {
         final = ev;
         if (turn._genEl && ev.elapsed_ms && turn._stageMs != null) {
-          const gen = Math.max(0, (ev.elapsed_ms - turn._stageMs) / 1000);
-          turn._genEl.innerHTML = `<b>${gen.toFixed(1)}s</b>生成答案`;
+          const genMs = Math.max(0, ev.elapsed_ms - turn._stageMs);
+          turn._genEl.innerHTML = `<b>${(genMs / 1000).toFixed(1)}s</b>生成答案`;
+          const lastGen = (turn._stages || []).find((x) => x.name === "generate");
+          if (lastGen) lastGen.delta_ms = genMs;
         }
         finishTurn(turn, ev);
       } else if (ev.type === "error") {
@@ -773,9 +863,10 @@ function trackStick() {
 
 function splitQueue(text) {
   const raw = String(text == null ? "" : text).replace(/\r\n?/g, "\n");
-  const paras = raw.split(/\n[ \t]*\n/).map((s) => s.trim()).filter(Boolean);
+  const cleanLine = (s) => s.trim().replace(/^[，,、；;]+/, "").trim();
+  const paras = raw.split(/\n[ \t]*\n/).map((p) => p.split("\n").map(cleanLine).filter(Boolean).join("\n")).filter(Boolean);
   if (paras.length > 1) return paras;
-  const lines = raw.split("\n").map((s) => s.trim()).filter(Boolean);
+  const lines = raw.split("\n").map(cleanLine).filter(Boolean);
   if (lines.length > 1 && lines.every((l) => /[？?]\s*$/.test(l))) return lines;
   return lines.length ? [lines.join("\n")] : [];
 }
@@ -1200,6 +1291,15 @@ function wire() {
     if (!state.memory) state.memoryBank = [];
     toast(state.memory ? "多轮记忆已开（浏览器侧拼上文）" : "多轮记忆已关");
   };
+  const qaColl = $("#qa-collection");
+  if (qaColl) {
+    qaColl.onchange = () => {
+      state.collection = qaColl.value;
+      localStorage.setItem(LS.coll, state.collection);
+      $("#side-coll").textContent = state.collection;
+      toast(`已切换到知识库：${state.collection}`);
+    };
+  }
   $("#opt-queue").onchange = (e) => {
     state.queueMode = e.target.checked;
     $("#queue-panel").hidden = !state.queueMode;
@@ -1216,7 +1316,15 @@ function wire() {
     wire._t = setTimeout(() => renderSuggestions(q.value), 220);
   });
   q.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) {
+    if (e.key === "Tab" && !e.shiftKey && !q.value.trim()) {
+      const first = $("#suggest .sug");
+      if (first && first.dataset.q) {
+        e.preventDefault();
+        fillInput(first.dataset.q);
+      }
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       const v = q.value;
       if (!v.trim()) return;

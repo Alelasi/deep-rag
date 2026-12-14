@@ -1396,7 +1396,13 @@ def _active_model_label() -> str:
         return ""
 
 
-def _answer_payload(state: Dict[str, Any], question: str, warnings: List[str], elapsed: float) -> Dict[str, Any]:
+def _answer_payload(
+    state: Dict[str, Any],
+    question: str,
+    warnings: List[str],
+    elapsed: float,
+    stages: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     """把 pipeline 的最终状态转成与 /query 同构的 answer 事件。"""
     cites = [c.model_dump() for c in _to_citations(state.get("citations", []))]
     return {
@@ -1410,6 +1416,7 @@ def _answer_payload(state: Dict[str, Any], question: str, warnings: List[str], e
         "relevant_count": int(state.get("relevant_count") or 0),
         "conflicts": state.get("conflicts") or [],
         "history": state.get("history") or [],
+        "stages": stages or [],
         "mode": str(state.get("mode") or RETRIEVAL_MODE),
         "no_knowledge": bool(state.get("no_knowledge")),
         "used_mock_web": bool(state.get("used_mock_web")),
@@ -1571,6 +1578,7 @@ def query_stream(req: QueryRequest, request: Request, user: str = Depends(requir
             from src.pipeline.run import stream_query as rag_stream_query
 
             final = None
+            collected_stages: List[Dict[str, Any]] = []
             for ev in rag_stream_query(
                 question,
                 collection_name=req.collection_name,
@@ -1583,6 +1591,11 @@ def query_stream(req: QueryRequest, request: Request, user: str = Depends(requir
                 if ev.get("type") == "token":
                     yield sse({"type": "token", "content": ev.get("content", "")})
                 elif ev.get("type") == "stage":
+                    collected_stages.append({
+                        "name": ev.get("name", ""),
+                        "label": ev.get("label") or ev.get("name", ""),
+                        "elapsed_ms": int(ev.get("elapsed_ms") or 0),
+                    })
                     yield sse(ev)
                 elif ev.get("type") == "metadata":
                     final = ev.get("state") or {}
@@ -1593,7 +1606,7 @@ def query_stream(req: QueryRequest, request: Request, user: str = Depends(requir
             for step in final.get("history") or []:
                 yield sse({"type": "step", "content": step})
 
-            payload = _answer_payload(final, question, warnings, time.time() - t0)
+            payload = _answer_payload(final, question, warnings, time.time() - t0, stages=collected_stages)
             # 先落历史再发收尾事件：客户端收到 done 后立刻断开时，生成器可能被取消，
             # 写在两个 yield 之后的历史就会丢（"为什么没有历史记录"的直接成因之一）。
             _persist_history(question, final, payload["mode"], user)

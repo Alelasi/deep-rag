@@ -332,6 +332,28 @@ section[data-testid="stSidebar"] .stRadio label:hover {
   padding: 28px 20px; text-align: center; border-radius: 16px;
   border: 1px dashed var(--dr-line); background: var(--dr-surface-2); margin: 14px 0;
 }
+.dr-direct-box {
+  margin: 6px 0 12px 0; padding: 12px 15px; border-radius: 12px;
+  border: 1px solid rgba(140, 190, 194, 0.32);
+  background: rgba(140, 190, 194, 0.11); color: var(--dr-ink);
+  font-size: 15px; line-height: 1.6;
+}
+.dr-direct-box .tag {
+  display: inline-block; margin-bottom: 4px; font-size: 11.5px;
+  font-weight: 650; color: var(--dr-accent); letter-spacing: .04em;
+}
+.stButton > button {
+  border-radius: 999px !important;
+  border-color: var(--dr-line) !important;
+  transition: border-color .15s, background .15s !important;
+}
+.stButton > button:hover {
+  border-color: var(--dr-accent) !important;
+}
+header[data-testid="stHeader"] {
+  background: rgba(13, 15, 18, 0.55) !important;
+  backdrop-filter: blur(8px);
+}
 </style>
 """,
     unsafe_allow_html=True,
@@ -523,14 +545,20 @@ def render_answer(answer_text: str):
     has_citation = "【引用来源】" in answer_text
 
     if has_direct or has_detail or has_citation:
+        import html as _html_ans
         direct_match = re.search(r"【直接回答】(.*?)(?=【详细解释】|【引用来源】|$)", answer_text, re.DOTALL)
         detail_match = re.search(r"【详细解释】(.*?)(?=【引用来源】|$)", answer_text, re.DOTALL)
         citation_match = re.search(r"【引用来源】(.*?)$", answer_text, re.DOTALL)
 
-        if direct_match:
-            st.info(f"**📌 直接回答**\n\n{direct_match.group(1).strip()}")
-        if detail_match:
-            st.markdown(f"**📝 详细解释**\n\n{detail_match.group(1).strip()}")
+        if direct_match and direct_match.group(1).strip():
+            _d_html = _html_ans.escape(direct_match.group(1).strip())
+            _d_html = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", _d_html).replace("\n", "<br>")
+            st.markdown(
+                f'<div class="dr-direct-box"><div class="tag">直接回答</div><div>{_d_html}</div></div>',
+                unsafe_allow_html=True,
+            )
+        if detail_match and detail_match.group(1).strip():
+            st.markdown(f"**详细解释**\n\n{detail_match.group(1).strip()}")
         if citation_match and citation_match.group(1).strip():
             with st.expander("📎 引用来源", expanded=False):
                 st.markdown(citation_match.group(1).strip())
@@ -660,15 +688,35 @@ with st.sidebar:
         anthropic_key = ""
         openai_key = ""
         ollama_url = "http://localhost:11434"
-        saved_model = (saved_env.get("LLM_MODEL") or os.environ.get("LLM_MODEL") or "gpt-oss-120b").strip()
+        _DEFAULT_MODEL_BY_BACKEND = {
+            "cerebras": "gpt-oss-120b",
+            "groq": "llama-3.1-8b-instant",
+            "siliconcloud": "THUDM/GLM-Z1-9B-0414",
+            "zhipu": "glm-4.7-flash",
+            "anthropic": "claude-sonnet-4-20250514",
+            "openai": "gpt-4o-mini",
+            "ollama": "qwen2.5:7b",
+            "lmstudio": "google/gemma-3-4b",
+            "none": "",
+        }
+        saved_model = (
+            saved_env.get("LLM_MODEL")
+            or os.environ.get("LLM_MODEL")
+            or _DEFAULT_MODEL_BY_BACKEND.get(llm_backend, "")
+        ).strip()
+
+        def _key_status_caption(env_name: str, local_val: str) -> None:
+            if not local_val and os.environ.get(env_name):
+                st.caption(f"🟢 `{env_name}` 已从环境变量 / Secrets 加载（留空沿用）")
 
         if llm_backend == "cerebras":
             cerebras_key = st.text_input(
                 "Cerebras API Key",
                 value=saved_env.get("CEREBRAS_API_KEY", ""),
                 type="password",
-                placeholder="https://cloud.cerebras.ai 注册",
+                placeholder="https://cloud.cerebras.ai 注册（已配 Secrets 可留空）",
             )
+            _key_status_caption("CEREBRAS_API_KEY", cerebras_key)
             _cb_models = ["gpt-oss-120b", "gemma-4-31b", "zai-glm-4.7"]
             default_idx = _cb_models.index(saved_model) if saved_model in _cb_models else 0
             llm_model = st.selectbox("选择模型", _cb_models, index=default_idx)
@@ -679,8 +727,9 @@ with st.sidebar:
                 "Groq API Key",
                 value=saved_env.get("GROQ_API_KEY", ""),
                 type="password",
-                placeholder="https://console.groq.com 注册",
+                placeholder="https://console.groq.com 注册（已配 Secrets 可留空）",
             )
+            _key_status_caption("GROQ_API_KEY", groq_key)
             _gq_models = [
                 "llama-3.1-8b-instant",
                 "qwen/qwen3.6-27b",
@@ -695,8 +744,9 @@ with st.sidebar:
         elif llm_backend == "siliconcloud":
             siliconflow_key = st.text_input(
                 "SiliconFlow API Key", value=saved_env.get("SILICONFLOW_API_KEY", ""),
-                type="password", placeholder="在 https://cloud.siliconflow.cn 注册获取"
+                type="password", placeholder="https://cloud.siliconflow.cn 注册（已配 Secrets 可留空）"
             )
+            _key_status_caption("SILICONFLOW_API_KEY", siliconflow_key)
             _sf_free_models = [
                 "THUDM/GLM-Z1-9B-0414",
                 "THUDM/GLM-4-9B-0414",
@@ -719,23 +769,26 @@ with st.sidebar:
         elif llm_backend == "zhipu":
             zhipu_key = st.text_input(
                 "智谱 API Key", value=saved_env.get("ZHIPU_API_KEY", ""),
-                type="password", placeholder="在 https://open.bigmodel.cn 注册获取"
+                type="password", placeholder="https://open.bigmodel.cn 注册（已配 Secrets 可留空）"
             )
+            _key_status_caption("ZHIPU_API_KEY", zhipu_key)
             _zp_models = ["glm-4.7-flash"]
             default_idx = _zp_models.index(saved_model) if saved_model in _zp_models else 0
             llm_model = st.selectbox("选择模型", _zp_models, index=default_idx)
             st.caption("🆓 Flash 档 · 中文稳 · 偏慢")
         elif llm_backend == "anthropic":
             anthropic_key = st.text_input("Anthropic API Key", value=saved_env.get("ANTHROPIC_API_KEY", ""), type="password")
+            _key_status_caption("ANTHROPIC_API_KEY", anthropic_key)
             llm_model = st.text_input("模型名称", value=saved_model or "claude-sonnet-4-20250514")
         elif llm_backend == "openai":
             openai_key = st.text_input("OpenAI API Key", value=saved_env.get("OPENAI_API_KEY", ""), type="password")
+            _key_status_caption("OPENAI_API_KEY", openai_key)
             llm_model = st.text_input("模型名称", value=saved_model or "gpt-4o-mini")
         elif llm_backend == "ollama":
             ollama_url = st.text_input("Ollama URL", value=saved_env.get("OLLAMA_URL", "http://localhost:11434"))
             try:
                 import urllib.request as _urllib
-                _r = _urllib.urlopen("http://localhost:11434/api/tags", timeout=3)
+                _r = _urllib.urlopen("http://localhost:11434/api/tags", timeout=1)
                 _data = json.loads(_r.read())
                 _model_names = [m["name"] for m in _data.get("models", [])]
                 if _model_names:
@@ -768,7 +821,7 @@ with st.sidebar:
             st.info("🏠 LM Studio API: http://localhost:11434/v1（需要在 LM Studio 中加载模型）")
             try:
                 import urllib.request as _urllib
-                _r = _urllib.urlopen("http://localhost:11434/v1/models", timeout=3)
+                _r = _urllib.urlopen("http://localhost:11434/v1/models", timeout=1)
                 _data = json.loads(_r.read())
                 _model_ids = [m["id"] for m in _data.get("data", [])]
                 if _model_ids:
@@ -1763,16 +1816,15 @@ if nav_view == "⌘ 问答台":
 
     # 快捷示例问题按钮
     _samples = [
-        "荣格八维中 Ni 与 Ne 的核心差异，以及两者在决策中的典型表现？",
-        "主导功能有哪些常见的误区？",
-        "INTJ 的功能堆栈与认知特点是什么？",
+        ("荣格八维 Ni 与 Ne 差异？", "荣格八维中 Ni 与 Ne 的核心差异，以及两者在决策中的典型表现？"),
+        ("主导功能常见误区有哪些？", "主导功能有哪些常见的误区？"),
+        ("INTJ 功能堆栈与特点？", "INTJ 的功能堆栈与认知特点是什么？"),
     ]
     st.caption("示例问题（点击直接提问）")
     scols = st.columns(len(_samples))
     clicked_sample = None
-    for s_idx, s_txt in enumerate(_samples):
-        short_lbl = s_txt[:16] + "…" if len(s_txt) > 16 else s_txt
-        if scols[s_idx].button(short_lbl, key=f"sample_q_{s_idx}"):
+    for s_idx, (s_lbl, s_txt) in enumerate(_samples):
+        if scols[s_idx].button(s_lbl, key=f"sample_q_{s_idx}", use_container_width=True):
             clicked_sample = s_txt
 
     chat_prompt = st.chat_input("问点什么…（按回车发送）")
@@ -2328,6 +2380,24 @@ elif nav_view == "▦ 评估报告":
 
     except Exception:
         st.info("反馈统计功能初始化中...")
+
+    # 成本与预算摘要（对齐前端视图）
+    st.markdown("---")
+    st.subheader("💰 成本与预算")
+    try:
+        from src.observability import cost_tracker
+        _bs = cost_tracker.get_summary()
+        _bcfg = _bs.get("budget") or {}
+        bc1, bc2, bc3, bc4 = st.columns(4)
+        bc1.metric("累计成本", f"${float(_bs.get('total_cost') or 0.0):.4f}")
+        bc2.metric("调用次数", int(_bs.get("total_calls") or 0))
+        bc3.metric("Token 总量", int(_bs.get("total_tokens") or 0))
+        bc4.metric(
+            "预算上限",
+            f"${float(_bcfg['budget_usd']):.2f}" if _bcfg.get("budget_usd") is not None else "未设置",
+        )
+    except Exception:
+        st.caption("成本追踪模块暂不可用。")
 
 
 # ========================================

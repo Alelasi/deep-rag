@@ -67,6 +67,7 @@ body {
 }
 
 button, input, textarea, select { font: inherit; color: inherit; }
+select option { background: var(--surface-solid); color: var(--ink); }
 a { color: var(--accent); text-decoration: none; }
 code { font-family: var(--mono); font-size: 0.92em; }
 
@@ -213,9 +214,14 @@ code { font-family: var(--mono); font-size: 0.92em; }
 }
 .view-head h1 { margin: 0 0 2px; font-size: 20px; font-weight: 650; letter-spacing: .2px; }
 .view-head .sub { margin: 0; font-size: 12.5px; color: var(--faint); max-width: 66ch; }
-.head-tools { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; flex-wrap: nowrap; }
+.head-tools { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; flex-wrap: wrap; }
 /* 表头里的搜索框固定宽度：让它跟按钮一行排开，别被标题挤到换行 */
 .head-tools .input { width: 190px; flex: 0 0 auto; }
+.coll-select {
+  width: auto; max-width: 190px; min-width: 120px;
+  padding: 5px 10px; border-radius: 999px; font-size: 12px;
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--ink);
+}
 
 .card {
   border: 1px solid var(--line);
@@ -328,10 +334,34 @@ select { cursor: pointer; }
   margin-bottom: 8px;
   font-size: 11.5px; color: var(--faint); font-family: var(--mono);
 }
-.reply-body { white-space: pre-wrap; word-break: break-word; font-size: 15px; }
-.reply-body h3 { margin: 14px 0 6px; font-size: 14.5px; }
-.reply-body ul { margin: 6px 0; padding-left: 20px; }
-.reply-body code { background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+.reply-body { word-break: break-word; font-size: 15px; line-height: 1.65; }
+.reply-body.streaming, .md.streaming { white-space: pre-wrap; word-break: break-word; }
+.reply-body h3, .md h3 { margin: 12px 0 4px; font-size: 14.5px; color: var(--ink); }
+.reply-body h4, .md h4 { margin: 10px 0 4px; font-size: 13.5px; color: var(--muted); }
+.reply-body p, .md p { margin: 6px 0; }
+.reply-body ul, .reply-body ol, .md ul, .md ol { margin: 6px 0; padding-left: 20px; }
+.reply-body li, .md li { margin: 3px 0; }
+.reply-body code, .md code { background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+.reply-body pre, .md pre {
+  margin: 8px 0; padding: 10px 12px; border-radius: 10px;
+  background: var(--surface-2); border: 1px solid var(--line);
+  overflow: auto; font-size: 12.5px; line-height: 1.5;
+}
+.reply-body pre code, .md pre code { background: transparent; padding: 0; }
+.reply-body blockquote, .md blockquote {
+  margin: 8px 0; padding: 6px 12px;
+  border-left: 3px solid var(--accent); background: var(--surface-2);
+  color: var(--muted); border-radius: 0 8px 8px 0;
+}
+.ans-direct {
+  margin: 4px 0 10px; padding: 10px 14px;
+  border: 1px solid rgba(140, 190, 194, .32);
+  border-radius: 12px; background: var(--accent-soft);
+}
+.ans-tag {
+  display: inline-block; margin-bottom: 4px; font-size: 11.5px;
+  font-weight: 650; color: var(--accent); letter-spacing: .04em;
+}
 
 .cursor {
   display: inline-block; width: 7px; height: 15px;
@@ -479,11 +509,9 @@ select { cursor: pointer; }
   border-radius: 10px; padding: 12px; margin: 8px 0 0;
   max-height: 520px; overflow: auto; color: var(--muted);
 }
-.md h3 { margin: 16px 0 6px; font-size: 14px; }
-.md p { margin: 8px 0; }
+.md h2 { margin: 14px 0 6px; font-size: 15.5px; }
 /* 流式阶段是纯文本：保留换行，末尾加个块光标，别让每段撑成大空白 */
-.md.streaming { white-space: pre-wrap; word-break: break-word; }
-.md.streaming::after { content: "▍"; margin-left: 2px; opacity: .7; animation: blink 1s steps(2) infinite; }
+.md.streaming::after, .reply-body.streaming::after { content: "▍"; margin-left: 2px; opacity: .7; animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 .md table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 12px; }
 .md th, .md td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
