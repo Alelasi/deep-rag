@@ -586,12 +586,24 @@ function credibilityBanner(p, cites) {
 
 function renderCitations(cites) {
   if (!cites || !cites.length) return "";
-  const items = cites.map((c, i) => `
+  const items = cites.map((c, i) => {
+    const loc = c.file_page ? `第 ${esc(c.file_page)} 页` : (c.page != null ? `第 ${esc(c.page)} 块` : "");
+    const badges = [];
+    if (typeof c.vector_score === "number") badges.push(`<span class="cite-badge">vec ${c.vector_score.toFixed(3)}</span>`);
+    if (typeof c.bm25_score === "number") badges.push(`<span class="cite-badge">BM25 ${c.bm25_score.toFixed(2)}</span>`);
+    if (typeof c.rrf_score === "number") badges.push(`<span class="cite-badge">RRF ${c.rrf_score.toFixed(4)}</span>`);
+    if (typeof c.match_score === "number" && c.match_score > 0) badges.push(`<span class="cite-badge">匹配 ${Math.round(c.match_score * 100)}%</span>`);
+    if (c.source_collapsed_count > 0) badges.push(`<span class="cite-badge">同源折叠+${esc(c.source_collapsed_count)}</span>`);
+    if (c.bib_penalized) badges.push(`<span class="cite-badge warn">参考文献降权</span>`);
+    const headingLine = c.heading_path ? `<div class="cite-path">章节：${esc(c.heading_path)}</div>` : "";
+    return `
     <details class="cite">
       <summary><span class="idx">[${i + 1}]</span><span class="src">${esc(c.source || "未知来源")}</span>
-      ${c.page != null ? `<span class="page">第 ${esc(c.page)} 块</span>` : ""}<span class="page">展开原文</span></summary>
+      ${loc ? `<span class="page">${loc}</span>` : ""}${badges.join("")}<span class="page">展开原文</span></summary>
+      ${headingLine}
       <p class="txt">${esc(c.text || "（该引用没有附带原文）")}</p>
-    </details>`).join("");
+    </details>`;
+  }).join("");
   return `<div class="cites"><div class="cites-title">引用</div>${items}</div>`;
 }
 
@@ -1305,8 +1317,18 @@ function wire() {
     $("#queue-panel").hidden = !state.queueMode;
     $("#composer").hidden = state.queueMode;
     $(".suggest-wrap").hidden = state.queueMode;
+    const dp = $("#demo-presets-wrap");
+    if (dp) dp.hidden = state.queueMode;
     if (state.queueMode) renderQueuePreview();
   };
+
+  $$("#demo-presets .chip").forEach((b) => {
+    b.onclick = () => {
+      if (state.busy) return toast("正在回答上一个问题，请稍候");
+      const presetQ = b.dataset.q || "";
+      if (presetQ) sendQuestion(presetQ);
+    };
+  });
 
   const q = $("#q");
   q.addEventListener("input", () => {

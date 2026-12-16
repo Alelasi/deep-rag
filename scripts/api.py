@@ -337,6 +337,19 @@ class Citation(BaseModel):
     source: Optional[str] = None
     page: Optional[int] = None
     text: Optional[str] = None
+    score: Optional[float] = None
+    match_score: Optional[float] = None
+    char_start: Optional[int] = None
+    char_end: Optional[int] = None
+    method: Optional[str] = None
+    vector_score: Optional[float] = None
+    bm25_score: Optional[float] = None
+    rrf_score: Optional[float] = None
+    heading_path: Optional[str] = None
+    file_page: Optional[int] = None
+    source_collapsed_count: Optional[int] = None
+    bib_penalized: Optional[bool] = None
+    matched_paths: Optional[list[str]] = None
 
 
 class QueryResponse(BaseModel):
@@ -1331,6 +1344,19 @@ def _to_citations(raw: List[Any]) -> List[Citation]:
                     source=c.get("source"),
                     page=c.get("page"),
                     text=c.get("text"),
+                    score=c.get("score"),
+                    match_score=c.get("match_score"),
+                    char_start=c.get("char_start"),
+                    char_end=c.get("char_end"),
+                    method=c.get("method"),
+                    vector_score=c.get("vector_score"),
+                    bm25_score=c.get("bm25_score"),
+                    rrf_score=c.get("rrf_score"),
+                    heading_path=c.get("heading_path"),
+                    file_page=c.get("file_page"),
+                    source_collapsed_count=c.get("source_collapsed_count"),
+                    bib_penalized=c.get("bib_penalized"),
+                    matched_paths=c.get("matched_paths"),
                 )
             )
     return out

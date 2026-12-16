@@ -395,17 +395,27 @@ select { cursor: pointer; }
 }
 .cite summary {
   cursor: pointer; list-style: none;
-  display: flex; gap: 8px; align-items: baseline;
+  display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: baseline;
   font-size: 12.5px; color: var(--muted);
 }
 .cite summary::-webkit-details-marker { display: none; }
 .cite .idx { font-family: var(--mono); color: var(--accent); font-size: 11.5px; }
 .cite .src { font-family: var(--mono); color: var(--ink); }
 .cite .page { color: var(--faint); font-size: 11.5px; }
+.cite .cite-badge {
+  font-family: var(--mono); font-size: 11px; padding: 1px 6px;
+  border-radius: 999px; border: 1px solid var(--line); color: var(--muted);
+  background: var(--surface-2);
+}
+.cite .cite-badge.warn { color: var(--warn); border-color: rgba(230,181,101,.4); }
+.cite .cite-path { margin: 5px 0 0; font-size: 11.5px; color: var(--faint); font-family: var(--mono); }
 .cite .txt {
   margin: 6px 0 0 0; font-size: 12.5px; color: var(--muted);
   white-space: pre-wrap; border-top: 1px dashed var(--line); padding-top: 6px;
 }
+
+.demo-presets-wrap { display: flex; flex-direction: column; gap: 6px; padding: 2px 2px 0; }
+.demo-presets-label { font-size: 11.5px; color: var(--faint); }
 
 /* 轨迹 */
 .trace { margin-top: 12px; }

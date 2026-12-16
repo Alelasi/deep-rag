@@ -83,3 +83,108 @@ def prefer_exact_type_stack(question: str, docs: List[Any]) -> List[Any]:
         else:
             rest.append(d)
     return hit + rest if hit else docs
+
+
+_BIB_HEADING_RE = r"(?:参考文献|引用文献|References|Bibliography|Works\s+Cited)"
+_BIB_ENTRY_LINE_RE = r"^\s*(?:\[\d{1,3}\]|\d{1,3}\.)\s+.{8,}"
+_BIB_YEAR_OR_DOI_RE = r"(?:19|20)\d{2}|doi\s*:|et\s+al\.|pp\.|vol\.|\[[JMC]\]"
+
+
+def is_bibliography_chunk(content: str, heading_path: str = "") -> bool:
+    """判定片段是否主要为参考文献/引用清单，避免其挤占正文证据位次。"""
+    import re
+
+    hp = (heading_path or "").strip()
+    if hp and re.search(_BIB_HEADING_RE, hp, re.I):
+        return True
+
+    text = (content or "").strip()
+    if not text:
+        return False
+    first_line = text.splitlines()[0].strip()
+    if re.match(rf"^(?:#+\s*)?{_BIB_HEADING_RE}\s*[:：]?\s*$", first_line, re.I):
+        return True
+
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if len(lines) < 3:
+        return False
+    entry_hits = 0
+    for ln in lines[:12]:
+        if re.match(_BIB_ENTRY_LINE_RE, ln) and re.search(_BIB_YEAR_OR_DOI_RE, ln, re.I):
+            entry_hits += 1
+    return entry_hits >= 3
+
+
+def apply_source_diversification(
+    docs: List[Any],
+    max_per_source: int = 2,
+    bib_penalty: float = 0.08,
+) -> List[Any]:
+    """对检索结果执行参考文献降权（-0.08）与单源折叠上限（默认每源最多 2 块）。
+
+    不修改原始文档列表，返回浅拷贝后的有序列表并在 metadata 中记录：
+    - ``bib_penalized=True``：命中参考文献降权
+    - ``source_collapsed_count=N``：同源被折叠的额外片段数（仅 N > 0 时写入）
+    """
+    if not docs:
+        return docs
+
+    ranked: list[tuple[int, float, dict]] = []
+    any_bib = False
+    for idx, raw in enumerate(docs):
+        doc = dict(raw) if isinstance(raw, dict) else {"content": getattr(raw, "content", ""), "source": source_of(raw)}
+        meta = dict(doc.get("metadata") or {})
+        content = str(doc.get("content") or doc.get("text") or "")
+        heading_path = str(meta.get("heading_path") or doc.get("heading_path") or "")
+
+        base_score = float(
+            meta.get("rrf_score")
+            if meta.get("rrf_score") is not None
+            else (doc.get("relevance_score") if doc.get("relevance_score") is not None else (meta.get("vector_score") or doc.get("score") or 0.0))
+        )
+        if is_bibliography_chunk(content, heading_path):
+            any_bib = True
+            meta["bib_penalized"] = True
+            meta["bib_penalty"] = bib_penalty
+            eff_score = base_score - bib_penalty
+            if meta.get("rrf_score") is not None:
+                meta["rrf_score"] = round(max(0.0, float(meta["rrf_score"]) - bib_penalty), 6)
+        else:
+            eff_score = base_score
+
+        doc["metadata"] = meta
+        ranked.append((idx, eff_score, doc))
+
+    if any_bib:
+        ranked.sort(key=lambda item: (-item[1], item[0]))
+
+    ordered = [item[2] for item in ranked]
+    if max_per_source <= 0:
+        return ordered
+
+    counts: dict[str, int] = {}
+    for d in ordered:
+        src = source_of(d).strip()
+        if src and src.lower() != "unknown":
+            counts[src] = counts.get(src, 0) + 1
+
+    kept: List[Any] = []
+    seen_per_src: dict[str, int] = {}
+    for d in ordered:
+        src = source_of(d).strip()
+        if not src or src.lower() == "unknown":
+            kept.append(d)
+            continue
+        cur = seen_per_src.get(src, 0)
+        if cur >= max_per_source:
+            continue
+        seen_per_src[src] = cur + 1
+        collapsed = counts.get(src, 0) - max_per_source
+        if collapsed > 0:
+            meta = dict(d.get("metadata") or {})
+            meta["source_collapsed_count"] = collapsed
+            d["metadata"] = meta
+        kept.append(d)
+
+    return kept
+

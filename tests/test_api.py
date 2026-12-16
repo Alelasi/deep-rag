@@ -221,9 +221,11 @@ def test_history_endpoint_never_500():
 
 
 def test_frontend_assets_contract():
-    """校验前端页面关键修复：集合切换器、Enter 发送提示、完成态不保留 pre-wrap。"""
+    """校验前端页面关键修复：集合切换器、一键演示、Enter 发送提示、完成态不保留 pre-wrap。"""
     html = client.get("/").text
     assert 'id="qa-collection"' in html
+    assert 'id="demo-presets"' in html
+    assert "精确命中" in html and "跨概念融合" in html and "域外拒答" in html
     assert "Enter 发送" in html
 
     css = client.get("/static/style.css").text
@@ -258,6 +260,10 @@ def test_frontend_assets_contract():
             "if (!b1.includes('有据可查')) throw new Error('legacy banner regression: ' + b1);"
             "const b2 = sb.credibilityBanner({no_knowledge:false,relevant_count:0}, [{source:'a',text:'b'}]);"
             "if (!b2.includes('依据存疑')) throw new Error('zero relevant banner failed: ' + b2);"
+            "const cHtml = sb.renderCitations([{source:'mbti.md',page:2,file_page:4,text:'Ni',vector_score:0.875,bm25_score:3.2,rrf_score:0.0156,heading_path:'认知功能 > Ni',source_collapsed_count:2,bib_penalized:true}]);"
+            "for (const tok of ['vec 0.875','BM25 3.20','RRF 0.0156','第 4 页','同源折叠+2','参考文献降权','认知功能']) {"
+            "  if (!cHtml.includes(tok)) throw new Error('missing citation badge ' + tok + ': ' + cHtml);"
+            "}"
         )
         run_js = subprocess.run([node, "-e", script], capture_output=True, text=True)
         assert run_js.returncode == 0, run_js.stderr or run_js.stdout

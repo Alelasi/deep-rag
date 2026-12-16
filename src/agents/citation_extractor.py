@@ -181,13 +181,22 @@ def _claim_for_marker(answer: str, marker_num: int) -> str:
     return " ".join(matched) if matched else (answer or "")[:240]
 
 
+def _opt_float(val: Any) -> float | None:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        return round(float(val), 4)
+    except (TypeError, ValueError):
+        return None
+
+
 def _make_citation(doc: Any, index: int, method: str, claim: str = "") -> "Citation":
-    """把一篇文档 + 命中方式打包成 ``Citation``（附原生片段定位起止位置）。"""
+    """把一篇文档 + 命中方式打包成 ``Citation``（附原生片段定位起止位置与检索透明分数）。"""
     page = read_meta(doc, "page", "")
     doc_id = read_meta(doc, "doc_id", "") or read_meta(doc, "id", "") or ""
     raw_content = _doc_content(doc)
     snippet, char_start, char_end, match_score = locate_best_snippet(claim, raw_content, CITATION_TEXT_CHARS)
-    return Citation(  # type: ignore[call-arg]
+    cite: Citation = Citation(  # type: ignore[call-arg]
         text=snippet,
         source=_doc_source(doc) or "未知",
         page=page,
@@ -199,6 +208,30 @@ def _make_citation(doc: Any, index: int, method: str, claim: str = "") -> "Citat
         char_end=char_end,
         match_score=match_score,
     )
+    vec_score = _opt_float(read_meta(doc, "vector_score", None) or read_meta(doc, "_score", None) or read_meta(doc, "similarity", None))
+    if vec_score is not None:
+        cite["vector_score"] = vec_score
+    bm25_score = _opt_float(read_meta(doc, "bm25_score", None) or read_meta(doc, "_bm25_score", None))
+    if bm25_score is not None:
+        cite["bm25_score"] = bm25_score
+    rrf_score = _opt_float(read_meta(doc, "rrf_score", None))
+    if rrf_score is not None:
+        cite["rrf_score"] = rrf_score
+    heading = str(read_meta(doc, "heading_path", "") or read_meta(doc, "section", "") or "").strip()
+    if heading:
+        cite["heading_path"] = heading
+    file_page = read_meta(doc, "file_page", None)
+    if isinstance(file_page, int) and file_page > 0:
+        cite["file_page"] = file_page
+    collapsed = read_meta(doc, "source_collapsed_count", 0)
+    if isinstance(collapsed, int) and collapsed > 0:
+        cite["source_collapsed_count"] = collapsed
+    if read_meta(doc, "bib_penalized", False):
+        cite["bib_penalized"] = True
+    matched_paths = read_meta(doc, "matched_paths", None)
+    if isinstance(matched_paths, list) and matched_paths:
+        cite["matched_paths"] = [str(p) for p in matched_paths]
+    return cite
 
 
 def split_compressed_by_marker(text: str) -> dict[int, str]:

@@ -532,13 +532,35 @@ def _render_chat_assistant_turn(msg: dict) -> None:
         st.caption("引用")
         for idx, c in enumerate(cites, 1):
             source = c.get("source", "?")
-            page = c.get("page", "?")
+            page = c.get("file_page") or c.get("page", "?")
+            loc_unit = "页" if c.get("file_page") else "块"
             text = c.get("text", c.get("content", ""))
             score = c.get("match_score")
+            vec_s = c.get("vector_score")
+            bm25_s = c.get("bm25_score")
+            rrf_s = c.get("rrf_score")
+            heading = (c.get("heading_path") or "").strip()
+            collapsed = int(c.get("source_collapsed_count") or 0)
+            bib_pen = bool(c.get("bib_penalized"))
             offset_s, offset_e = c.get("char_start"), c.get("char_end")
-            badge = f" · 匹配度 {float(score):.0%}" if isinstance(score, (int, float)) and score > 0 else ""
+            badges = []
+            if isinstance(vec_s, (int, float)):
+                badges.append(f"vec {float(vec_s):.3f}")
+            if isinstance(bm25_s, (int, float)):
+                badges.append(f"BM25 {float(bm25_s):.2f}")
+            if isinstance(rrf_s, (int, float)):
+                badges.append(f"RRF {float(rrf_s):.4f}")
+            if isinstance(score, (int, float)) and score > 0:
+                badges.append(f"匹配度 {float(score):.0%}")
+            if collapsed > 0:
+                badges.append(f"同源折叠+{collapsed}")
+            if bib_pen:
+                badges.append("参考文献降权")
+            badge = (" · " + " | ".join(badges)) if badges else ""
             loc = f" · 偏移 {offset_s}-{offset_e}" if isinstance(offset_s, int) and offset_e else ""
-            with st.expander(f"[{idx}] {source} · 第 {page} 块{badge}{loc} · 展开原文", expanded=False):
+            with st.expander(f"[{idx}] {source} · 第 {page} {loc_unit}{badge}{loc} · 展开原文", expanded=False):
+                if heading:
+                    st.caption(f"章节路径：{heading}")
                 st.markdown(text or "（无原文摘要）")
 
     history = msg.get("history") or []
@@ -1850,13 +1872,13 @@ if nav_view == "⌘ 问答台":
         else:
             _render_chat_assistant_turn(m)
 
-    # 快捷示例问题（贴齐 frontend ↳ 风格）
+    # 一键对比演示预设（覆盖同域精确命中 / 跨概念多路融合 / 域外触发拒答）
     _samples = [
-        ("↳ 荣格八维 Ni 与 Ne 差异？", "荣格八维中 Ni 与 Ne 的核心差异，以及两者在决策中的典型表现？"),
-        ("↳ 主导功能常见误区有哪些？", "主导功能有哪些常见的误区？"),
-        ("↳ INTJ 功能堆栈与特点？", "INTJ 的功能堆栈与认知特点是什么？"),
+        ("🎯 精确命中 · INTJ 堆栈", "INTJ 的功能堆栈与认知特点是什么？"),
+        ("🔀 跨概念融合 · MBTI与九型", "请结合知识库说明 MBTI 与九型人格如何互补，各自判型阈值是多少？"),
+        ("🛡️ 域外拒答 · 幻觉防线", "本知识库里有没有介绍量子纠缠实验设备型号？"),
     ]
-    st.caption("示例问题 · 点击直接提问")
+    st.caption("一键演示 · 90 秒看懂同域命中、多文档融合与域外拒答边界（点击直接运行）")
     scols = st.columns(len(_samples))
     clicked_sample = None
     for s_idx, (s_lbl, s_txt) in enumerate(_samples):

@@ -22,6 +22,22 @@ EXTS = [".pdf"]
 # 单文件最大解析页数（超大扫描件保护，超出部分截断并留标记）
 MAX_PAGES = 500
 
+# PDF 常见连字（U+FB00..FB06）还原表：避免 "efﬁcient" / "ﬂow" 破坏 BM25 词面命中
+_LIGATURE_TABLE = str.maketrans({
+    "ﬀ": "ff",
+    "ﬁ": "fi",
+    "ﬂ": "fl",
+    "ﬃ": "ffi",
+    "ﬄ": "ffl",
+    "ﬅ": "ft",
+    "ﬆ": "st",
+})
+
+
+def clean_ligatures(text: str) -> str:
+    """将 PDF 提取文本中的 Unicode 连字码位展开为标准 ASCII 字母。"""
+    return (text or "").translate(_LIGATURE_TABLE)
+
 
 def parse(path: Path) -> list[ParsedBlock]:
     """逐页抽取文本；单页失败不影响整个文件。"""
@@ -34,7 +50,7 @@ def parse(path: Path) -> list[ParsedBlock]:
     blocks: list[ParsedBlock] = []
     for idx in range(limit):
         try:
-            text = pages[idx].extract_text() or ""
+            text = clean_ligatures(pages[idx].extract_text() or "")
         except Exception as exc:  # noqa: BLE001 - 坏页不应拖垮整个文件
             log.warning("PDF 第 %s 页解析失败，跳过: %s (%s: %s)",
                         idx + 1, p, type(exc).__name__, exc)

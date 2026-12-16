@@ -20,6 +20,7 @@ class GradedDocument(TypedDict):
     grade: Literal["relevant", "ambiguous", "irrelevant"]
     relevance_score: float   # 0-1 相关度
     reasoning: str           # 评分理由
+    metadata: dict           # 保留检索侧元信息（分数/章节路径/折叠标记）
 
 
 class Citation(TypedDict, total=False):
@@ -34,6 +35,14 @@ class Citation(TypedDict, total=False):
     char_start: int       # 匹配片段在源文档中的起始字符下标
     char_end: int         # 匹配片段在源文档中的结束字符下标
     match_score: float    # 片段定位匹配度（0.0-1.0）
+    vector_score: float   # 向量相似度得分
+    bm25_score: float     # BM25 词面得分
+    rrf_score: float      # RRF 融合得分
+    heading_path: str     # 章节路径（如 "八个认知功能 > 判断功能"）
+    file_page: int        # 物理页码
+    source_collapsed_count: int  # 同源折叠的额外片段数
+    bib_penalized: bool   # 是否命中参考文献降权
+    matched_paths: list[str]     # 命中的召回路径（bm25 / vector）
 
 
 class ConflictInfo(TypedDict):

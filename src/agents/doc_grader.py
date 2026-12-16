@@ -157,17 +157,44 @@ def grade_documents(question: str, documents: list[Document]) -> list[GradedDocu
             else:
                 item = {}
 
+        src_doc = documents[i] if i < len(documents) else {}
+        src_meta = dict(src_doc.get("metadata") or {}) if isinstance(src_doc, dict) else {}
         graded.append(GradedDocument(
             doc_id=info["doc_id"],
-            content=_get_doc_field(documents[i], "content", "") if i < len(documents) else info["content"],
+            content=_get_doc_field(src_doc, "content", "") if i < len(documents) else info["content"],
             source=info["source"],
             page=info["page"],
             grade=item.get("grade", "ambiguous"),
             relevance_score=float(item.get("relevance_score", 0.5)),
             reasoning=item.get("reasoning", ""),
+            metadata=src_meta,
         ))
 
     return graded
+
+
+_OFFLINE_NOISE_TOKENS = {
+    "的", "了", "是", "在", "和", "与", "或", "吗", "呢", "吧", "啊",
+    "年", "月", "日", "什么", "哪些", "多少", "如何", "怎么", "为什么",
+    "请问", "一下", "可以", "有没有", "是否", "这", "那", "一个",
+}
+
+
+def _filter_year_tokens(tokens: set[str]) -> set[str]:
+    """排除纯年份/纯数字与虚词，避免仅因年份或助词巧合把域外文档判成相关。"""
+    import re
+
+    cleaned = set()
+    for t in tokens:
+        s = t.strip()
+        if not s:
+            continue
+        if s in _OFFLINE_NOISE_TOKENS:
+            continue
+        if re.fullmatch(r"(?:19|20)\d{2}年?|\d+|[^\w一-鿿]+", s):
+            continue
+        cleaned.add(s)
+    return cleaned if cleaned else tokens
 
 
 def grade_documents_offline(question: str, documents: list[Document]) -> list[GradedDocument]:
@@ -177,7 +204,7 @@ def grade_documents_offline(question: str, documents: list[Document]) -> list[Gr
     """
     import jieba
 
-    question_tokens = set(jieba.cut(question))
+    question_tokens = _filter_year_tokens(set(jieba.cut(question)))
     graded = []
 
     for doc in documents:
@@ -185,6 +212,7 @@ def grade_documents_offline(question: str, documents: list[Document]) -> list[Gr
         doc_source = _get_doc_field(doc, "source", "unknown")
         doc_page = _get_doc_field(doc, "page", 0)
         doc_id = _get_doc_field(doc, "doc_id", f"{doc_source}_{doc_page}")
+        src_meta = dict(doc.get("metadata") or {}) if isinstance(doc, dict) else {}
 
         doc_tokens = set(jieba.cut(doc_content))
         # 计算词汇重叠度
@@ -209,6 +237,7 @@ def grade_documents_offline(question: str, documents: list[Document]) -> list[Gr
             grade=grade,
             relevance_score=round(score, 3),
             reasoning=f"keyword overlap: {len(overlap)}/{len(question_tokens)} tokens",
+            metadata=src_meta,
         ))
 
     return graded

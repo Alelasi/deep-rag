@@ -134,8 +134,13 @@ class QdrantHybridRetriever:
                     metadata=metadata,
                 ))
         try:
-            from src.retrieval.source_filter import filter_docs, prefer_exact_type_stack
+            from src.retrieval.source_filter import (
+                apply_source_diversification,
+                filter_docs,
+                prefer_exact_type_stack,
+            )
             results = filter_docs(results)
+            results = apply_source_diversification(results, max_per_source=2, bib_penalty=0.08)
             # query 从调用方传入：在 retrieve() 内可用
             results = prefer_exact_type_stack(query, results)[:top_k]
         except Exception:
