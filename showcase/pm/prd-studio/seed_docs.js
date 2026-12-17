@@ -5,6 +5,7 @@ window.SEED_DOCS = {
       "project": "DeepRAG · 成本与缓存命中率仪表盘 PRD",
       "status": "设计完成（待接入真实埋点）",
       "author": "Alelasi",
+      "seedRev": "2026-12-17-clean",
       "created": "2026-09-16",
       "updated": "2026-12-16"
     },
@@ -115,6 +116,7 @@ window.SEED_DOCS = {
       "project": "IoT-AI 对话质效与安全边界评测台 PRD",
       "status": "核心代码与 12 题消融已完成",
       "author": "Alelasi",
+      "seedRev": "2026-12-17-clean",
       "created": "2026-12-10",
       "updated": "2026-12-16"
     },

@@ -1064,9 +1064,24 @@ function seedFromWindow() {
   store.seeded = store.seeded || {};
   let added = false;
   Object.keys(seeds).forEach(name => {
-    if (store.docs[name]) { store.seeded[name] = true; return; }
+    const seed = seeds[name];
+    const seedRev = seed && seed.meta && seed.meta.seedRev;
+    const existing = store.docs[name];
+    if (existing) {
+      store.seeded[name] = true;
+      const curRev = existing.meta && existing.meta.seedRev;
+      // 若浏览器 localStorage 缓存了旧版内置文档（如早先未脱敏版本），按 seedRev 强制刷新
+      if (seedRev && curRev !== seedRev) {
+        const refreshed = migrate(JSON.parse(JSON.stringify(seed)));
+        if (refreshed) {
+          store.docs[name] = refreshed;
+          added = true;
+        }
+      }
+      return;
+    }
     if (store.seeded[name]) return;              // 删过就别再回来
-    const doc = migrate(JSON.parse(JSON.stringify(seeds[name])));
+    const doc = migrate(JSON.parse(JSON.stringify(seed)));
     if (!doc) return;
     store.docs[name] = doc;
     store.seeded[name] = true;
