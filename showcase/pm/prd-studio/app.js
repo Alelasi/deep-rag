@@ -41,6 +41,8 @@ const AI_TIP = {
 };
 const TIER_MODE_RANK = { core: 0, standard: 1, full: 2 };
 let viewMode = 'standard';
+let displayMode = 'reader';   // 默认阅读展示态；可切 'editor' 逐栏编辑
+const DISPLAY_KEY = 'pm-studio:display';
 
 function tierVisible(t) {
   return (TIER_RANK[t] ?? 1) <= (TIER_MODE_RANK[viewMode] ?? 1);
@@ -50,10 +52,12 @@ function loadView() {
     const v = localStorage.getItem(VIEW_KEY);
     if (v in TIER_MODE_RANK) viewMode = v;
     else if (v === 'lean') viewMode = 'standard';   // 旧版二选一的存档，迁过来
+    const dm = localStorage.getItem(DISPLAY_KEY);
+    if (dm === 'reader' || dm === 'editor') displayMode = dm;
   } catch (e) {}
 }
 function saveView() {
-  try { localStorage.setItem(VIEW_KEY, viewMode); } catch (e) {}
+  try { localStorage.setItem(VIEW_KEY, viewMode); localStorage.setItem(DISPLAY_KEY, displayMode); } catch (e) {}
 }
 
 /* ══ 决策链上游：定位 → 竞品 → 需求 → KANO → 排序 ══════════════ */
@@ -1086,7 +1090,7 @@ function persist() {
 function schedulePersist() {
   setSaveState('输入中…');
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { touchUpdated(); persist(); renderGaps(); renderAudit(); renderChecks(); renderQuestions(); }, DEBOUNCE_MS);
+  saveTimer = setTimeout(() => { touchUpdated(); persist(); renderGaps(); renderAudit(); renderChecks(); renderQuestions(); renderCritique(); renderReader(); }, DEBOUNCE_MS);
 }
 
 function touchUpdated() { const d = currentDoc(); if (d) d.meta.updated = today(); }
@@ -1314,6 +1318,10 @@ function renderRows(sec) {
       input.dataset.rowSec = sec.id;
       input.dataset.rowIdx = i;
       input.dataset.col = c.key;
+      if (sec.id === 'rice' && c.key === 'score') {
+        input.readOnly = true;
+        input.title = '自动按 (触达 × 影响 × 信心) ÷ 费力 计算';
+      }
       if (sec.warnEmpty === c.key) input.dataset.needsFilling = '1';
       cell.appendChild(input);
       r.appendChild(cell);
@@ -1588,7 +1596,7 @@ function renderQuestions() {
   // 但白卷不算"答不上"——那是还没开始。对白卷喊"先别往下做"是过头了。
   let cls, note;
   if (blankDoc) {
-    cls = ''; note = '　—— 还没开始。这 10 问的答案就藏在 A 块和 B 块里，先填那边';
+    cls = ''; note = `　—— 还没开始。这 ${rows.length} 问的答案就藏在 A 块和 B 块里，先填那边`;
   } else if (miss >= 3) {
     cls = 'q-bad'; note = `　答不上 ${miss} 问，到了 3 个以上的线——先把定位想清楚，别往下做`;
   } else if (miss === 0) {
@@ -1664,6 +1672,7 @@ function collect() {
     const s = el.dataset.rowSec, i = +el.dataset.rowIdx, c = el.dataset.col;
     if (doc.sections[s] && doc.sections[s][i]) doc.sections[s][i][c] = el.value;
   });
+  recomputeRice(doc);
   document.querySelectorAll('[data-role]').forEach(el => {
     const rows = doc.sections.stakeholders || [];
     const row = rows.find(r => r.role === el.dataset.role);
@@ -1674,6 +1683,97 @@ function collect() {
     if (t) t[el.dataset.part] = el.value;
   });
   return doc;
+}
+
+/* ── RICE 自动计算 + 排序权重（sohaibt/strategy-mcp + phuryn） ─────── */
+function calcRiceVal(row) {
+  const r = parseFloat(row.reach);
+  const i = parseFloat(row.impact);
+  const c = parseFloat(row.conf);
+  const e = parseFloat(row.effort);
+  if (!isFinite(r) || !isFinite(i) || !isFinite(c) || !isFinite(e) || e <= 0) return null;
+  const val = (r * i * c) / e;
+  return Math.round(val * 10) / 10;
+}
+
+function recomputeRice(doc) {
+  const rows = (doc.sections && doc.sections.rice) || [];
+  rows.forEach((row, idx) => {
+    const v = calcRiceVal(row);
+    if (v !== null) {
+      row.score = String(v);
+      const inp = document.querySelector(`[data-row-sec="rice"][data-row-idx="${idx}"][data-col="score"]`);
+      if (inp) inp.value = row.score;
+    }
+  });
+}
+
+/* ── Digidai Framing Gate（防偷塞方案）+ Critique 评分引擎（ythan-h/prd-studio） ── */
+function detectFramingIssues(doc) {
+  const sec = doc.sections || {};
+  const issues = [];
+  const ov = String(sec.overview || '').trim();
+  const pos = String(sec.positioning || '').trim();
+  const goals = String(sec.goals || '').trim();
+  if (/(我们需要一个|需要开发一个|做一个).{0,10}(看板|按钮|弹窗|后台|页面|功能)/.test(pos + ' ' + ov) && !/(解决|定位|耗时|错误|成本|痛点)/.test(pos + ' ' + ov)) {
+    issues.push('Solution Smuggling：定位或简介直接从 UI/功能入手，缺少用户痛点描述');
+  }
+  if (goals && !/\d/.test(goals)) {
+    issues.push('Metrics Theater：目标里没有可量化基准或窗口数字，无法做验收对账');
+  }
+  const nongoals = String(sec.nongoals || '').trim();
+  if (nongoals && !/(如果|若|当|除非|重启|再)/.test(nongoals)) {
+    issues.push('非目标缺重启条件：仅写“不做”，未注明何时重启评估');
+  }
+  return issues;
+}
+
+function computeCritique(doc) {
+  const f = fillStats(doc);
+  if (f.blank) {
+    return { score: 0, verdict: 'BLOCK', reason: '文档为空白卷，尚未填写入项。', framing: [], conflicts: [], clar: [], chks: [], recs: ['从 A1 定位三问开始填写，写清给谁解决什么问题。'] };
+  }
+  const audit = runAudit(doc);
+  const framing = detectFramingIssues(doc);
+  const conflicts = checkConstitution(doc);
+  const clar = findClarifications(doc);
+  const chkResults = CHECKS.filter(c => tierVisible(c.tier)).map(c => {
+    let r; try { r = c.run(doc) || ['ok', '']; } catch (e) { r = ['warn', e.message]; }
+    return { name: c.name, level: r[0], msg: r[1] || '' };
+  });
+  const okCnt = chkResults.filter(x => x.level === 'ok').length;
+  const warnCnt = chkResults.filter(x => x.level === 'warn').length;
+  const pmYes = PM_QUESTIONS.filter(q => { try { return !!q.probe(doc); } catch (e) { return false; } }).length;
+
+  let score = 40;
+  score += Math.round((pmYes / PM_QUESTIONS.length) * 30);
+  score += Math.round((okCnt / Math.max(1, chkResults.length)) * 25);
+  score += Math.min(5, Math.round((f.filled / f.total) * 5));
+  score -= conflicts.length * 18;
+  score -= framing.length * 8;
+  score -= clar.length * 4;
+  score -= audit.bad * 8;
+  score -= warnCnt * 2;
+  score = Math.max(0, Math.min(100, score));
+
+  let verdict = 'REVISE';
+  let reason = `存在 ${warnCnt} 项自检提醒与 ${clar.length} 处待澄清项，建议补齐护栏与边界后立项。`;
+  if (conflicts.length > 0 || audit.bad >= 2 || score < 55) {
+    verdict = 'BLOCK';
+    reason = conflicts.length ? '触发宪章硬冲突（合规或零幻觉边界打架），禁止带着矛盾开工。' : '核心论证段存在塌陷或关键约束缺失，需先补齐定位与证据。';
+  } else if (score >= 82 && framing.length === 0 && clar.length === 0 && audit.bad === 0) {
+    verdict = 'APPROVE';
+    reason = '定位、非目标、AI 三件核心与可复现口径均完整，无宪章冲突，可进入灰度实施。';
+  }
+
+  const recs = [];
+  conflicts.forEach(c => recs.push(c));
+  framing.forEach(x => recs.push(x));
+  clar.forEach(x => recs.push(x));
+  chkResults.filter(x => x.level === 'warn').slice(0, 4).forEach(x => recs.push(`${x.name}：${x.msg}`));
+  if (!recs.length) recs.push('已通过全部自动门禁，建议核对「验证方案 E1」完成外部小样本实测。');
+
+  return { score, verdict, reason, framing, conflicts, clar, chks: chkResults, audit, pmYes, filled: f.filled, total: f.total, recs };
 }
 
 /* ── spec-kit 精华：存疑标记扫描与不可协商宪章冲突检测 ──────────── */
@@ -1802,13 +1902,7 @@ function toMarkdown(doc) {
   L.push('');
 
   // spec-kit 需求维度验收门禁（测需求自身完备与一致性）
-  const chkItems = [
-    ['CHK001', 'Completeness', !!String(doc.sections.positioning || '').trim() && !!String(doc.sections.goals || '').trim(), 'A1 定位与 B2 目标均已填写'],
-    ['CHK002', 'Clarity', findClarifications(doc).length === 0, '无未解决的 [NEEDS CLARIFICATION] 或模糊待定词'],
-    ['CHK003', 'Measurability', /\d/.test(String(doc.sections.goals || '')) && liveRows(doc, 'metrics').every(r => String(r.cmd || '').trim()), '目标含可量化数字且口径均配复现命令'],
-    ['CHK004', 'Consistency', checkConstitution(doc).length === 0, '无 CRITICAL 宪章与合规约束冲突'],
-    ['CHK005', 'Boundary & Fallback', !!String(doc.sections.nongoals || '').trim() && !!String(doc.sections.failure || '').trim(), 'B3 非目标与 B11 失败判据已明确'],
-  ];
+  const chkItems = getChecklistItems(doc);
   L.push('# 验收清单（CHK）');
   L.push('');
   chkItems.forEach(([id, dim, passFlag, desc]) => {
@@ -1819,6 +1913,277 @@ function toMarkdown(doc) {
   L.push('---');
   L.push(`导出时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`);
   return L.join('\n');
+}
+
+function getChecklistItems(doc) {
+  return [
+    ['CHK001', 'Completeness', !!String(doc.sections.positioning || '').trim() && !!String(doc.sections.goals || '').trim(), 'A1 定位与 B2 目标均已填写'],
+    ['CHK002', 'Clarity', findClarifications(doc).length === 0, '无未解决的 [NEEDS CLARIFICATION] 或模糊待定词'],
+    ['CHK003', 'Measurability', /\d/.test(String(doc.sections.goals || '')) && liveRows(doc, 'metrics').every(r => String(r.cmd || '').trim()), '目标含可量化数字且口径均配复现命令'],
+    ['CHK004', 'Consistency', checkConstitution(doc).length === 0, '无 CRITICAL 宪章与合规约束冲突'],
+    ['CHK005', 'Boundary & Fallback', !!String(doc.sections.nongoals || '').trim() && !!String(doc.sections.failure || '').trim(), 'B3 非目标与 B11 失败判据已明确'],
+  ];
+}
+
+/* ── 阅读展示视图（ythan-h/prd-studio + RoadmapSnap + Digidai + phuryn） ── */
+let aiCostState = { dau: 200, callsPerDay: 8, inTok: 3200, outTok: 450, cacheHit: 50, model: 'deepseek' };
+const MODEL_PRICES = {
+  free: { label: '免费轻量路由 (glm-4-flash)', inPerM: 0, outPerM: 0 },
+  deepseek: { label: 'DeepSeek-V3 (¥2 / ¥8 每百万)', inPerM: 2, outPerM: 8 },
+  mini: { label: 'GPT-4o-mini / 轻量商业 (¥1.1 / ¥4.4)', inPerM: 1.1, outPerM: 4.4 },
+  sonnet: { label: '旗舰推理模型 (¥21 / ¥105 每百万)', inPerM: 21, outPerM: 105 },
+};
+
+function renderRiceSvg(rows) {
+  const valid = (rows || []).map(r => ({
+    name: String(r.item || '').trim() || '未命名',
+    reach: parseFloat(r.reach) || 1,
+    impact: parseFloat(r.impact) || 1,
+    conf: parseFloat(r.conf) || 0.8,
+    effort: Math.max(0.2, parseFloat(r.effort) || 1),
+    score: calcRiceVal(r) ?? (parseFloat(r.score) || 0),
+  })).filter(r => r.name && r.score > 0);
+
+  if (!valid.length) {
+    return '<div class="rd-body">暂未填写 RICE 条目，切至「逐栏编辑 → A6」填写后自动生成四象限图。</div>';
+  }
+  const maxE = Math.max(4, ...valid.map(v => v.effort));
+  const W = 420, H = 250, padL = 40, padR = 24, padT = 36, padB = 34;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const xOf = e => padL + 22 + ((e / (maxE * 1.12)) * (plotW - 44));
+  const yOf = imp => H - padB - 18 - ((Math.min(3, Math.max(0.25, imp)) / 3.45) * (plotH - 42));
+  const midX = padL + plotW * 0.5, midY = yOf(1.65);
+
+  const pts = valid.map((v, idx) => {
+    const cx = Math.round(xOf(v.effort));
+    const cy = Math.round(yOf(v.impact));
+    const rad = Math.min(15, Math.max(8, Math.round(Math.sqrt(v.score) * 2.0)));
+    const col = v.impact >= 1.65 && cx <= midX ? '#35d39a' : (v.impact >= 1.65 ? '#4aa8ff' : '#e2ac3c');
+    const lblY = cy + rad + 12;
+    return `<g>` +
+      `<title>#${idx + 1} ${esc(v.name)} · RICE=${v.score} (Impact=${v.impact}, Effort=${v.effort}w)</title>` +
+      `<circle cx="${cx}" cy="${cy}" r="${rad}" fill="${col}" fill-opacity="0.26" stroke="${col}" stroke-width="1.7"/>` +
+      `<text x="${cx}" y="${cy + 3.5}" text-anchor="middle" fill="#e4ebf2" font-size="10" font-weight="700">#${idx + 1}</text>` +
+      `<text x="${cx}" y="${lblY}" text-anchor="middle" fill="#cbd5e1" font-size="9.5">RICE ${v.score}</text>` +
+      `</g>`;
+  }).join('');
+
+  return `<svg class="rice-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="RICE 影响费力四象限图">
+    <rect x="${padL}" y="${padT}" width="${midX - padL}" height="${midY - padT}" fill="rgba(53,211,154,0.06)"/>
+    <line x1="${padL}" y1="${midY}" x2="${W - padR}" y2="${midY}" stroke="#33404f" stroke-dasharray="4 3"/>
+    <line x1="${midX}" y1="${padT}" x2="${midX}" y2="${H - padB}" stroke="#33404f" stroke-dasharray="4 3"/>
+    <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="none" stroke="#232d38"/>
+    <text x="${padL + 8}" y="${padT + 14}" fill="#6ee7b7" font-size="10" font-weight="700">速赢优先</text>
+    <text x="${midX + 8}" y="${padT + 14}" fill="#9dcaff" font-size="10">战略大项目</text>
+    <text x="${padL + 8}" y="${H - padB - 7}" fill="#98a7b5" font-size="10">填充项</text>
+    <text x="${midX + 8}" y="${H - padB - 7}" fill="#e2ac3c" font-size="10">慎做/延后</text>
+    <text x="${padL + plotW / 2}" y="${H - 9}" text-anchor="middle" fill="#67788a" font-size="10">费力 Effort (人周) →</text>
+    <text x="14" y="${padT + plotH / 2}" text-anchor="middle" fill="#67788a" font-size="10" transform="rotate(-90 14 ${padT + plotH / 2})">影响 Impact →</text>
+    ${pts}
+  </svg>`;
+}
+
+function updateAiCostOutput() {
+  const box = document.getElementById('aiCostResult');
+  if (!box) return;
+  const p = MODEL_PRICES[aiCostState.model] || MODEL_PRICES.deepseek;
+  const effIn = aiCostState.inTok * (1 - aiCostState.cacheHit / 100);
+  const perCall = (effIn * p.inPerM + aiCostState.outTok * p.outPerM) / 1e6;
+  const perUserMonth = perCall * aiCostState.callsPerDay * 30;
+  const totalMonth = perUserMonth * aiCostState.dau;
+  const noCacheMonth = ((aiCostState.inTok * p.inPerM + aiCostState.outTok * p.outPerM) / 1e6) * aiCostState.callsPerDay * 30 * aiCostState.dau;
+  const savedMonth = Math.max(0, noCacheMonth - totalMonth);
+  box.innerHTML =
+    `<div class="calc-stat"><div class="k">单次调用成本</div><div class="v">¥${perCall.toFixed(4)}</div></div>` +
+    `<div class="calc-stat"><div class="k">单用户月成本</div><div class="v">¥${perUserMonth.toFixed(2)}</div></div>` +
+    `<div class="calc-stat"><div class="k">月度总 API 账单</div><div class="v">¥${totalMonth.toFixed(1)}</div></div>` +
+    `<div class="calc-stat"><div class="k">缓存/规则月省</div><div class="v" style="color:#4aa8ff;">¥${savedMonth.toFixed(1)}</div></div>`;
+}
+
+function renderReader() {
+  const box = document.getElementById('readerView');
+  if (!box || displayMode !== 'reader') return;
+  const doc = currentDoc();
+  const sec = doc.sections || {};
+  const f = fillStats(doc);
+  const cr = computeCritique(doc);
+  const audit = runAudit(doc);
+
+  const riceRows = liveRows(doc, 'rice').map(r => Object.assign({}, r, { _calc: calcRiceVal(r) ?? (parseFloat(r.score) || 0) }))
+    .sort((a, b) => b._calc - a._calc);
+  const roadRows = liveRows(doc, 'roadmap');
+  const byWhen = { Now: [], Next: [], Later: [] };
+  roadRows.forEach(r => { byWhen[byWhen[r.when] ? r.when : 'Later'].push(r); });
+
+  const metricsRows = liveRows(doc, 'metrics');
+  const compRows = liveRows(doc, 'competitors');
+  const chkItems = getChecklistItems(doc);
+  const chkPassed = chkItems.filter(x => x[2]).length;
+  const modelOpts = Object.entries(MODEL_PRICES).map(([k, v]) => `<option value="${k}"${aiCostState.model === k ? ' selected' : ''}>${esc(v.label)}</option>`).join('');
+
+  const verdictCls = cr.verdict === 'APPROVE' ? 'ok' : (cr.verdict === 'BLOCK' ? 'bad' : 'warn');
+  box.innerHTML = `
+    <section class="rd-hero">
+      <div class="rd-hero-top">
+        <div style="flex:1;min-width:240px;">
+          <div class="rd-kicker">PRD · 决策链可读成品视图</div>
+          <h1 class="rd-title">${esc(doc.meta.project || '未命名项目')}</h1>
+          <p class="rd-overview">${esc(String(sec.overview || '').trim() || '尚未填写「B1 一句话是什么」')}</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-accent" data-open-critique="1">打开 PM 评审 (${cr.score} 分 · ${cr.verdict})</button>
+          <button class="btn btn-primary" data-switch-editor="1">切到逐栏编辑</button>
+        </div>
+      </div>
+      <div class="rd-meta-row">
+        <span class="rd-tag">状态：${esc(doc.meta.status || '—')}</span>
+        ${doc.meta.author ? `<span class="rd-tag">作者：${esc(doc.meta.author)}</span>` : ''}
+        <span class="rd-tag">更新：${esc(doc.meta.updated || '—')}</span>
+        <span class="rd-tag ${verdictCls}">验收门禁 CHK：${chkPassed}/${chkItems.length}</span>
+      </div>
+    </section>
+
+    <section class="rd-kpis">
+      <div class="rd-kpi"><div class="rd-kpi-lbl">PM Critique 评分</div><div class="rd-kpi-val">${cr.score}/100</div><div class="rd-kpi-sub">判决：${cr.verdict}</div></div>
+      <div class="rd-kpi"><div class="rd-kpi-lbl">栏位完整度</div><div class="rd-kpi-val">${f.filled}/${f.total}</div><div class="rd-kpi-sub">完成 ${f.pct}%</div></div>
+      <div class="rd-kpi"><div class="rd-kpi-lbl">PM 必问 ${PM_QUESTIONS.length} 问</div><div class="rd-kpi-val">${cr.pmYes ?? 0}/${PM_QUESTIONS.length}</div><div class="rd-kpi-sub">${(cr.pmYes ?? 0) >= 10 ? '定位扎实' : '建议补齐缺口'}</div></div>
+      <div class="rd-kpi"><div class="rd-kpi-lbl">六段产品审视</div><div class="rd-kpi-val">${audit.ok || 0} 段稳</div><div class="rd-kpi-sub">${audit.bad || 0} 塌 · ${audit.warn || 0} 红旗</div></div>
+    </section>
+
+    <section class="rd-grid-2">
+      <div class="rd-card"><div class="rd-card-head"><h3>A1 定位三问</h3><button class="btn btn-small" data-jump-sec="positioning">编辑</button></div><div class="rd-body">${esc(String(sec.positioning || '').trim() || '—')}</div></div>
+      <div class="rd-card"><div class="rd-card-head"><h3>B2 可衡量目标与护栏</h3><button class="btn btn-small" data-jump-sec="goals">编辑</button></div><div class="rd-body">${esc(String(sec.goals || '').trim() || '—')}</div></div>
+      <div class="rd-card"><div class="rd-card-head"><h3>B3 非目标（带原因与重启条件）</h3><button class="btn btn-small" data-jump-sec="nongoals">编辑</button></div><div class="rd-body">${esc(String(sec.nongoals || '').trim() || '—')}</div></div>
+      <div class="rd-card"><div class="rd-card-head"><h3>B11 失败判据与 B12 明确边界</h3><button class="btn btn-small" data-jump-sec="failure">编辑</button></div><div class="rd-body">${esc([sec.failure, sec.notdoing].filter(Boolean).join('\n\n') || '—')}</div></div>
+    </section>
+
+    <section class="rd-card">
+      <div class="rd-card-head">
+        <h3>A6 性价比排序（RICE 自动计分与四象限图）</h3>
+        <button class="btn btn-small" data-jump-sec="rice">编辑 RICE</button>
+      </div>
+      <div class="rice-wrap">
+        <div class="rd-table-wrap">
+          <table class="rd-table">
+            <thead><tr><th>#</th><th>事项</th><th>R</th><th>I</th><th>C</th><th>E</th><th>RICE</th></tr></thead>
+            <tbody>${riceRows.length ? riceRows.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.item)}</b></td><td>${esc(r.reach)}</td><td>${esc(r.impact)}</td><td>${esc(r.conf)}</td><td>${esc(r.effort)}</td><td><b style="color:#7fe3bd;">${esc(r._calc)}</b></td></tr>`).join('') : '<tr><td colspan="7">暂无条目</td></tr>'}</tbody>
+          </table>
+        </div>
+        <div>${renderRiceSvg(riceRows)}</div>
+      </div>
+    </section>
+
+    <section class="rd-card">
+      <div class="rd-card-head">
+        <h3>E2 治理路线图泳道（Now / Next / Later）</h3>
+        <button class="btn btn-small" data-jump-sec="roadmap">编辑路线图</button>
+      </div>
+      <div class="lane-grid">
+        ${['Now', 'Next', 'Later'].map(k => `<div class="lane lane-${k.toLowerCase()}">
+          <div class="lane-title"><span>${k}</span><span>${byWhen[k].length} 项</span></div>
+          ${byWhen[k].length ? byWhen[k].map(r => `<div class="lane-item"><div class="lane-item-title">${esc(r.item)}</div><div class="lane-item-meta"><span>负责人：${esc(r.owner || '未指定')}</span><span>指标：${esc(r.metric || '—')}</span><span>窗口：${esc(r.window || '—')}</span></div></div>`).join('') : '<div class="rd-body" style="font-size:12px;">暂无排期</div>'}
+        </div>`).join('')}
+      </div>
+    </section>
+
+    <section class="rd-card">
+      <div class="rd-card-head">
+        <h3>G7 AI 边际成本实时算器（输入 + 输出 + 缓存命中）</h3>
+        <button class="btn btn-small" data-jump-sec="cost">编辑文档成本口径</button>
+      </div>
+      <div class="calc-grid">
+        <label class="calc-field">日活用户 (DAU)<input type="number" min="1" data-cost="dau" value="${aiCostState.dau}"></label>
+        <label class="calc-field">人均日调用次数<input type="number" min="1" data-cost="callsPerDay" value="${aiCostState.callsPerDay}"></label>
+        <label class="calc-field">缓存 / 规则拦截率 (%)<input type="number" min="0" max="95" data-cost="cacheHit" value="${aiCostState.cacheHit}"></label>
+        <label class="calc-field">单次输入 Tokens<input type="number" min="50" step="100" data-cost="inTok" value="${aiCostState.inTok}"></label>
+        <label class="calc-field">单次输出 Tokens<input type="number" min="20" step="50" data-cost="outTok" value="${aiCostState.outTok}"></label>
+        <label class="calc-field">模型路由档位<select data-cost="model">${modelOpts}</select></label>
+      </div>
+      <div id="aiCostResult" class="calc-out"></div>
+    </section>
+
+    <section class="rd-grid-2">
+      <div class="rd-card">
+        <div class="rd-card-head"><h3>G1–G3 AI 专项核心（能力验证 · 人机分工 · 失败兜底）</h3><button class="btn btn-small" data-jump-sec="modelcap">编辑 AI 专项</button></div>
+        <div class="rd-body"><b>[G1 模型能力验证]</b>\n${esc(String(sec.modelcap || '').trim() || '—')}\n\n<b>[G2 人机分工]</b>\n${esc(String(sec.humanloop || '').trim() || '—')}\n\n<b>[G3 失败兜底]</b>\n${esc(String(sec.fallback || '').trim() || '—')}</div>
+      </div>
+      <div class="rd-card">
+        <div class="rd-card-head"><h3>A3 竞品与 B10 可复现评测口径</h3><button class="btn btn-small" data-jump-sec="metrics">编辑口径</button></div>
+        <div class="rd-table-wrap">
+          <table class="rd-table">
+            <thead><tr><th>口径 / 竞品</th><th>数值 / 差异不足</th><th>复现命令 / 定位</th></tr></thead>
+            <tbody>
+              ${metricsRows.map(m => `<tr><td><b>${esc(m.name)}</b></td><td>${esc(m.value)}</td><td><code>${esc(m.cmd)}</code></td></tr>`).join('')}
+              ${compRows.map(c => `<tr><td>${esc(c.name)}</td><td>${esc(c.gap)}</td><td>${esc(c.what)}</td></tr>`).join('')}
+              ${(!metricsRows.length && !compRows.length) ? '<tr><td colspan="3">暂未填写</td></tr>' : ''}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  `;
+  updateAiCostOutput();
+}
+
+function renderCritique() {
+  const doc = currentDoc();
+  const cr = computeCritique(doc);
+  const pill = document.getElementById('critiquePill');
+  if (pill) {
+    pill.textContent = `${cr.score}分 · ${cr.verdict}`;
+    pill.className = 'pill-mini ' + (cr.verdict === 'APPROVE' ? 'ok' : (cr.verdict === 'BLOCK' ? 'bad' : 'warn'));
+  }
+  const body = document.getElementById('critiqueBody');
+  if (!body) return;
+  const r = 26, c = 2 * Math.PI * r, dash = ((cr.score / 100) * c).toFixed(1);
+  const ringCol = cr.verdict === 'APPROVE' ? '#35d39a' : (cr.verdict === 'BLOCK' ? '#e5534b' : '#e2ac3c');
+  const chkItems = getChecklistItems(doc);
+
+  body.innerHTML = `
+    <div class="verdict-box ${cr.verdict}">
+      <div>
+        <div class="verdict-badge">${cr.verdict}</div>
+        <div class="verdict-desc">${esc(cr.reason)}</div>
+      </div>
+      <div class="score-ring">
+        <svg width="64" height="64"><circle cx="32" cy="32" r="${r}" fill="none" stroke="#232d38" stroke-width="5"/><circle cx="32" cy="32" r="${r}" fill="none" stroke="${ringCol}" stroke-width="5" stroke-dasharray="${dash} ${c.toFixed(1)}" stroke-linecap="round"/></svg>
+        <span>${cr.score}</span>
+      </div>
+    </div>
+
+    <div class="cr-sec">
+      <h4><span>1. 宪章冲突与 Framing Gate</span><span>${cr.conflicts.length + cr.framing.length} 项</span></h4>
+      ${cr.conflicts.map(x => `<div class="cr-item bad">${esc(x)}</div>`).join('')}
+      ${cr.framing.map(x => `<div class="cr-item warn">${esc(x)}</div>`).join('')}
+      ${(!cr.conflicts.length && !cr.framing.length) ? '<div class="cr-item ok">未检出「偷塞方案」或合规自相矛盾</div>' : ''}
+    </div>
+
+    <div class="cr-sec">
+      <h4><span>2. 待澄清标记 [NEEDS CLARIFICATION]</span><span>${cr.clar.length} 处</span></h4>
+      ${cr.clar.length ? cr.clar.map(x => `<div class="cr-item warn">${esc(x)}</div>`).join('') : '<div class="cr-item ok">无 TBD 或未澄清模糊用词</div>'}
+    </div>
+
+    <div class="cr-sec">
+      <h4><span>3. spec-kit 验收门禁（CHK001–005）</span><span>${chkItems.filter(x => x[2]).length}/${chkItems.length}</span></h4>
+      ${chkItems.map(([id, dim, ok, desc]) => `<div class="cr-item ${ok ? 'ok' : 'warn'}">${ok ? '✓' : '!'} <b>${id} [${dim}]</b>：${esc(desc)}</div>`).join('')}
+    </div>
+
+    <div class="cr-sec">
+      <h4><span>4. 下一步改进动作</span><span>${cr.recs.length} 条</span></h4>
+      ${cr.recs.map(x => `<div class="cr-item">${esc(x)}</div>`).join('')}
+    </div>
+  `;
+}
+
+function applyDisplayMode() {
+  const rd = document.getElementById('readerView');
+  const fm = document.getElementById('form');
+  if (rd) rd.hidden = displayMode !== 'reader';
+  if (fm) fm.hidden = displayMode !== 'editor';
+  document.querySelectorAll('#viewSwitch button').forEach(b => {
+    b.classList.toggle('on', b.dataset.view === displayMode);
+  });
+  if (displayMode === 'reader') renderReader();
 }
 
 function renderOverview() {
@@ -1858,7 +2223,7 @@ function renderOverview() {
         <td class="ov-name">${esc(r.project)}</td>
         <td>${esc(r.status)}</td>
         <td>${r.filled}/${r.total}</td>
-        <td class="${r.pmYes >= 7 ? 'ov-good' : 'ov-warn'}">${r.pmYes}/10</td>
+        <td class="${r.pmYes >= 9 ? 'ov-good' : 'ov-warn'}">${r.pmYes}/${PM_QUESTIONS.length}</td>
         <td>${auditCell(r)}</td>
         <td>${r.nowCount || '—'}</td>
         <td class="ov-dim">${esc(r.updated)}</td>
@@ -1933,19 +2298,93 @@ function bind() {
 
   document.getElementById('btnCheck').addEventListener('click', () => {
     renderChecks();
+    if (displayMode === 'reader') {
+      renderCritique();
+      const dr = document.getElementById('critiqueDrawer');
+      if (dr) dr.hidden = false;
+      return;
+    }
     const el = document.getElementById('sec-check');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  document.getElementById('btnCritique').addEventListener('click', () => {
+    if (displayMode === 'editor') collect();
+    renderCritique();
+    const dr = document.getElementById('critiqueDrawer');
+    if (dr) dr.hidden = !dr.hidden;
+  });
+  document.getElementById('btnCritiqueClose').addEventListener('click', () => {
+    const dr = document.getElementById('critiqueDrawer');
+    if (dr) dr.hidden = true;
+  });
+
+  document.querySelectorAll('#viewSwitch button').forEach(b => {
+    b.addEventListener('click', () => {
+      if (displayMode === 'editor') collect();
+      displayMode = b.dataset.view;
+      saveView();
+      applyDisplayMode();
+      renderCritique();
+    });
+  });
+
+  document.getElementById('tocList').addEventListener('click', e => {
+    const a = e.target.closest('a');
+    if (!a) return;
+    if (displayMode === 'reader') {
+      displayMode = 'editor';
+      saveView();
+      applyDisplayMode();
+    }
+  });
+
+  document.getElementById('readerView').addEventListener('click', e => {
+    if (e.target.closest('[data-open-critique]')) {
+      renderCritique();
+      const dr = document.getElementById('critiqueDrawer');
+      if (dr) dr.hidden = false;
+      return;
+    }
+    if (e.target.closest('[data-switch-editor]')) {
+      displayMode = 'editor';
+      saveView();
+      applyDisplayMode();
+      return;
+    }
+    const jmp = e.target.closest('[data-jump-sec]');
+    if (jmp) {
+      displayMode = 'editor';
+      saveView();
+      applyDisplayMode();
+      const card = document.getElementById('sec-' + jmp.dataset.jumpSec);
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+
+  document.getElementById('readerView').addEventListener('input', e => {
+    const k = e.target.dataset.cost;
+    if (!k) return;
+    aiCostState[k] = k === 'model' ? e.target.value : (parseFloat(e.target.value) || 0);
+    updateAiCostOutput();
+  });
+  document.getElementById('readerView').addEventListener('change', e => {
+    if (e.target.dataset.cost === 'model') {
+      aiCostState.model = e.target.value;
+      updateAiCostOutput();
+    }
   });
 
   // 档位过滤：三档按钮，只切渲染不动数据
   document.querySelectorAll('#tierFilter button').forEach(b => {
     b.addEventListener('click', () => {
-      collect();                    // 先把当前输入收进内存，免得切换时丢字
+      if (displayMode === 'editor') collect(); // 先把当前输入收进内存，免得切换时丢字
       viewMode = b.dataset.mode;
       saveView();
       renderForm();
       renderToc();
       updateFilterButtons();
+      renderCritique();
     });
   });
 
@@ -1953,18 +2392,20 @@ function bind() {
   document.getElementById('form').addEventListener('click', e => {
     const a = e.target.closest('[data-showall]');
     if (!a) return;
-    collect();
+    if (displayMode === 'editor') collect();
     viewMode = 'full';
     saveView();
     renderForm();
     renderToc();
     updateFilterButtons();
+    renderCritique();
   });
 
   document.getElementById('docSelect').addEventListener('change', e => {
-    collect(); persist();
+    if (displayMode === 'editor') collect();
+    persist();
     store.current = e.target.value;
-    renderForm(); renderDocSelect(); persist();
+    renderForm(); renderDocSelect(); applyDisplayMode(); renderCritique(); persist();
   });
 
   document.getElementById('btnNew').addEventListener('click', () => {
@@ -1972,10 +2413,11 @@ function bind() {
     if (!name || !name.trim()) return;
     const key = name.trim();
     if (store.docs[key] && !confirm(`「${key}」已经有了，覆盖重建？`)) return;
-    collect();
+    if (displayMode === 'editor') collect();
     store.docs[key] = blankDoc(key);
     store.current = key;
-    renderDocSelect(); renderForm(); persist();
+    displayMode = 'editor'; saveView();
+    renderDocSelect(); renderForm(); applyDisplayMode(); renderCritique(); persist();
   });
 
   document.getElementById('btnRename').addEventListener('click', () => {
@@ -1984,12 +2426,12 @@ function bind() {
     if (!name || !name.trim() || name.trim() === old) return;
     const key = name.trim();
     if (store.docs[key] && !confirm(`「${key}」已存在，覆盖？`)) return;
-    collect();
+    if (displayMode === 'editor') collect();
     store.docs[key] = store.docs[old];
     store.docs[key].meta.project = key;
     delete store.docs[old];
     store.current = key;
-    renderDocSelect(); renderForm(); persist();
+    renderDocSelect(); renderForm(); applyDisplayMode(); renderCritique(); persist();
   });
 
   document.getElementById('btnDelete').addEventListener('click', () => {
@@ -2001,15 +2443,16 @@ function bind() {
     if (!confirm(`删掉「${key}」？删了就没了，localStorage 里不留底。\n（想留着就先「导出 JSON」）`)) return;
     delete store.docs[key];
     store.current = Object.keys(store.docs)[0];
-    renderDocSelect(); renderForm(); persist();
+    renderDocSelect(); renderForm(); applyDisplayMode(); renderCritique(); persist();
   });
 
   document.getElementById('btnMd').addEventListener('click', () => {
-    copyText(toMarkdown(collect()), 'Markdown 已复制到剪贴板');
+    copyText(toMarkdown(displayMode === 'editor' ? collect() : currentDoc()), 'Markdown 已复制到剪贴板');
   });
 
   document.getElementById('btnOverview').addEventListener('click', () => {
-    collect(); persist();
+    if (displayMode === 'editor') collect();
+    persist();
     renderOverview();
     const ov = document.getElementById('overlay');
     if (ov) ov.hidden = false;
@@ -2026,7 +2469,7 @@ function bind() {
   });
 
   document.getElementById('btnJson').addEventListener('click', () => {
-    const doc = collect();
+    const doc = displayMode === 'editor' ? collect() : currentDoc();
     const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -2046,10 +2489,10 @@ function bind() {
         if (!doc || !doc.sections) throw new Error('不像是本工具导出的文件（缺 sections）');
         const name = (doc.meta && doc.meta.project) || f.name.replace(/\.json$/i, '');
         if (store.docs[name] && !confirm(`「${name}」已存在，覆盖？`)) return;
-        collect();
+        if (displayMode === 'editor') collect();
         store.docs[name] = doc;
         store.current = name;
-        renderDocSelect(); renderForm(); persist();
+        renderDocSelect(); renderForm(); applyDisplayMode(); renderCritique(); persist();
         showToast('已导入：' + name);
       } catch (err) {
         alert('导入失败：' + err.message);
@@ -2059,7 +2502,7 @@ function bind() {
     r.readAsText(f, 'utf-8');
   });
 
-  document.getElementById('btnPrint').addEventListener('click', () => { collect(); window.print(); });
+  document.getElementById('btnPrint').addEventListener('click', () => { if (displayMode === 'editor') collect(); window.print(); });
 
   // 存档被别的标签页写入（如一键导入页）时，把新文档收进本页下拉框。
   // 只加不覆盖：本地已有的文档不动。storage 事件 + 切回标签页双保险——
@@ -2102,5 +2545,7 @@ loadStore();
 renderDocSelect();
 renderToc();
 renderForm();
+applyDisplayMode();
+renderCritique();
 bind();
 setSaveState('就绪（改动会自动存本机）');

@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PM 工作台 — 立项到 PRD，按决策链走</title>
+<title>PM 工作台 — 决策链 PRD · RICE 四象限 · AI 评审台</title>
 <link rel="icon" href="data:," />
-<meta name="description" content="按产品经理决策链走完立项到 PRD：定位—竞品—需求—KANO—排序—PRD—多方模拟—自检。纯静态、无依赖、数据只存在本机浏览器里。">
+<meta name="description" content="融合决策链八步、RICE 优先级四象限图、AI 边际成本算器、Roadmap 泳道与 PM Critique 评分抽屉。纯静态、免登录、数据仅存本机浏览器。">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -14,7 +14,7 @@
   <div class="brand">
     <a href="../index.html" class="btn btn-small" style="text-decoration:none;margin-right:6px;">← 作品集首页</a>
     <span class="brand-mark">PM</span>
-    <span class="brand-sub">工作台</span>
+    <span class="brand-sub">工作台 v2</span>
   </div>
 
   <div class="doc-switch">
@@ -25,7 +25,13 @@
     <button id="btnDelete" class="btn btn-danger" title="删除当前文档（会二次确认）">删除</button>
   </div>
 
+  <div class="view-switch" id="viewSwitch" role="group" aria-label="工作模式切换">
+    <button data-view="reader" class="on" title="展示态：卡片化 PRD、四象限图、路线图泳道与指标看板">阅读展示</button>
+    <button data-view="editor" title="编辑态：38 栏决策链表单逐项填写">逐栏编辑</button>
+  </div>
+
   <div class="actions">
+    <button id="btnCritique" class="btn btn-accent" title="打开右侧 Senior PM Critique 评分与门禁抽屉">PM 评审 <span id="critiquePill" class="pill-mini">—</span></button>
     <button id="btnOverview" class="btn" title="把本机所有项目摆在一起比">总览</button>
     <button id="btnMd" class="btn btn-primary" title="把当前文档复制成 Markdown 到剪贴板">复制 Markdown</button>
     <button id="btnJson" class="btn" title="导出为 .json（跨浏览器搬运用）">导出 JSON</button>
@@ -40,15 +46,15 @@
   <span class="sep">·</span>
   <span id="fillState" class="fill-state">—</span>
   <span class="sep">·</span>
-  <button id="btnCheck" class="linkish" title="跳到自检面板">自检 <span id="checkBadge" class="badge">—</span></button>
+  <button id="btnCheck" class="linkish" title="打开自检 / PM 评审">自检 <span id="checkBadge" class="badge">—</span></button>
   <span class="sep">·</span>
-  <span class="tier-filter" id="tierFilter" title="按档位过滤：必填 8 栏 / 必填+按需 16 栏 / 全部 28 栏。切换只影响显示，已填内容不丢">
-    <button data-mode="core">必填</button>
-    <button data-mode="standard">必填+按需</button>
-    <button data-mode="full">全部</button>
+  <span class="tier-filter" id="tierFilter" title="按档位过滤：必填 11 栏 / 必填+按需 25 栏 / 全部 38 栏。切换只影响显示，已填内容不丢">
+    <button data-mode="core">必填 (11)</button>
+    <button data-mode="standard">必填+按需 (25)</button>
+    <button data-mode="full">全部 (38)</button>
   </span>
   <span class="sep">·</span>
-  <span id="pathNote" class="path-note">数据存在本机浏览器（localStorage），不联网、不上传</span>
+  <span id="pathNote" class="path-note">纯静态免登录 · 数据存本机 localStorage</span>
 </div>
 
 <main class="layout">
@@ -61,13 +67,27 @@
     </div>
   </aside>
 
-  <section id="form" class="form"></section>
+  <section id="workspace" class="workspace">
+    <div id="readerView" class="reader-view"></div>
+    <div id="form" class="form" hidden></div>
+  </section>
 
 </main>
 
+<aside id="critiqueDrawer" class="drawer" hidden aria-label="PM Critique 评审抽屉">
+  <div class="drawer-head">
+    <div>
+      <div class="drawer-title">PM Critique · 严苛评审台</div>
+      <div class="drawer-sub">融合 Framing Gate · 宪章冲突 · CHK001–005 · AI 十查</div>
+    </div>
+    <button id="btnCritiqueClose" class="btn btn-small">关闭</button>
+  </div>
+  <div id="critiqueBody" class="drawer-body"></div>
+</aside>
+
 <footer class="foot">
-  <span>决策链八步 + 铁律八条 + 质量门七条，出自本地技能 <code>pm-decision-chain</code>；「值不值得做」的四阶段审计出自 <code>product-audit</code>。</span>
-  <span class="foot-dim">PRD 十二栏的九段结构出自 opulo-inc/prd-template。出处与核验状态见 README。</span>
+  <span>决策链八步 + AI 专项十栏 + 宪章校验，融合 <code>phuryn/pm-skills</code>、<code>Digidai/product-manager-skills</code>、<code>ythan-h/prd-studio</code>、<code>RoadmapSnap</code> 与 <code>spec-kit</code>。</span>
+  <span class="foot-dim">纯前端静态运行，不内置第三方后端。</span>
 </footer>
 
 <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
