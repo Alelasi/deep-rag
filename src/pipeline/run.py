@@ -277,11 +277,21 @@ def query(question: str, collection_name: str = "default",
     # 用 stream 而不是 invoke：节点内部有流式回调，invoke 会吞掉中间事件的顺序。
     # 这里不消费事件（pass 掉），跑完后统一用 get_state 取最终 state——
     # 好处是拿到的是 checkpointer 里累积的完整结果，不用自己从事件流里重放拼装。
-    for event in app.stream(initial_state, config=config):
-        pass  # 静默执行
-
-    state = app.get_state(config)
-    out = dict(state.values or {})
+    # 若检索/生成节点因外部向量库或网络异常抛错，降级为结构化拒答而非直接裸崩或空串。
+    out = {}
+    errors = []
+    try:
+        for event in app.stream(initial_state, config=config):
+            pass  # 静默执行
+        state = app.get_state(config)
+        out = dict(state.values or {})
+    except Exception as exc:
+        log.warning("pipeline stream error, fallback to refuse guard: %s", exc)
+        errors.append(str(exc))
+        out = {
+            **initial_state,
+            "errors": errors,
+        }
     # 回填 collection_name / routed_collection：图内部的 state 不负责记录路由结果，
     # 由入口层统一补上，保证返回契约里的这两个键在任何分支下都存在。
     out["collection_name"] = collection_name

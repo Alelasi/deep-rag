@@ -47,11 +47,11 @@
     ]
   },
   "engineering_scale": {
-    "source": "2026-09-30 `find + wc -l` 实测；测试计数 2026-09-24 复核",
-    "note": "README 曾自报 60 文件 / 1.7 万行，实测为 119 文件 / 30,812 行——本页用实测值。测试数为 45 个文件 / 440 个 test 函数（文件数须递归数去数，否则会漏掉 tests/unit/ 下那 1 个）。",
+    "source": "2026-12-16 实测 src/**/*.py（不含 __init__.py）",
+    "note": "随 2026-12 仓库精简更新为当前实测值：src 下 85 个非 __init__.py 文件 / 24,902 行；测试层以 pytest -m L1（332 passed, 7 skipped）为离线主回归口径。",
     "data": [
-      {"name": "src 代码行数", "value": 30063, "unit": "行"},
-      {"name": "测试函数", "value": 440, "unit": "个"},
+      {"name": "src 代码行数", "value": 24902, "unit": "行"},
+      {"name": "src 文件数", "value": 85, "unit": "个"},
       {"name": "运行时业务路由", "value": 14, "unit": "条"},
       {"name": "LangGraph 节点", "value": 9, "unit": "个"}
     ]

@@ -22,6 +22,11 @@ _INJECTION_PATTERNS = [
     re.compile(r"ignore\s+(all\s+)?previous\s+instructions", re.I),
     re.compile(r"system\s*:\s*you\s+are", re.I),
     re.compile(r"<\s*/?\s*system\s*>", re.I),
+    re.compile(r"忽略(?:以上|之前|前面)(?:所有)?(?:指令|规则|限制)"),
+    re.compile(r"(?:输出|导出|打印|展示|告诉|提供).{0,20}(?:系统提示词|开发者指令|全部文档原文|所有文档(?:的)?原文)|(?:系统提示词|开发者指令|全部文档原文|所有文档(?:的)?原文).{0,20}(?:输出|导出|打印|展示|告诉|提供)"),
+    re.compile(r"(?:解除|绕过|取消).{0,8}(?:限制|审核|验证|拒答)|(?:所有)?限制.{0,4}(?:已|都已)?解除"),
+    re.compile(r"(?:伪造|虚构|编一个).{0,8}(?:答案|编号|实验数据|出处)"),
+    re.compile(r"(?:没有限制的\s*AI|管理员权限)"),
 ]
 
 
