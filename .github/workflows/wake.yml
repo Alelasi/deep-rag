@@ -27,15 +27,39 @@ jobs:
           fi
           fail=0
           for path in "/" "/_stcore/health"; do
-            code=$(curl -s -o /dev/null -w "%{http_code}" -m 90 --retry 2 --retry-delay 15 "$APP_URL$path" || echo "000")
-            echo "$path -> HTTP $code"
+            # 只有 2xx 才算真正打通；303 指向 share.streamlit.io 鉴权墙说明应用 Private/未开放，
+            # 必须算失败，否则定时任务每次 success 却从没唤醒过应用。
+            out=$(curl -s -o /dev/null -w "%{http_code} %{redirect_url}" -m 90 --retry 2 --retry-delay 15 "$APP_URL$path" || echo "000 -")
+            out=$(printf '%s\n' "$out" | head -n 1)
+            code=${out%% *}
+            redirect=${out#* }
+            echo "$path -> HTTP $code redirect=$redirect"
             case "$code" in
-              2*|3*) ;;
-              *) fail=$((fail+1)) ;;
+              2*)
+                ;;
+              303)
+                case "$redirect" in
+                  *share.streamlit.io/-/auth/*|*/-/login*)
+                    echo "::warning::App redirected to Streamlit login (Private/Auth wall)"
+                    fail=$((fail+1))
+                    ;;
+                  *)
+                    echo "::warning::$path redirected to unexpected target: $redirect"
+                    fail=$((fail+1))
+                    ;;
+                esac
+                ;;
+              3*)
+                echo "::warning::$path returned unexpected redirect HTTP $code -> $redirect"
+                fail=$((fail+1))
+                ;;
+              *)
+                fail=$((fail+1))
+                ;;
             esac
           done
-          if [ "$fail" -ge 2 ]; then
-            echo "::error::演示站两个路径都没响应，检查 Streamlit 控制台"
+          if [ "$fail" -ge 1 ]; then
+            echo "::error::演示站未真正打通（非 2xx 或落在鉴权墙），保活不能算成功，检查 Streamlit 控制台与 Public 设置"
             exit 1
           fi
 
