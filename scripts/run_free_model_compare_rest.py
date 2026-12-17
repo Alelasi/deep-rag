@@ -36,7 +36,7 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 OUT_MD = ROOT / "docs" / "free_model_benchmark_report_v3.md"
 OUT_JSON = ROOT / "docs" / "free_model_benchmark_data_v3.json"
-LOG = Path(r"D:\文档\ai提问相关\哲思灵智\free_model_bench_v3.log")
+LOG = Path(os.getenv("BENCH_LOG_FILE", str(ROOT / "temp" / "free_model_bench_v3.log")))
 
 # load env
 env_path = ROOT / ".env"

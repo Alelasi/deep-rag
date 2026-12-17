@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
-"""面试 · 演示链路探针 v2（只读验证，不改动业务数据）
+"""演示链路探针 v2（只读验证，不改动业务数据）
 
-验证 DeepRAG 起服务的每一层，输出可直接贴进
-`面试/04_演示与作品集/起服务检查清单.md` 的实测记录。
+验证 DeepRAG 起服务的每一层，输出可直接用于发布前自检的实测记录。
 
 用法（PowerShell 推荐；Git Bash 下加载 embedding 模型可能 SegFault）：
-    cd D:\\文档\\ai提问相关\\工作\\deep-rag
+    cd deep-rag
     $env:QDRANT_MODE = "local"
     $env:QDRANT_PATH = "D:/tmp_qdrant_demo"
     $env:QDRANT_COLLECTION = "demo_enterprise_kb"
@@ -66,7 +65,7 @@ ROOT = Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
 sys.path.insert(0, str(ROOT))
 
-CORPUS = Path(r"D:\文档\ai提问相关\工作\面试\04_演示与作品集\demo_corpus")
+CORPUS = Path(os.getenv("DEMO_CORPUS_DIR", str(ROOT / "data" / "sample_docs")))
 COLLECTION = os.getenv("QDRANT_COLLECTION", "demo_enterprise_kb")
 
 RESULTS = []

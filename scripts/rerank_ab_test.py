@@ -3,7 +3,6 @@
 
 为什么单独一个脚本：
     `check_eval_gate.py` 只读现成报告；重排的"开/关差异"必须**真跑两遍**才拿得到。
-    108 号审查报告 §7.2b 把它列为面试追问项，本脚本是它的可执行形态。
 
 用法：
     python scripts/rerank_ab_test.py                # 默认跑 10 题
@@ -177,7 +176,7 @@ def main() -> int:
         print("\n逐题无变化——两轮结果一致")
 
     print("\n→ 报告：evaluation/reports/e2e_20_rerank_{off,on}.{json,md}")
-    print("→ 这两个数就是面试追问「重排效果怎么样」时要给的答案")
+    print("→ 以上两组实测数据用于对比重排开关前后的命中率与耗时差异")
     return 0
 
 

@@ -73,7 +73,7 @@
       "proj_work": 0.9375
     },
     "等级": "B",
-    "说明": "关键词+规则启发式评分，含系统 hallucination/fact_check 字段；非人工金标，也非官方 RAGAS 全量；勿直接写简历 95%。"
+    "说明": "关键词+规则启发式评分，含系统 hallucination/fact_check 字段；非人工金标，也非官方 RAGAS 全量；勿当作通用 95% SLA 引用。"
   },
   "cases": [
     {

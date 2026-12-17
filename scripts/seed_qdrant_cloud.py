@@ -196,7 +196,7 @@ def seed_qdrant_cloud():
     else:
         local_path = os.getenv(
             "QDRANT_LOCAL_PATH",
-            r"D:\文档\ai提问相关\哲思灵智\qdrant_data",
+            str(ROOT / "qdrant_storage"),
         )
         points, vector_dim = _read_from_qdrant(local_path, source_collection)
 

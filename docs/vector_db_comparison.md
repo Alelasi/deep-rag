@@ -227,7 +227,7 @@ export VECTOR_DB=pgvector   # 切换到pgvector
 
 ---
 
-## 五、面试时怎么说
+## 五、核心设计取舍说明
 
 ### 30秒版
 

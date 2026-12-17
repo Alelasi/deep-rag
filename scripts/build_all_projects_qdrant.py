@@ -2,7 +2,7 @@
 """多项目向量库构建 — Qdrant 版（推荐，避免 Chroma HNSW 损坏）
 
 数据中心默认：
-  D:\\文档\\ai提问相关\\哲思灵智\\qdrant_data
+  ./qdrant_storage（可通过 QDRANT_CENTER_PATH 覆盖）
 
 两种运行模式：
 1) 本地磁盘模式（无需 Docker，推荐本机先用这个）
@@ -66,32 +66,28 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-# 中心目录（与哲思灵智并列 chroma 中心；Qdrant 用独立子目录）
+# Qdrant 数据中心目录（可通过 QDRANT_CENTER_PATH 覆盖）
 CENTER = Path(os.getenv(
     "QDRANT_CENTER_PATH",
-    r"D:\文档\ai提问相关\哲思灵智\qdrant_data",
+    str(ROOT / "qdrant_storage"),
 ))
 QDRANT_HOST = os.getenv("QDRANT_HOST", "127.0.0.1")
 QDRANT_PORT = int(os.getenv("QDRANT_PORT", "6333"))
 VECTOR_SIZE = 768  # bge-base-zh-v1.5
 
-# zhesi（含「书籍/」）提前于 ideas，避免奇思妙想大扫盘拖住书库
+# 优先顺序：通用长文本集合先于大体积归档目录
 PROJECTS = {
-    "work": {"path": r"D:\文档\ai提问相关\工作", "collection": "proj_work"},
-    "thesis": {"path": r"D:\文档\ai提问相关\论文", "collection": "proj_thesis"},
-    "psychology": {"path": r"D:\文档\ai提问相关\心理人际", "collection": "proj_psychology"},
-    "social": {"path": r"D:\文档\ai提问相关\社科", "collection": "proj_social"},
-    "zhesi": {"path": r"D:\文档\ai提问相关\哲思灵智", "collection": "proj_zhesi"},
-    "ideas": {"path": r"D:\文档\ai提问相关\奇思妙想", "collection": "proj_ideas"},
-    "assistant": {"path": r"D:\文档\ai提问相关\助理", "collection": "proj_assistant"},
-    # 🔴 2026-10-01 停用两条（路径已失效）：
-    #   tools   → `ai提问相关\工具`       顶层不存在（09-29 目录大整理后失效）
-    #   worklog → `ai提问相关\工作日志`   同上；实际存在的是各项目**内部**的
-    #             `心理人际\工作日志` / `论文\工作日志` 等，语义上已被各自项目覆盖。
-    #   保留注释而不是删除，是为了留痕：这两条曾是有效配置，将来若重建顶层目录可再启用。
-    # "tools": {"path": r"D:\文档\ai提问相关\工具", "collection": "proj_tools"},
-    # "worklog": {"path": r"D:\文档\ai提问相关\工作日志", "collection": "proj_worklog"},
-    "api_router": {"path": r"D:\文档\ai提问相关\api-router-ui", "collection": "proj_api_router"},
+    "work": {"path": os.getenv("PROJ_WORK_DIR", str(ROOT.parent)), "collection": "proj_work"},
+    "thesis": {"path": os.getenv("PROJ_THESIS_DIR", str(ROOT / "data" / "thesis")), "collection": "proj_thesis"},
+    "psychology": {"path": os.getenv("PROJ_PSYCHOLOGY_DIR", str(ROOT / "data" / "psychology")), "collection": "proj_psychology"},
+    "social": {"path": os.getenv("PROJ_SOCIAL_DIR", str(ROOT / "data" / "social")), "collection": "proj_social"},
+    "zhesi": {"path": os.getenv("PROJ_ZHESI_DIR", str(ROOT / "data" / "general")), "collection": "proj_zhesi"},
+    "ideas": {"path": os.getenv("PROJ_IDEAS_DIR", str(ROOT / "data" / "ideas")), "collection": "proj_ideas"},
+    "assistant": {"path": os.getenv("PROJ_ASSISTANT_DIR", str(ROOT / "data" / "assistant")), "collection": "proj_assistant"},
+    # 历史配置占位：tools 与 worklog 已合并至各子目录内部
+    # "tools": {"path": "./data/tools", "collection": "proj_tools"},
+    # "worklog": {"path": "./data/worklog", "collection": "proj_worklog"},
+    "api_router": {"path": os.getenv("PROJ_API_ROUTER_DIR", str(ROOT / "data" / "api_router")), "collection": "proj_api_router"},
 }
 
 EXCLUDE_DIR_NAMES = {
@@ -99,17 +95,10 @@ EXCLUDE_DIR_NAMES = {
     ".claude", ".trae", "htmlcov", "dist", "build",
     "向量数据库", "qdrant_data", "chroma_db",
     "site-packages", ".tox", "vendor", ".uploads",
-    "trae_聊天记录", "rag-docs-全盘",  # 重复/超大体量，书籍不在这些目录
-    # 2026-10-01 补两条（实测发现会误收录）：
-    #   qdrant_storage —— `工作\deep-rag\qdrant_storage\` 是**向量库自己的内部文件**
-    #     （raft_state.json / segment.json 等）。原清单只排了 `qdrant_data`，
-    #     建 `work` 项目时会把 45 个库内部文件当语料吃进去。
-    #   legacy_projects —— `奇思妙想\archive\legacy_projects\ai-town\` 是个**前端工程项目**
-    #     （28 万 json + 1.6 万 js + ts/map），是代码不是知识；
-    #     实测它让 projects 的估算从 2 小时级别涨到 19 小时。
+    "trae_聊天记录", "rag-docs-全盘",  # 重复/超大体量目录不进库
+    # 向量库内部文件与前端工程静态目录不进知识库语料
     "qdrant_storage", "legacy_projects",
-    # 2026-10-01 补（zhesi 实测）：_trash＝本目录回收站（大量 pyc/去重残留）；
-    #   rag-docs＝各项目文稿的转换副本（与源文档重复；zhesi 树里 5.6k+ 份）。
+    # 局部回收站与转换副本目录不进库（避免重复建库）
     "_trash", "rag-docs",
 }
 EXCLUDE_SUBSTR = [
@@ -157,7 +146,7 @@ TORCH_THREADS = int(os.getenv("TORCH_THREADS", str(_p["threads"])))
 # === L2 让路旗（2026-10-01 卡顿案）：build 在批次边界读它，旗在 → 原地等（非挂起） ===
 # 为何放在 build 里而不是靠外层包装器：挂起 GPU 忙进程已被当晚实验证伪（三连阴性＋
 # "挂后 GPU 仍 100%"实测）；批次边界让路＝不再提交新活＋在飞工作自然排空。
-PAUSE_FLAG = Path(r"D:\Temp\gpu_pause")
+PAUSE_FLAG = Path(os.getenv("GPU_PAUSE_FLAG", str(ROOT / "temp" / "gpu_pause")))
 
 
 _LOG_FP = None
@@ -230,7 +219,7 @@ def should_skip(path: Path) -> bool:
 
 
 def _max_bytes_for(path: Path) -> int:
-    """书籍目录允许更大单文件，确保哲思灵智/书籍 全量入库。"""
+    """书籍目录允许更大单文件，确保长篇文本全量入库。"""
     if "书籍" in path.parts:
         return MAX_BOOK_FILE_BYTES
     return MAX_FILE_BYTES

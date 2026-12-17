@@ -1,6 +1,6 @@
 # 四指标审计：离线启发式实现公式说明
 
-这份文档把 `src/evaluation/ragas_evaluator.py` 与 `src/evaluation/metrics.py` 里的四个指标算法逐条写明。目的有两个：一是让评测口径可复现、可审计，不依赖任何外部 API；二是回答面试追问"你这四指标到底怎么算的"。
+这份文档把 `src/evaluation/ragas_evaluator.py` 与 `src/evaluation/metrics.py` 里的四个指标算法逐条写明。目的有两个：一是让评测口径可复现、可审计，不依赖任何外部 API；二是说明这四项离线启发式指标的精确计算方式与局限。
 
 这些指标与官方 RAGAS 同名，但**不是** `pip install ragas` 的实现。命名对齐是为了便于对照，算法是本项目自有的离线启发式（中文 jieba / 字符 bigram）。官方 ragas 双轨尚未接入，属增量计划；接入后本文档并列两轨数值。
 

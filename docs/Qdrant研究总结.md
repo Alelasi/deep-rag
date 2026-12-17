@@ -23,7 +23,7 @@
  **真实混合检索实现**
 - 之前的 `hybrid_search` 是假实现（只用了 dense）
 - 现在：Prefetch 并行检索 → RRF 融合 → 返回融合结果
-- 面试中的关键技术点
+- 关键技术点
 
 ---
 
@@ -162,7 +162,7 @@ results = client.query_points(
 
 ---
 
-## 4. 面试话术
+## 4. 核心阐述
 
 ### 4.1 Qdrant 是什么
 
@@ -275,4 +275,4 @@ results = client.query_points(
 ---
 
 **最后更新**：2026-05-24
-**维护者**：wzy
+**维护者**：Alelasi

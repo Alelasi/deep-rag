@@ -819,7 +819,7 @@
     "query": "如何启动ChromaDB服务器？有哪些注意事项？",
     "category": "实操指南",
     "difficulty": "easy",
-    "expected_answer": "启动ChromaDB服务器的步骤：1）确认数据库路径为 d:\\文档\\ai提问相关\\哲思灵智\\向量数据库。2）执行启动命令：chroma run --path \"d:\\文档\\ai提问相关\\哲思灵智\\向量数据库\" --port 8000。3）所有代码通过src/config.py中定义的get_chroma_client()函数获取HttpClient连接。4）app.py也通过HttpClient连接服务器。注意事项：绝对禁止在已有数据库路径上创建PersistentClient，已因此发生6次HNSW索引损坏；禁止停止服务器后重新启动，会创建新PersistentClient导致损坏；服务器进程应持续运行；构建脚本build_all_kb_v2.py必须在服务器启动后运行，通过HttpClient添加数据。",
+    "expected_answer": "启动ChromaDB服务器的步骤：1）确认数据库路径为 ./data/chroma_db。2）执行启动命令：chroma run --path \"./data/chroma_db\" --port 8000。3）所有代码通过src/config.py中定义的get_chroma_client()函数获取HttpClient连接。4）app.py也通过HttpClient连接服务器。注意事项：绝对禁止在已有数据库路径上创建PersistentClient，已因此发生6次HNSW索引损坏；禁止停止服务器后重新启动，会创建新PersistentClient导致损坏；服务器进程应持续运行；构建脚本build_all_kb_v2.py必须在服务器启动后运行，通过HttpClient添加数据。",
     "expected_keywords": [
       "ChromaDB",
       "服务器模式",
@@ -1066,7 +1066,7 @@
     "query": "ChromaDB损坏的原因和解决方案是什么？",
     "category": "错误排查",
     "difficulty": "easy",
-    "expected_answer": "ChromaDB损坏的原因：在已有数据库路径上创建PersistentClient会导致HNSW索引大规模损坏，DeepRAG项目中已因此发生6次数据库损坏事故。包括使用chroma run直接在已有路径启动、脚本中创建PersistentClient、验证代码中创建PersistentClient等操作都会触发损坏。解决方案：唯一安全方案是使用服务器模式+HttpClient——先启动空数据库服务器（chroma run --path指定路径 --port 8000），所有代码通过get_chroma_client()获取HttpClient连接。禁止停止服务器后重新启动（会创建新PersistentClient损坏数据库）。旧数据库迁移到 d:\\文档\\ai提问相关\\哲思灵智\\垃圾桶\\。ChromaDB版本1.5.9。",
+    "expected_answer": "ChromaDB损坏的原因：在已有数据库路径上创建PersistentClient会导致HNSW索引大规模损坏，DeepRAG项目中已因此发生6次数据库损坏事故。包括使用chroma run直接在已有路径启动、脚本中创建PersistentClient、验证代码中创建PersistentClient等操作都会触发损坏。解决方案：唯一安全方案是使用服务器模式+HttpClient——先启动空数据库服务器（chroma run --path指定路径 --port 8000），所有代码通过get_chroma_client()获取HttpClient连接。禁止停止服务器后重新启动（会创建新PersistentClient损坏数据库）。旧数据库迁移到 ./data/chroma_db_archive/。ChromaDB版本1.5.9。",
     "expected_keywords": [
       "ChromaDB",
       "损坏",
@@ -1302,7 +1302,7 @@
     "query": "ChromaDB服务器停止后重启导致数据损坏的问题如何解决？",
     "category": "错误排查",
     "difficulty": "hard",
-    "expected_answer": "ChromaDB服务器停止后重启导致数据损坏的问题：当ChromaDB服务器进程被停止（如系统重启、手动kill进程）后重新启动时，chroma run命令会在已有数据库路径上创建新的服务器实例，这一过程可能触发PersistentClient逻辑，导致HNSW索引被覆盖或损坏。此外，如果服务器停止时有未完成的写入操作（HNSW索引未同步到磁盘），数据可能处于不一致状态，重启后索引损坏。解决方案：1）禁止停止服务器后重新启动——服务器进程应作为常驻服务运行，配置为系统服务自动启动。2）确保HNSW同步阈值设为50（hnsw:sync_threshold=50），使索引频繁同步到磁盘，减少未持久化数据。3）如必须重启，先确保所有写入操作完成，等待几秒让HNSW索引完成同步后再停止。4）旧数据库迁移——已损坏的数据库迁移到 d:\\文档\\ai提问相关\\哲思灵智\\垃圾桶\\，在新的空路径上重建。5）所有代码通过get_chroma_client()获取HttpClient连接，绝不使用PersistentClient。6）定期备份向量数据库到安全位置。",
+    "expected_answer": "ChromaDB服务器停止后重启导致数据损坏的问题：当ChromaDB服务器进程被停止（如系统重启、手动kill进程）后重新启动时，chroma run命令会在已有数据库路径上创建新的服务器实例，这一过程可能触发PersistentClient逻辑，导致HNSW索引被覆盖或损坏。此外，如果服务器停止时有未完成的写入操作（HNSW索引未同步到磁盘），数据可能处于不一致状态，重启后索引损坏。解决方案：1）禁止停止服务器后重新启动——服务器进程应作为常驻服务运行，配置为系统服务自动启动。2）确保HNSW同步阈值设为50（hnsw:sync_threshold=50），使索引频繁同步到磁盘，减少未持久化数据。3）如必须重启，先确保所有写入操作完成，等待几秒让HNSW索引完成同步后再停止。4）旧数据库迁移——已损坏的数据库迁移到 ./data/chroma_db_archive/，在新的空路径上重建。5）所有代码通过get_chroma_client()获取HttpClient连接，绝不使用PersistentClient。6）定期备份向量数据库到安全位置。",
     "expected_keywords": [
       "ChromaDB",
       "服务器",

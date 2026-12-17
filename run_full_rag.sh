@@ -31,7 +31,7 @@ case $choice in
         echo ""
         echo "📁 索引 docs 目录..."
         conda run -n gpu_env python src/local_document_rag.py index \
-            --dir "D:\文档\ai提问相关\工作\docs" \
+            --dir "${RAG_DOCS_DIR:-./docs}" \
             --chunk-size 500 \
             --hot-capacity 1000
         ;;
@@ -39,7 +39,7 @@ case $choice in
         echo ""
         echo "📁 索引全量目录（预计 10-20 分钟）..."
         conda run -n gpu_env python src/local_document_rag.py index \
-            --dir "D:\文档\ai提问相关" \
+            --dir "${RAG_WORKSPACE_DIR:-.}" \
             --chunk-size 500 \
             --hot-capacity 10000
         ;;

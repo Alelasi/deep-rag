@@ -1,7 +1,7 @@
 """知识库索引脚本 — 扫描 .md 文件并索引到 ChromaDB
 
 功能：
-1. 扫描心理人际目录和哲思灵智目录下的所有 .md 文件
+1. 扫描领域知识库与通用文档目录下的所有 .md 文件
 2. 使用 RecursiveCharacterTextSplitter 分片 (chunk_size=800, overlap=200)
 3. 存入 ChromaDB 的两个 collection：psychology_kb / general_kb
 4. 支持增量更新（已索引的文件路径跳过）
@@ -41,9 +41,9 @@ from src.config import EMBEDDING_MODEL, DEVICE
 
 # ============ 配置 ============
 
-# 待索引的目录
-PSYCHOLOGY_DIR = r"d:\文档\ai提问相关\心理人际"
-GENERAL_DIR = r"d:\文档\ai提问相关\哲思灵智\rag-docs\converted"
+# 待索引的目录（可通过环境变量覆盖）
+PSYCHOLOGY_DIR = os.getenv("PROJ_PSYCHOLOGY_DIR", str(PROJECT_ROOT / "data" / "psychology"))
+GENERAL_DIR = os.getenv("PROJ_GENERAL_DIR", str(PROJECT_ROOT / "data" / "sample_docs"))
 
 # 排除的目录名（不扫描这些目录下的文件）
 EXCLUDE_DIRS = {
@@ -275,9 +275,9 @@ def main():
 
     total_start = time.time()
 
-    # ========== 1. 索引心理人际目录 -> psychology_kb ==========
+    # ========== 1. 索引领域知识库 -> psychology_kb ==========
     print(f"\n{'#' * 60}")
-    print("#  [1/2] 心理人际知识库 (psychology_kb)")
+    print("#  [1/2] 领域知识库 (psychology_kb)")
     print(f"{'#' * 60}")
 
     psych_indexer = Indexer(collection_name="psychology_kb")
@@ -285,9 +285,9 @@ def main():
         psych_indexer, PSYCHOLOGY_DIR, "psychology_kb"
     )
 
-    # ========== 2. 索引哲思灵智目录 -> general_kb ==========
+    # ========== 2. 索引通用知识库 -> general_kb ==========
     print(f"\n{'#' * 60}")
-    print("#  [2/2] 哲思灵智知识库 (general_kb)")
+    print("#  [2/2] 通用知识库 (general_kb)")
     print(f"{'#' * 60}")
 
     general_indexer = Indexer(collection_name="general_kb")
@@ -300,12 +300,12 @@ def main():
     print(f"\n{'=' * 60}")
     print("  索引完成汇总")
     print(f"{'=' * 60}")
-    print(f"  心理人际 (psychology_kb):")
+    print(f"  领域知识库 (psychology_kb):")
     print(f"    新索引文件:   {psych_stats['indexed_files']}")
     print(f"    跳过文件:     {psych_stats['skipped_files']}")
     print(f"    总分片数:     {psych_stats['total_chunks']}")
     print(f"    错误数:       {psych_stats['errors']}")
-    print(f"  哲思灵智 (general_kb):")
+    print(f"  通用知识库 (general_kb):")
     print(f"    新索引文件:   {general_stats['indexed_files']}")
     print(f"    跳过文件:     {general_stats['skipped_files']}")
     print(f"    总分片数:     {general_stats['total_chunks']}")

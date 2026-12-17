@@ -27,8 +27,7 @@
           ——间隔按各家的实际限流反推
         · 失败题计入总分分母——跑不通本身就是模型在该环境下的真实表现
 
-⚠️ LOCK 与日志写在 `D:\\文档\\ai提问相关\\哲思灵智\\` 下（不是项目内）。
-   这是历史遗留的绝对路径，换机器/换目录会失效；启动时留意锁文件是否存在。
+⚠️ LOCK 与日志默认写在 `temp/` 下（可通过 BENCH_LOCK_FILE / BENCH_LOG_FILE 覆盖）。
 """
 from __future__ import annotations
 
@@ -44,8 +43,8 @@ import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-LOCK = Path(r"D:\文档\ai提问相关\哲思灵智\free_model_bench.lock")
-LOG = Path(r"D:\文档\ai提问相关\哲思灵智\free_model_bench_v3.log")
+LOCK = Path(os.getenv("BENCH_LOCK_FILE", str(ROOT / "temp" / "free_model_bench.lock")))
+LOG = Path(os.getenv("BENCH_LOG_FILE", str(ROOT / "temp" / "free_model_bench_v3.log")))
 OUT_MD = ROOT / "docs" / "free_model_benchmark_report_v3.md"
 OUT_JSON = ROOT / "docs" / "free_model_benchmark_data_v3.json"
 

@@ -1,6 +1,6 @@
 # 大模型部署框架评测对比报告
 
-> 面试要点（04-20 部署框架）：vLLM/SGLang/TGI/llama.cpp各有侧重，选型要看场景
+> 核心设计要点（04-20 部署框架）：vLLM/SGLang/TGI/llama.cpp各有侧重，选型要看场景
 
 ## 1. 框架概览
 
@@ -67,7 +67,7 @@
 2. **Agent场景**：优先评估SGLang（RadixAttention）
 3. **边缘部署**：保留llama.cpp/Ollama
 
-## 5. 面试回答要点
+## 5. 核心技术要点
 
 ### 5.1 核心区别
 - **vLLM**：PagedAttention（虚拟内存灵感）+ Continuous Batching

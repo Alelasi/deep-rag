@@ -195,7 +195,7 @@ export PGVECTOR_PASSWORD=your_password
 
 ---
 
-##  面试亮点
+##  核心技术亮点
 
 ### 1. 多向量数据库支持
 
@@ -272,4 +272,4 @@ export PGVECTOR_PASSWORD=your_password
 ---
 
 **最后更新**：2026-05-26
-**作者**：wzy
+**维护者**：Alelasi

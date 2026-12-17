@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""为 D:\\文档\\ai提问相关 下各一级项目构建独立 Chroma 集合
+"""为多项目工作区构建独立 Chroma 集合
 
 数据库中心（服务器数据目录）：
-  D:\\文档\\ai提问相关\\哲思灵智\\向量数据库
+  ./chroma_center_db（可通过 CHROMA_CENTER_PATH 覆盖）
 
 安全红线：
   - 禁止 PersistentClient 直连已有库
@@ -11,7 +11,7 @@
 
 用法：
   # 终端1
-  chroma run --path "D:/文档/ai提问相关/哲思灵智/向量数据库" --port 8000
+  chroma run --path "./chroma_center_db" --port 8000
   # 终端2
   cd deep-rag
   .venv/Scripts/python.exe scripts/build_all_projects_kb.py
@@ -68,64 +68,64 @@ os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-# 向量库中心（与 CLAUDE / start_deeprag.bat 一致）
+# 向量库中心（可通过环境变量覆盖）
 CENTER_DB = Path(os.getenv(
     "CHROMA_CENTER_PATH",
-    r"D:\文档\ai提问相关\哲思灵智\向量数据库",
+    str(ROOT / "chroma_center_db"),
 ))
 CHROMA_HOST = os.getenv("CHROMA_SERVER_HOST", "localhost")
 CHROMA_PORT = int(os.getenv("CHROMA_SERVER_PORT", "8000"))
 
-# 一级项目 → collection 名 + 源根
+# 一级项目 → collection 名 + 源根（可通过环境变量覆盖本地路径）
 # 注释率：配置即文档
 PROJECTS = {
     "work": {
-        "path": r"D:\文档\ai提问相关\工作",
+        "path": os.getenv("PROJ_WORK_DIR", str(ROOT.parent)),
         "collection": "proj_work",
-        "desc": "工作区：deep-rag/docs/简历/面试等",
+        "desc": "工作区文档与工程资料",
     },
     "thesis": {
-        "path": r"D:\文档\ai提问相关\论文",
+        "path": os.getenv("PROJ_THESIS_DIR", str(ROOT / "data" / "thesis")),
         "collection": "proj_thesis",
-        "desc": "毕业论文相关",
+        "desc": "论文与技术资料",
     },
     "psychology": {
-        "path": r"D:\文档\ai提问相关\心理人际",
+        "path": os.getenv("PROJ_PSYCHOLOGY_DIR", str(ROOT / "data" / "psychology")),
         "collection": "proj_psychology",
-        "desc": "心理人际资料",
+        "desc": "领域知识资料",
     },
     "social": {
-        "path": r"D:\文档\ai提问相关\社科",
+        "path": os.getenv("PROJ_SOCIAL_DIR", str(ROOT / "data" / "social")),
         "collection": "proj_social",
         "desc": "社科资料",
     },
     "ideas": {
-        "path": r"D:\文档\ai提问相关\奇思妙想",
+        "path": os.getenv("PROJ_IDEAS_DIR", str(ROOT / "data" / "ideas")),
         "collection": "proj_ideas",
-        "desc": "奇思妙想",
+        "desc": "研究笔记",
     },
     "assistant": {
-        "path": r"D:\文档\ai提问相关\助理",
+        "path": os.getenv("PROJ_ASSISTANT_DIR", str(ROOT / "data" / "assistant")),
         "collection": "proj_assistant",
-        "desc": "助理项目",
+        "desc": "辅助工具资料",
     },
     "tools": {
-        "path": r"D:\文档\ai提问相关\工具",
+        "path": os.getenv("PROJ_TOOLS_DIR", str(ROOT / "data" / "tools")),
         "collection": "proj_tools",
         "desc": "工具脚本与资料",
     },
     "worklog": {
-        "path": r"D:\文档\ai提问相关\工作日志",
+        "path": os.getenv("PROJ_WORKLOG_DIR", str(ROOT / "data" / "worklog")),
         "collection": "proj_worklog",
         "desc": "工作日志",
     },
     "zhesi": {
-        "path": r"D:\文档\ai提问相关\哲思灵智",
+        "path": os.getenv("PROJ_ZHESI_DIR", str(ROOT / "data" / "general")),
         "collection": "proj_zhesi",
-        "desc": "哲思灵智书籍与 rag-docs（不含向量库本体）",
+        "desc": "通用文档库（不含向量库本体）",
     },
     "api_router": {
-        "path": r"D:\文档\ai提问相关\api-router-ui",
+        "path": os.getenv("PROJ_API_ROUTER_DIR", str(ROOT / "data" / "api_router")),
         "collection": "proj_api_router",
         "desc": "api-router-ui",
     },
@@ -349,7 +349,7 @@ def index_project(client, embedder, key: str, cfg: dict, force: bool) -> dict:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="多项目向量库构建（中心=哲思灵智）")
+    parser = argparse.ArgumentParser(description="多项目向量库构建")
     parser.add_argument("--project", choices=list(PROJECTS.keys()) + ["all"], default="all")
     parser.add_argument("--force", action="store_true", help="删除后重建集合")
     parser.add_argument("--dry-run", action="store_true", help="只列计划不写入")

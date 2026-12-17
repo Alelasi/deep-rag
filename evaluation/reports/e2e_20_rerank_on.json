@@ -5,7 +5,7 @@
   "accuracy": 0.6,
   "no_knowledge_rate": 0.2,
   "mock_web_rate": 0.0,
-  "note": "启发式关键词命中，非官方 RAGAS；勿直接写成简历 95%",
+  "note": "启发式关键词命中，非官方 RAGAS；勿当作通用 95% SLA 引用",
   "cases": [
     {
       "id": "e2e_01",

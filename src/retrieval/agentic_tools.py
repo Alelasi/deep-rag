@@ -153,7 +153,7 @@ class GraphSearchTool(RetrievalTool):
     """图检索工具（NetworkX实现，无需Neo4j）
 
     用轻量级NetworkX有向图替代Neo4j，数据持久化到pickle文件。
-    适合毕设/个人项目，零基础设施成本。
+    适合开源实验或轻量项目，零基础设施成本。
 
     场景：
     - 用户问"Spring Security 的认证流程和 WebFlux 有什么关系？"

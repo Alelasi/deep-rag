@@ -24,15 +24,15 @@ PROJECT_COLLECTIONS: Dict[str, str] = {
 
 # 展示名（中文）
 PROJECT_LABELS: Dict[str, str] = {
-    "work": "工作区",
-    "thesis": "论文",
-    "psychology": "心理人际",
-    "social": "社科",
-    "ideas": "奇思妙想",
-    "assistant": "助理",
-    "tools": "工具",
-    "worklog": "工作日志",
-    "zhesi": "哲思灵智",
+    "work": "工程文档",
+    "thesis": "论文资料",
+    "psychology": "领域知识库",
+    "social": "社科资料",
+    "ideas": "研究笔记",
+    "assistant": "工具文档",
+    "tools": "脚本工具",
+    "worklog": "运行日志",
+    "zhesi": "通用文档库",
     "api_router": "api-router-ui",
 }
 

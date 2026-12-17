@@ -1,6 +1,6 @@
 # MoE模型优化指南
 
-> 面试要点（04-19 MoE）：总参数大但激活参数小，Router决定token去哪个专家
+> 核心设计要点（04-19 MoE）：总参数大但激活参数小，Router决定token去哪个专家
 
 ## 1. MoE核心概念
 
@@ -86,7 +86,7 @@ export OLLAMA_FLASH_ATTENTION=1
 ollama serve
 ```
 
-## 5. 面试回答要点
+## 5. 核心技术要点
 
 ### 5.1 MoE核心思想
 "MoE把Transformer的FFN层替换为N个并行的专家网络，加一个Router选Top-K个来处理每个token。最关键的设计哲学是**总参数 vs 激活参数解耦**：训练时学N倍知识，推理时只用K/N的算力。"

@@ -1,5 +1,5 @@
 # Streamlit Community Cloud 部署依赖（slim）
-# 用途：简历演示站，只装“点开能问答”需要的那部分。
+# 用途：云端只读演示站，只装“点开能问答”需要的那部分。
 # 用法：share.streamlit.io → Advanced settings → Requirements file 填 requirements-cloud.txt
 # 本地开发仍用 requirements.txt（含 dev 工具、chromadb、ollama 后端）。
 # 版本按下本机 .venv 实测锁定（2026-12-06），避免云端解析到新大版本后行为漂移。

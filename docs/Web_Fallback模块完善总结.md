@@ -146,7 +146,7 @@ if all(doc["grade"] == "irrelevant" for doc in graded_docs):
 
 ---
 
-##  面试亮点
+##  核心技术亮点
 
 ### Q1：如何处理知识库无答案的情况？
 
@@ -250,4 +250,4 @@ tests/test_web_fallback.py::TestWebFallback::test_long_query PASSED
 ---
 
 **最后更新**：2026-05-27 00:15
-**作者**：wzy
+**维护者**：Alelasi

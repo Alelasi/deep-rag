@@ -705,8 +705,7 @@ pytest tests/ --cov=src --cov-report=html
   （此前它们「无断言 + return 值」，pytest 丢弃返回值：怎么跑都报通过）。
   判据接上后，本机实测 `tests/test_app_features.py` 为 **7 通过 / 4 失败**
   （失败的 4 个都依赖 Qdrant / LLM，属环境依赖）。
-  **在全量重测完成前，427 这个数不再代表当前代码**，详见
-  [工作日志_20260924](docs/工作日志_20260924_测试判据修复.md)。
+  **在全量重测完成前，427 这个数不再代表当前代码**（2026-09-24 已补全 24 个空判据用例的真实断言）。
 - **2026-12-10 离线筛选结果**：`pytest -m "not requires_internet and not L2 and not L3 and not ui"` 得 **335 passed / 18 skipped / 0 failures / 0 errors**，共 353 例、50.015 秒。JUnit suite timestamp 为 16:06:01+08:00，工件 `temp/_cruise1550_l1.xml`。18 个跳过含环境依赖 13 个、硬编码演示模拟 5 个；此筛选与 `-m L1` 不同，不能称全量已通过。
 - **历史 L1 离线层口径**：`python -m pytest -m L1` 实测 **328 passed / 4 skipped / 188 deselected**（2026-11-22 禁网哨兵启用，exit=0，证据见 [style_audit_2026-11-22](docs/style_audit_2026-11-22.md)）。此为 L1 子集口径；L2/L3（188 个）依赖外部服务，全量套件重测仍待做。
 -  **安全**：沙箱隔离 + Prompt 注入防护 + 审计日志

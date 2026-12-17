@@ -611,7 +611,7 @@ OLLAMA_KEEP_ALIVE=5m
 
 3. **SGLang 的特殊价值**：如果项目未来以多轮对话为主要交互模式（大量请求共享 system prompt），SGLang 的 RadixAttention 比纯 vLLM 更有优势。
 
-4. **面试知识点覆盖**：本文档覆盖了 vLLM PagedAttention 原理、SGLang RadixAttention 原理、连续批处理、Tensor Parallelism、KV Cache 内存管理等面试核心知识点，满足 P3-3 计划要求。
+4. **技术评审知识点覆盖**：本文档覆盖了 vLLM PagedAttention 原理、SGLang RadixAttention 原理、连续批处理、Tensor Parallelism、KV Cache 内存管理等核心技术知识点，满足 P3-3 计划要求。
 
 ---
 

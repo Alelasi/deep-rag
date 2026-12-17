@@ -11,7 +11,7 @@
 >    `tests/test_quick_validation.py` 的 `test_gpu_speedup_quick()` 里写着
 >    `cpu_time = 13.2  # 秒（模拟）` / `gpu_time = 0.2  # 秒（模拟）` ——
 >    **与本文引用的 13.2 / 0.2 逐位相同**。
-> 3. 因此本文（以及面试预演里那句「是的，是实测数据」）**无法成立**。
+> 3. 因此本文（以及技术问答记录里那句「是的，是实测数据」）**无法成立**。
 >
 > **处置**：本文原样保留作为记录；**「66x」与「13.2s / 0.2s」不得对外引用**。
 > 若确实测过 GPU 加速，需要补一份可复现的基准脚本 + 原始输出。
@@ -248,7 +248,7 @@ embedder = GPUEmbedder(batch_size=64)
 ### 运行基准测试
 
 ```bash
-cd D:\文档\ai提问相关\工作\deep-rag
+cd deep-rag
 python src/retrieval/gpu_accelerator.py benchmark
 ```
 
@@ -339,8 +339,8 @@ pip install torch --index-url https://download.pytorch.org/whl/cu118
 
 ##  参考资料
 
-### 助理项目 GPU 方案
-- 文档：`D:\文档\ai提问相关\助理\docs\RAG系统GPU优化方案.md`
+### 关联模块 GPU 优化参考
+- 文档：`./docs/GPU加速方案.md`（参考归档）
 - 实测数据：72,699 个文档，索引构建 25 分钟 → 2-3 分钟（8-12x 加速）
 - 检索速度：2-3 秒 → <0.1 秒（20-30x 加速）
 
