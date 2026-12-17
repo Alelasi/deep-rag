@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>LLM 裁判三栏人机校准与规则门控台 · 王振懿</title>
+<title>LLM 裁判三栏人机校准与规则门控台 · Alelasi</title>
 <link rel="icon" href="data:," />
 <style>
   :root {
@@ -220,7 +220,7 @@
     <div class="kpi">
       <div class="lbl">Cohen's κ 校准系数</div>
       <div class="val" id="k-kappa">—</div>
-      <div class="sub">参考百度质效交叉标注口径（≥0.80 高一致）</div>
+      <div class="sub">交叉标注一致率参考线（≥0.80 高一致）</div>
     </div>
     <div class="kpi">
       <div class="lbl">模型漏放坏例 (FN)</div>
@@ -487,7 +487,7 @@ const PIPELINES = [
   { name: "混合门控（前置+模型+代码兜底）", fnr: 0.0, badAcc: 100.0, lat: 45.5, cost1k: "¥0.42" }
 ];
 
-const STORE_KEY = "wzy_judgebuddy_labels_v1";
+const STORE_KEY = "pm_judgebuddy_labels_v1";
 let humanLabels = {};
 try {
   humanLabels = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");

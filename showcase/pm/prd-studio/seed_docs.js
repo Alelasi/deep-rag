@@ -4,7 +4,7 @@ window.SEED_DOCS = {
     "meta": {
       "project": "DeepRAG · 成本与缓存命中率仪表盘 PRD",
       "status": "设计完成（待接入真实埋点）",
-      "author": "王振懿",
+      "author": "Alelasi",
       "created": "2026-09-16",
       "updated": "2026-12-16"
     },
@@ -73,8 +73,8 @@ window.SEED_DOCS = {
         { "claim": "使用者能在 30 秒内找出最高成本意图并给出优化动作", "how": "原型可用性任务测试", "metric": "任务完成时间与正确率", "threshold": "5 人中至少 4 人在 30 秒内找对", "status": "未开始" }
       ],
       "roadmap": [
-        { "when": "Now", "item": "可交互原型与 4 视图演练台公开展示", "owner": "王振懿", "metric": "GitHub Pages 免登录可访问", "window": "已完成" },
-        { "when": "Next", "item": "补齐 Token 日志表的 L1 意图标签外键", "owner": "王振懿", "metric": "日志字段覆盖率 100%", "window": "二期迭代" }
+        { "when": "Now", "item": "可交互原型与 4 视图演练台公开展示", "owner": "PM Owner", "metric": "GitHub Pages 免登录可访问", "window": "已完成" },
+        { "when": "Next", "item": "补齐 Token 日志表的 L1 意图标签外键", "owner": "PM Owner", "metric": "日志字段覆盖率 100%", "window": "二期迭代" }
       ],
       "retro": {
         "result": "已完成 PRD 定稿与可点击 HTML 原型，尚未接入真实生产日志流",
@@ -114,13 +114,13 @@ window.SEED_DOCS = {
     "meta": {
       "project": "IoT-AI 对话质效与安全边界评测台 PRD",
       "status": "核心代码与 12 题消融已完成",
-      "author": "王振懿",
+      "author": "Alelasi",
       "created": "2026-12-10",
       "updated": "2026-12-16"
     },
     "sections": {
       "positioning": "为智能硬件与物联网对话产品的质效评测人员，在批量回归测试及上线门禁评审场景下，提供低误杀（FPR=0）、零漏放（FNR=0）且 Badcase 检出率稳定的混合门控评测工作台，解决纯小模型裁判在扣分与定性间自相矛盾及字符限制数不准的问题。",
-      "whynow": "为什么是我们：结合本科毕设物联网入侵检测混淆矩阵经验（FPR/FNR 权衡）与企业 8.5 个月智能音箱/车机质效评测经验（5 类意图与 Badcase 四分法），能直接把两套方法合入不足 300 行的可读工作流。\n为什么是现在：轻量级免费模型作为自动化裁判（LLM-as-a-Judge）时容易在边界条件漏判，必须配确定性前后置门控才能作为质量门禁。",
+      "whynow": "为什么是我们：结合安全评估混淆矩阵方法（FPR/FNR 权衡）与对话质效评测工程经验（5 类意图与 Badcase 四分法），能直接把两套方法合入不足 300 行的可读工作流。\n为什么是现在：轻量级免费模型作为自动化裁判（LLM-as-a-Judge）时容易在边界条件漏判，必须配确定性前后置门控才能作为质量门禁。",
       "competitors": [
         {
           "name": "纯正则关键词拦截脚本",
@@ -178,8 +178,8 @@ window.SEED_DOCS = {
         { "claim": "混合门控在同批样本上稳定优于纯小模型无门控基线", "how": "四路对照跑分", "metric": "Badcase 二分类与四分法准确率", "threshold": "二分类 ≥0.95 且 FPR/FNR=0", "status": "已证实" }
       ],
       "roadmap": [
-        { "when": "Now", "item": "完成 5 条 L1 单测、12 题四路实测与 Dify 5 节点画布验证", "owner": "王振懿", "metric": "Badcase 1.0000 / FPR=0", "window": "已完成" },
-        { "when": "Next", "item": "扩充至 100+ 脱敏对话样本复验泛化性", "owner": "王振懿", "metric": "千题级耗时与错误归因分布", "window": "后续迭代" }
+        { "when": "Now", "item": "完成 5 条 L1 单测、12 题四路实测与 Dify 5 节点画布验证", "owner": "PM Owner", "metric": "Badcase 1.0000 / FPR=0", "window": "已完成" },
+        { "when": "Next", "item": "扩充至 100+ 脱敏对话样本复验泛化性", "owner": "PM Owner", "metric": "千题级耗时与错误归因分布", "window": "后续迭代" }
       ],
       "retro": {
         "result": "已完成三模式脚本、5 条单测、Dify 画布验证与 12 题四路对比报告",
