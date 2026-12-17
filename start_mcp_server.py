@@ -16,9 +16,9 @@
       }
     }
 
-面试要点：
-- MCP Server支持stdio和Streamable HTTP两种传输方式
-- 本脚本默认使用stdio模式
+传输说明：
+- MCP Server 支持 stdio 和 Streamable HTTP 两种传输方式
+- 本脚本默认使用 stdio 模式
 """
 import sys
 import logging

@@ -17,7 +17,7 @@
 | API 鉴权/限流/审计 | `src/security/*` + `scripts/api.py` |
 | 健康检查 | `GET /health` `/ready` `/metrics` |
 
-## 简历表述
+## 对外能力口径
 
 ✅「实现进程内熔断与上游不可用降级模板；多模型 fallback 与 API 限流分离」  
 ❌「三层降级已保证 99.5% 生产可用性」（无压测与生产证据，勿写）

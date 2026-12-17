@@ -177,16 +177,16 @@
   <aside class="sidebar">
     <div class="brand">
       AI 质效与成本原型台
-      <small>Alelasi · 产品作品集可交互原型</small>
+      <small>DeepRAG 配套交互原型台</small>
       <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;">
-        <a href="index.html" style="color:#93c5fd;font-size:12px;text-decoration:none;border:1px solid rgba(147,197,253,0.35);padding:3px 8px;border-radius:6px;">← 作品集首页</a>
+        <a href="index.html" style="color:#93c5fd;font-size:12px;text-decoration:none;border:1px solid rgba(147,197,253,0.35);padding:3px 8px;border-radius:6px;">← 实验台首页</a>
         <a href="prd-studio/index.html" style="color:#cbd5e1;font-size:12px;text-decoration:none;border:1px solid rgba(255,255,255,0.2);padding:3px 8px;border-radius:6px;">PM 工作台</a>
       </div>
     </div>
     <button class="nav-btn active" onclick="switchView('v-cost', this)">1. 成本与缓存仪表盘（PRD 原型）</button>
     <button class="nav-btn" onclick="switchView('v-workflow', this)">2. 质效评测工作流演练台（Dify）</button>
     <button class="nav-btn" onclick="switchView('v-eval', this)">3. DeepRAG US-3/US-4 实测看板</button>
-    <button class="nav-btn" onclick="switchView('v-modao', this)">4. 墨刀 4 页高保真临摹指引</button>
+    <button class="nav-btn" onclick="switchView('v-modao', this)">4. 4 页高保真线框结构设计</button>
     <div class="sidebar-note">
       <div><strong>原型性质说明：</strong></div>
       <div>视图 1、2 为交互原型演示数据；视图 3 展示 2026-12-10 DeepRAG 真实代码实测读数（见 us3_us4_eval_20261210.json）。</div>
@@ -313,7 +313,7 @@
         <span class="pill pill-ok">真实代码运行 · 拒绝虚标</span>
       </div>
       <div class="banner">
-        数据来源：<code>deep-rag/evaluation/reports/us3_us4_eval_20261210.json</code>（2026-12-10 20:17 实跑，Qdrant 6335 未启动、默认离线配置）。主动暴露发现的缺陷与漏检，作为面试复盘核心素材。
+        数据来源：<code>deep-rag/evaluation/reports/us3_us4_eval_20261210.json</code>（2026-12-10 20:17 实跑，Qdrant 6335 未启动、默认离线配置）。公开记录测试暴露的缺陷与漏检，用于驱动规则收敛与回归修复。
       </div>
 
       <div class="card">
@@ -372,14 +372,14 @@
       </div>
     </section>
 
-    <!-- 视图 4：墨刀 4 页高保真临摹指引 -->
+    <!-- 视图 4：4 页线框信息架构设计 -->
     <section id="v-modao" class="view">
       <div class="topbar">
-        <h1>墨刀 4 页高保真原型快速临摹清单（约 1 小时出链接）</h1>
-        <span class="pill pill-blue">适配 93% AI 产品 JD 硬要求</span>
+        <h1>4 页高保真交互线框结构与流转规范</h1>
+        <span class="pill pill-blue">信息架构设计稿</span>
       </div>
       <div class="card">
-        <h3>操作步骤：打开 <code>modao.cc</code>（免费版支持 3 个项目）按以下 4 页结构搭建</h3>
+        <h3>页面流转结构（Page 1 → Page 4 交互跳转规范）</h3>
         <table>
           <tr><th>页面序号</th><th>页面名称</th><th>必须放上去的元件</th><th>点击跳转交互</th></tr>
           <tr>
@@ -408,7 +408,7 @@
           </tr>
         </table>
         <p style="font-size:13px; color:var(--muted); margin-top:12px;">
-          提示：也可以直接将本 HTML 原型中的视图 1–3 在浏览器全屏截图，贴入墨刀或 PRD 文档的「交互示意图」章节，面试时发墨刀分享链接或现场打开本 HTML 演示均可。
+          以上 4 页交互逻辑与视图 1–3 一一对应，便于设计评审与研发按状态流转拆解任务。
         </p>
       </div>
     </section>

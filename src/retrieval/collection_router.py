@@ -28,7 +28,7 @@ DOMAIN_KEYWORDS = {
         "tp", "fp", "fn", "tn", "分类", "评估",
     ],
     "work": [
-        "deeprag", "rag", "langchain", "langgraph", "求职", "简历", "面试",
+        "deeprag", "rag", "langchain", "langgraph", "文档", "架构", "评测",
         "agent", "向量库", "chroma", "qdrant", "ollama",
     ],
     "social": [

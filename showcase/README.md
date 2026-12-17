@@ -1,6 +1,6 @@
 # DeepRAG Showcase
 
-技术作品集展示网站，部署到 GitHub Pages。
+项目架构与交互实验展示站，部署到 GitHub Pages。
 
 ## 目录结构
 

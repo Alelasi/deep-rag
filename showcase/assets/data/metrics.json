@@ -5,7 +5,7 @@
     "package_version": "0.2.9",
     "tagline": "Agentic RAG 技术文档问答系统",
     "description": "基于 LangGraph 的自纠错 RAG：混合检索 + Corrective RAG + 可选 Self-RAG 闭环（默认关）",
-    "positioning": "个人项目 / 本科毕业设计展示 —— 无真实用户、未上生产"
+    "positioning": "开源实验项目 —— 无生产用户、未上生产"
   },
   "evaluation_results": {
     "source": "evaluation/reports/e2e_20_20260722_qdrant_up.json · multidim_latest.json · docs/审计真相表_P0.md",
