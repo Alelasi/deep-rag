@@ -25,41 +25,28 @@ jobs:
             echo "跳过：没有配置仓库 Variables 里的 STREAMLIT_APP_URL"
             exit 0
           fi
-          fail=0
-          for path in "/" "/_stcore/health"; do
-            # 只有 2xx 才算真正打通；303 指向 share.streamlit.io 鉴权墙说明应用 Private/未开放，
-            # 必须算失败，否则定时任务每次 success 却从没唤醒过应用。
-            out=$(curl -s -o /dev/null -w "%{http_code} %{redirect_url}" -m 90 --retry 2 --retry-delay 15 "$APP_URL$path" || echo "000 -")
-            out=$(printf '%s\n' "$out" | head -n 1)
-            code=${out%% *}
-            redirect=${out#* }
-            echo "$path -> HTTP $code redirect=$redirect"
-            case "$code" in
-              2*)
-                ;;
-              303)
-                case "$redirect" in
-                  *share.streamlit.io/-/auth/*|*/-/login*)
-                    echo "::warning::App redirected to Streamlit login (Private/Auth wall)"
-                    fail=$((fail+1))
-                    ;;
-                  *)
-                    echo "::warning::$path redirected to unexpected target: $redirect"
-                    fail=$((fail+1))
-                    ;;
-                esac
-                ;;
-              3*)
-                echo "::warning::$path returned unexpected redirect HTTP $code -> $redirect"
-                fail=$((fail+1))
-                ;;
-              *)
-                fail=$((fail+1))
-                ;;
-            esac
-          done
-          if [ "$fail" -ge 1 ]; then
-            echo "::error::演示站未真正打通（非 2xx 或落在鉴权墙），保活不能算成功，检查 Streamlit 控制台与 Public 设置"
+          # Streamlit Cloud 公开应用对首次无 Cookie 请求会先返回 303 到
+          # share.streamlit.io/-/auth/app 完成匿名会话握手后再 303 回到应用 200。
+          # 必须带 -L 与 cookie jar (-c / -b) 才能真正打穿到应用后端，否则保活请求
+          # 停在网关第一跳，应用仍会在 12 小时后休眠。
+          cj="/tmp/streamlit_cookies.txt"
+          rm -f "$cj"
+          body_root="/tmp/streamlit_root.html"
+          code_root=$(curl -sL -c "$cj" -b "$cj" -o "$body_root" -w "%{http_code}" -m 90 --retry 2 --retry-delay 15 "$APP_URL/" || echo "000")
+          echo "/ (with cookie follow) -> HTTP $code_root"
+          if [ "$code_root" != "200" ]; then
+            echo "::error::/ 返回 HTTP $code_root（非 200），可能处于 Private 登录墙或服务异常"
+            exit 1
+          fi
+          if grep -qiE "get this app back up|has gone to sleep|Sign in with" "$body_root"; then
+            echo "::error::页面包含休眠或登录拦截提示，应用未处于可用唤醒态"
+            exit 1
+          fi
+          body_hz=$(curl -sL -c "$cj" -b "$cj" -m 45 --retry 2 --retry-delay 10 "$APP_URL/healthz" || true)
+          code_hz=$(curl -sL -c "$cj" -b "$cj" -o /dev/null -w "%{http_code}" -m 45 "$APP_URL/healthz" || echo "000")
+          echo "/healthz -> HTTP $code_hz body=$body_hz"
+          if [ "$code_hz" != "200" ] || ! printf '%s' "$body_hz" | grep -q '"ok"'; then
+            echo "::error::/healthz 未返回 200 ok，容器后端未真正唤醒"
             exit 1
           fi
 
