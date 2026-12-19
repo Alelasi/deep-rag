@@ -1,0 +1,61 @@
+# Render Blueprint — DeepRAG API + 原生零 emoji frontend/（Free 512MB 方案）
+# 控制台导入：Render Dashboard -> New -> Blueprint -> 选择 Alelasi/deep-rag
+# 部署完成后在 Render Environment 补齐下面 sync: false 的私密变量（密钥不入库）。
+#
+# 重要提醒（向量维度一致性）：
+#   - 若复用既有 768 维 Qdrant Cloud 集合（bge-base-zh-v1.5 建库），EMBEDDING_MODEL 需用 768 维模型
+#     （如 netease-youdao/bce-embedding-base_v1，先在 SiliconFlow 控制台核实免费额度）。
+#   - 若新建空集合推荐免费 1024 维 BAAI/bge-m3（需同步在重建集合时将 VectorParams.size 设为 1024，
+#     当前 src/retrieval/qdrant_retriever.py:21 硬编码 VECTOR_SIZE = 768）。
+
+services:
+  - type: web
+    name: deep-rag-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.api
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: DEEP_RAG_GPU_POLICY
+        value: prefer
+      - key: DEEP_RAG_LAZY_EMBED
+        value: "1"
+      - key: EMBEDDING_PROVIDER
+        value: api
+      - key: EMBEDDING_API_BASE
+        value: https://api.siliconflow.cn/v1
+      - key: EMBEDDING_MODEL
+        value: netease-youdao/bce-embedding-base_v1
+      - key: EMBEDDING_API_KEY
+        sync: false
+      - key: QDRANT_MODE
+        value: cloud
+      - key: QDRANT_CLOUD_URL
+        sync: false
+      - key: QDRANT_CLOUD_KEY
+        sync: false
+      - key: QDRANT_COLLECTION
+        value: general_kb
+      - key: VECTOR_DB
+        value: qdrant
+      - key: ENABLE_RERANKER
+        value: "false"
+      - key: ENABLE_SELF_RAG_LOOP
+        value: "false"
+      - key: USE_LLM_PIPELINE_NODES
+        value: "false"
+      # 默认智谱免费档 glm-4.5-flash；如改用硅基流动/OpenRouter 同步修改下方对应 key
+      - key: LLM_BACKEND
+        value: zhipu
+      - key: ZHIPU_API_KEY
+        sync: false
+      - key: SILICONFLOW_API_KEY
+        sync: false
+      - key: DEEP_RAG_API_KEY
+        sync: false
+      - key: LOG_LEVEL
+        value: INFO

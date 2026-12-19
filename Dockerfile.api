@@ -1,0 +1,44 @@
+# DeepRAG API + 原生 frontend/ 瘦身镜像（适用 Render Free 512MB RAM）
+# 与根目录重型 Dockerfile（含 streamlit / chromadb / 本地模型）隔离维护。
+# 用法：docker build -f Dockerfile.api -t deep-rag-api-slim .
+
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PORT=8000 \
+    DEEP_RAG_GPU_POLICY=prefer \
+    DEEP_RAG_LAZY_EMBED=1 \
+    EMBEDDING_PROVIDER=api
+
+WORKDIR /app
+
+# 只保留最小健康检查工具 curl，不装 gcc/g++（全部依赖均走 wheel）
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# 先安装依赖以复用 Docker 构建层缓存
+COPY requirements-api-slim.txt ./
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r requirements-api-slim.txt
+
+# 仅复制运行时需要的目录与文件，减小镜像体积与构建耗时
+COPY api.py pyproject.toml ./
+COPY src/ ./src/
+COPY scripts/__init__.py scripts/api.py ./scripts/
+COPY frontend/ ./frontend/
+COPY evaluation/ ./evaluation/
+
+# 创建非 root 运行用户
+RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
+USER appuser
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:${PORT:-8000}/health || exit 1
+
+# 单 worker 控内存，避免 512MB 实例多进程 OOM；同时托管 API 与 frontend/ 静态 SPA
+CMD ["sh", "-c", "uvicorn api:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]

@@ -429,14 +429,211 @@ section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked)
 .stButton > button {
   border-radius: 999px !important;
   border-color: var(--dr-line) !important;
-  transition: border-color .15s, background .15s !important;
+  background: var(--dr-surface-2) !important;
+  color: var(--dr-ink) !important;
+  transition: border-color .15s, background .15s, filter .15s !important;
 }
 .stButton > button:hover {
   border-color: var(--dr-accent) !important;
+  background: var(--dr-accent-soft) !important;
+}
+.stButton > button[kind="primary"],
+button[data-testid="stBaseButton-primary"],
+button[data-testid="stBaseButton-primaryFormSubmit"] {
+  background: var(--dr-accent) !important;
+  color: #0b1214 !important;
+  border-color: transparent !important;
+  font-weight: 600 !important;
+}
+.stButton > button[kind="primary"]:hover,
+button[data-testid="stBaseButton-primary"]:hover,
+button[data-testid="stBaseButton-primaryFormSubmit"]:hover {
+  filter: brightness(1.06) !important;
 }
 header[data-testid="stHeader"] {
   background: rgba(13, 15, 18, 0.55) !important;
   backdrop-filter: blur(8px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04) !important;
+}
+[data-testid="stDecoration"] {
+  display: none !important;
+}
+/* ── 抹平 Streamlit 1.4x–1.6x / BaseWeb 顽固默认框（对齐 frontend/style.css 玻璃拟态）── */
+/* 底部聊天输入条外层容器：去掉原生实色大底栏 */
+div[data-testid="stBottom"],
+div[data-testid="stBottom"] > div {
+  background: linear-gradient(180deg, rgba(13, 15, 18, 0) 0%, rgba(13, 15, 18, 0.88) 38%, rgba(13, 15, 18, 0.96) 100%) !important;
+  border-top: none !important;
+}
+div[data-testid="stBottomBlockContainer"] {
+  background: transparent !important;
+  padding-top: 0.5rem !important;
+  padding-bottom: 1.1rem !important;
+}
+div[data-testid="stChatInput"],
+div[data-testid="stChatInput"] > div,
+div[data-testid="stChatInput"] [data-baseweb="textarea"],
+div[data-testid="stChatInput"] [data-baseweb="base-input"] {
+  background: var(--dr-surface) !important;
+  border-radius: 18px !important;
+  box-shadow: none !important;
+}
+div[data-testid="stChatInput"] > div {
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  backdrop-filter: blur(18px) !important;
+  -webkit-backdrop-filter: blur(18px) !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.34) !important;
+  transition: border-color .16s, box-shadow .16s !important;
+}
+div[data-testid="stChatInput"] > div:focus-within {
+  border-color: var(--dr-accent) !important;
+  box-shadow: 0 0 0 3px var(--dr-accent-soft), 0 14px 36px rgba(0, 0, 0, 0.36) !important;
+}
+div[data-testid="stChatInput"] [data-baseweb="textarea"],
+div[data-testid="stChatInput"] [data-baseweb="base-input"] {
+  border: none !important;
+  background: transparent !important;
+}
+div[data-testid="stChatInput"] textarea,
+div[data-testid="stChatInputTextArea"] {
+  background: transparent !important;
+  color: var(--dr-ink) !important;
+  caret-color: var(--dr-accent) !important;
+  font-family: var(--dr-sans) !important;
+}
+div[data-testid="stChatInput"] textarea::placeholder {
+  color: var(--dr-faint) !important;
+}
+button[data-testid="stChatInputSubmitButton"] {
+  background: var(--dr-accent) !important;
+  color: #0b1214 !important;
+  border: none !important;
+  border-radius: 12px !important;
+  transition: filter .15s, transform .12s !important;
+}
+button[data-testid="stChatInputSubmitButton"]:hover:not(:disabled) {
+  filter: brightness(1.08) !important;
+}
+button[data-testid="stChatInputSubmitButton"]:disabled {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: var(--dr-faint) !important;
+}
+/* BaseWeb 通用输入框 / 文本域 / 下拉框（覆盖 1.59–1.68 多层包裹 div） */
+div[data-baseweb="input"],
+div[data-baseweb="base-input"],
+div[data-baseweb="textarea"],
+div[data-baseweb="select"] > div {
+  background: var(--dr-surface-2) !important;
+  border-color: var(--dr-line) !important;
+  border-radius: 10px !important;
+  color: var(--dr-ink) !important;
+  box-shadow: none !important;
+}
+div[data-baseweb="input"] > div,
+div[data-baseweb="textarea"] > div,
+div[data-baseweb="select"] > div > div {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+div[data-baseweb="input"]:focus-within,
+div[data-baseweb="textarea"]:focus-within,
+div[data-baseweb="select"] > div:focus-within {
+  border-color: var(--dr-accent) !important;
+  box-shadow: 0 0 0 3px var(--dr-accent-soft) !important;
+}
+div[data-baseweb="input"] input,
+div[data-baseweb="textarea"] textarea {
+  color: var(--dr-ink) !important;
+  background: transparent !important;
+  -webkit-text-fill-color: var(--dr-ink) !important;
+}
+div[data-baseweb="input"] input::placeholder,
+div[data-baseweb="textarea"] textarea::placeholder {
+  color: var(--dr-faint) !important;
+}
+div[data-baseweb="select"] svg,
+div[data-baseweb="input"] svg {
+  fill: var(--dr-muted) !important;
+  color: var(--dr-muted) !important;
+}
+/* 下拉浮层菜单（挂在 body 下 portal，需单独覆盖） */
+div[data-baseweb="popover"],
+div[data-baseweb="popover"] > div,
+ul[data-baseweb="menu"] {
+  background: #171a1f !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 12px !important;
+  color: var(--dr-ink) !important;
+}
+ul[data-baseweb="menu"] li[role="option"] {
+  color: var(--dr-ink) !important;
+  border-radius: 8px !important;
+}
+ul[data-baseweb="menu"] li[role="option"]:hover,
+ul[data-baseweb="menu"] li[aria-selected="true"] {
+  background: var(--dr-accent-soft) !important;
+  color: var(--dr-ink) !important;
+}
+/* 折叠框 stExpander（兼容 details/summary 新结构与旧容器） */
+div[data-testid="stExpander"],
+div[data-testid="stExpander"] > details {
+  border: 1px solid var(--dr-line) !important;
+  border-radius: 12px !important;
+  background: var(--dr-surface) !important;
+  overflow: hidden;
+}
+div[data-testid="stExpander"] summary,
+div[data-testid="stExpander"] summary:hover {
+  background: rgba(255, 255, 255, 0.02) !important;
+  color: var(--dr-ink) !important;
+  border-bottom: none !important;
+}
+div[data-testid="stExpander"] details[open] > summary {
+  border-bottom: 1px solid var(--dr-line) !important;
+}
+div[data-testid="stExpander"] div[data-testid="stExpanderDetails"] {
+  background: transparent !important;
+  border: none !important;
+}
+/* 复选框 stCheckbox：对齐 frontend/style.css 胶囊开关风格 */
+div[data-testid="stCheckbox"] label {
+  align-items: center !important;
+  gap: 6px !important;
+  color: var(--dr-muted) !important;
+  font-size: 13px !important;
+}
+div[data-testid="stCheckbox"] label:hover {
+  color: var(--dr-ink) !important;
+}
+div[data-testid="stCheckbox"] label span[data-baseweb="checkbox"],
+div[data-testid="stCheckbox"] input[type="checkbox"] + div {
+  border-radius: 6px !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+}
+/* 表单 / 上传框 / 滑块边框收敛 */
+div[data-testid="stForm"] {
+  border: 1px solid var(--dr-line) !important;
+  border-radius: 14px !important;
+  background: var(--dr-surface) !important;
+  padding: 18px !important;
+}
+div[data-testid="stFileUploaderDropzone"] {
+  border: 1px dashed rgba(255, 255, 255, 0.18) !important;
+  border-radius: 12px !important;
+  background: var(--dr-surface-2) !important;
+}
+div[data-testid="stFileUploaderDropzone"]:hover {
+  border-color: var(--dr-accent) !important;
+  background: var(--dr-accent-soft) !important;
+}
+div[data-testid="stChatMessage"] {
+  background: transparent !important;
+  border: none !important;
+}
+/* 侧栏分割线淡化 */
+section[data-testid="stSidebar"] hr,
+.stApp hr {
+  border-color: var(--dr-line) !important;
 }
 </style>
 """,

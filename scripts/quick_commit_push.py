@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MSG_FILE = ROOT / "temp" / "pending_commit_msg.txt"
 
 EXCLUDE_EXACT = {"test_rag_results.json"}
+SAFE_ALLOWLIST = {".env.example"}
 SENSITIVE_RE = re.compile(
     r"(^\.env$|^\.env\.|credentials|secrets?|_cloud_key|settings\.local\.json)",
     re.IGNORECASE,
@@ -57,7 +58,9 @@ def _safe_files_to_stage() -> tuple[list[str], list[str]]:
         i += 1
         norm = path_str.replace("\\", "/")
         name = Path(norm).name
-        if norm in EXCLUDE_EXACT or SENSITIVE_RE.search(name):
+        if norm in EXCLUDE_EXACT or (
+            name not in SAFE_ALLOWLIST and SENSITIVE_RE.search(name)
+        ):
             skipped.append(norm)
             continue
         to_add.append(norm)
