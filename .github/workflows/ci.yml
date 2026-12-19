@@ -245,28 +245,44 @@ jobs:
       run: |
         docker run --rm deep-rag:test python -c "import src; print('Import successful')"
 
-  # 真机 LLM 集成：仅在手动触发(workflow_dispatch)且仓库配置了 CEREBRAS_API_KEY
-  # 密钥时运行。日常 push/PR 不跑，避免免费套餐 hourly 限流把 CI 打红 / 烧钱。
-  # 即便真机配额耗尽(429)导致降级，continue-on-error 也不阻断主流水线。
+  # 真机 LLM 集成：仅在手动触发(workflow_dispatch)时运行。
+  # GitHub Actions 禁止在 job 级 `if:` 里引用 `secrets.*` 上下文（会导致整个 workflow 解析失败、jobs=0），
+  # 因此将密钥判空下沉到 step 级 env + shell 判断，无密钥时安全跳过而不阻断主 CI。
   cerebras-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.event_name == 'workflow_dispatch' && secrets.CEREBRAS_API_KEY != ''
+    if: github.event_name == 'workflow_dispatch'
     steps:
+    - name: Check Cerebras secret
+      id: check_secret
+      env:
+        CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+      run: |
+        if [ -n "$CEREBRAS_API_KEY" ]; then
+          echo "has_key=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "has_key=false" >> "$GITHUB_OUTPUT"
+          echo "跳过：未配置 secrets.CEREBRAS_API_KEY"
+        fi
+
     - uses: actions/checkout@v4
+      if: steps.check_secret.outputs.has_key == 'true'
 
     - name: Set up Python
+      if: steps.check_secret.outputs.has_key == 'true'
       uses: actions/setup-python@v7
       with:
         python-version: '3.12'
 
     - name: Install dependencies
+      if: steps.check_secret.outputs.has_key == 'true'
       run: |
         python -m pip install --upgrade pip
         pip install -e ".[llm,api]"
         pip install langchain-openai pytest
 
     - name: Run Cerebras real LLM smoke
+      if: steps.check_secret.outputs.has_key == 'true'
       continue-on-error: true
       run: |
         pytest tests/test_cerebras_real_smoke.py -v -m L3 \

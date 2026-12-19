@@ -1,13 +1,14 @@
 name: keep-demo-awake
 
-# 目的：Streamlit Community Cloud 在 12 小时无访问后休眠，这里在 11 小时处打一次，
-# 留 1 小时余量抵消 GitHub 定时任务的排队延迟。
-# cron 是 UTC 时间。0 */11 * * * = 每天 00:00 / 11:00 / 22:00，最大间隔 11 小时。
+# 目的：Streamlit Community Cloud 在闲置后休眠，这里用更密的 cron 对冲 GitHub Actions
+# 实测 3-10 小时级排队延迟与漏发（2026-12-08~12-19 实测 `0 */11 * * *` 曾出现 20-30 小时空窗）。
+# cron 是 UTC 时间。0 */6 * * * = 每天 00/06/12/18 UTC（4 次/天，理论间隔 6 小时），
+# 即使延迟 3-4 小时仍大概率落在休眠窗口内。
 # 顺带 ping 一次 Qdrant Cloud，防止免费集群闲置 1 周被挂起。
 
 on:
   schedule:
-    - cron: "0 */11 * * *"
+    - cron: "0 */6 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -42,6 +43,7 @@ jobs:
             echo "::error::页面包含休眠或登录拦截提示，应用未处于可用唤醒态"
             exit 1
           fi
+          # 1) 打 /healthz（网关级 JSON ok）
           body_hz=$(curl -sL -c "$cj" -b "$cj" -m 45 --retry 2 --retry-delay 10 "$APP_URL/healthz" || true)
           code_hz=$(curl -sL -c "$cj" -b "$cj" -o /dev/null -w "%{http_code}" -m 45 "$APP_URL/healthz" || echo "000")
           echo "/healthz -> HTTP $code_hz body=$body_hz"
@@ -49,6 +51,16 @@ jobs:
             echo "::error::/healthz 未返回 200 ok，容器后端未真正唤醒"
             exit 1
           fi
+          # 2) 打 /~/+/_stcore/health 与 /api/v2/app/status（直探 Streamlit 进程健康与状态码）
+          body_core=$(curl -sL -c "$cj" -b "$cj" -m 45 --retry 2 --retry-delay 10 "$APP_URL/~/+/_stcore/health" || true)
+          code_core=$(curl -sL -c "$cj" -b "$cj" -o /dev/null -w "%{http_code}" -m 45 "$APP_URL/~/+/_stcore/health" || echo "000")
+          echo "/~/+/_stcore/health -> HTTP $code_core body=$body_core"
+          if [ "$code_core" != "200" ] || [ "$body_core" != "ok" ]; then
+            echo "::error::Streamlit 进程健康检查未通过（HTTP $code_core）"
+            exit 1
+          fi
+          status_json=$(curl -sL -c "$cj" -b "$cj" -m 30 "$APP_URL/api/v2/app/status" || true)
+          echo "/api/v2/app/status -> $status_json"
 
       - name: Ping Qdrant Cloud
         env:
