@@ -1,0 +1,150 @@
+# -*- coding: utf-8 -*-
+"""DeepRAG 一键中文提交与绕代理直推工具（供 quick_commit_push.bat 调用）。
+
+为什么不在 .bat 里直接写中文或 `git add -A -- . ":!.env"`：
+1. Windows cmd.exe 按字节偏移解析 `.bat`，混写 `chcp 65001` 与 UTF-8 中文容易闪退。
+2. Git 在 `.env` 已被 `.gitignore` 忽略时，对显式 pathspec `":!.env"` 会把 `.gitignore`
+   命中项当报错返回非零，导致 `git add` 整体失败（2026-12-19 实测复现）。
+本脚本改用逐文件过滤方式跳过 `test_rag_results.json` 与敏感文件，只暂存安全改动，
+并清空 `HTTP_PROXY`/`HTTPS_PROXY` 绕过本地 7890 代理直推 `origin/main`。
+"""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MSG_FILE = ROOT / "temp" / "pending_commit_msg.txt"
+
+EXCLUDE_EXACT = {"test_rag_results.json"}
+SENSITIVE_RE = re.compile(
+    r"(^\.env$|^\.env\.|credentials|secrets?|_cloud_key|settings\.local\.json)",
+    re.IGNORECASE,
+)
+
+
+def _git(args: list[str], *, capture: bool = False, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "--no-pager", *args],
+        cwd=str(ROOT),
+        env=env,
+        capture_output=capture,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+
+
+def _safe_files_to_stage() -> tuple[list[str], list[str]]:
+    """从 `git status --porcelain -z` 解析可暂存文件，自动排除敏感与临时结果文件。"""
+    proc = _git(["status", "--porcelain", "-z"], capture=True)
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr.strip() or "git status 失败")
+    to_add: list[str] = []
+    skipped: list[str] = []
+    entries = [e for e in proc.stdout.split("\0") if e]
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        status = entry[:2]
+        path_str = entry[3:]
+        # 重命名/拷贝在 -z 模式下后面紧跟旧路径
+        if "R" in status or "C" in status:
+            i += 1
+        i += 1
+        norm = path_str.replace("\\", "/")
+        name = Path(norm).name
+        if norm in EXCLUDE_EXACT or SENSITIVE_RE.search(name):
+            skipped.append(norm)
+            continue
+        to_add.append(norm)
+    return to_add, skipped
+
+
+def _load_default_msg() -> str:
+    if MSG_FILE.is_file():
+        text = MSG_FILE.read_text(encoding="utf-8", errors="replace").strip()
+        if text:
+            return text
+    return "chore: update deep-rag"
+
+
+def main() -> int:
+    os.chdir(ROOT)
+    reconf = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconf):
+        reconf(encoding="utf-8", errors="replace")
+    # 切换控制台代码页到 UTF-8，确保中文打印与输入不乱码（在子进程内调用不影响 .bat 解析）
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "chcp 65001 >nul"], check=False)
+
+    print("=" * 60)
+    print("  DeepRAG 一键中文提交与直推（直接回车 = 确认执行）")
+    print("=" * 60)
+    print()
+
+    to_add, skipped = _safe_files_to_stage()
+    _git(["status", "-s"])
+    if skipped:
+        print("\n[已自动跳过] 不纳入提交的文件：", ", ".join(skipped))
+
+    default_msg = _load_default_msg()
+    print("\n预设提交说明：")
+    print(f"  {default_msg}")
+    print()
+
+    try:
+        user_input = input("直接按回车 = 暂存+提交+直推（输入新文字可替换说明，输入 q 取消）: ").strip()
+    except EOFError:
+        user_input = ""
+
+    if user_input.lower() == "q":
+        print("\n[已取消] 未做任何提交或推送。")
+        return 0
+
+    commit_msg = user_input or default_msg
+
+    if to_add:
+        add_proc = _git(["add", "-A", "--", *to_add])
+        if add_proc.returncode != 0:
+            print("\n[错误] git add 失败，请检查上方提示。")
+            return 1
+    else:
+        print("\n[提示] 工作区没有需要暂存的新改动，检查是否有待推送本地提交...")
+
+    print("\n--- 暂存区变更摘要 ---")
+    _git(["diff", "--cached", "--stat"])
+
+    quiet = _git(["diff", "--cached", "--quiet"])
+    if quiet.returncode == 0:
+        print("\n[提示] 暂存区为空，跳过 commit，仅尝试推送已有本地提交...")
+    else:
+        cm_proc = _git(["commit", "-m", commit_msg])
+        if cm_proc.returncode != 0:
+            print("\n[错误] git commit 失败，请检查上方提示。")
+            return 1
+
+    print("\n正在绕过本地代理直推到 GitHub origin...")
+    push_env = os.environ.copy()
+    for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+        push_env.pop(k, None)
+    push_proc = _git(["-c", "http.proxy=", "-c", "https.proxy=", "push"], env=push_env)
+    if push_proc.returncode != 0:
+        print("\n[错误] 推送失败，请检查网络或 GitHub 凭据。")
+        return 1
+
+    if MSG_FILE.is_file():
+        MSG_FILE.unlink()
+    print("\n[完成] 已成功提交并推送到 GitHub。")
+    try:
+        input("\n按回车键关闭窗口...")
+    except EOFError:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
