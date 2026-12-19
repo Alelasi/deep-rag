@@ -5,10 +5,11 @@ v2.8.2: 支持前端动态切换思考模式（简单问题关闭/复杂问题�
 - think=True: 启用思考，质量高（适合复杂推理）
 langchain_ollama 的 ChatOllama 不支持 think 参数，必须用原生 API。
 """
+
 import json as _json
-import urllib.request
 import logging
 import os
+import urllib.request
 
 log = logging.getLogger(__name__)
 
@@ -58,16 +59,20 @@ def ollama_chat(
     if "qwen3" not in model:
         think = False
 
-    payload = _json.dumps({
-        "model": model,
-        "messages": messages,
-        "stream": False,
-        "think": think,
-        "options": {
-            "temperature": temperature,
-            "num_predict": num_predict if not think else 800,  # 思考模式需要更多token
-        },
-    }).encode("utf-8")
+    payload = _json.dumps(
+        {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+            "think": think,
+            "options": {
+                "temperature": temperature,
+                "num_predict": (
+                    num_predict if not think else 800
+                ),  # 思考模式需要更多token
+            },
+        }
+    ).encode("utf-8")
 
     req = urllib.request.Request(
         "http://localhost:11434/api/chat",
@@ -101,10 +106,13 @@ def ollama_chat_or_fallback(
 
     if LLM_BACKEND == "ollama":
         try:
-            ollama_messages = [{"role": m.get("role", "user"), "content": m.get("content", "")}
-                              for m in messages]
+            ollama_messages = [
+                {"role": m.get("role", "user"), "content": m.get("content", "")}
+                for m in messages
+            ]
             content, thinking = ollama_chat(
-                ollama_messages, LLM_MODEL,
+                ollama_messages,
+                LLM_MODEL,
                 temperature=temperature,
                 num_predict=num_predict,
                 think=think,
@@ -121,6 +129,7 @@ def ollama_chat_or_fallback(
 
     # 回退到 langchain
     from langchain_core.messages import HumanMessage, SystemMessage
+
     lc_messages = []
     for m in messages:
         role = m.get("role", "user")

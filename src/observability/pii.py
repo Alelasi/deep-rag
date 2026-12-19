@@ -34,6 +34,7 @@ redact_obj({"user": {"phone": "13812348888"}, "score": 0.93})
 install_pii_log_filter()
 ```
 """
+
 from __future__ import annotations
 
 import logging
@@ -48,6 +49,7 @@ log = logging.getLogger(__name__)
 
 
 # ========== 1. PII 类型 ==========
+
 
 class PIIType(str, Enum):
     """PII 类型枚举（继承 str，可直接作为 dict key / JSON 值使用）。"""
@@ -89,9 +91,7 @@ _EMAIL_RE = re.compile(
 # 中国大陆手机号：1[3-9] + 9 位数字，可带 +86 前缀。
 # (?<![\d+]) / (?!\d) 是关键：保证 11 位数字串两端不是数字，
 # 从而 18 位身份证、16-19 位银行卡的中间片段绝不会被误判成手机号。
-_PHONE_CN_RE = re.compile(
-    r"(?<![\d+])(?:\+?86[-\s]?)?1[3-9]\d{9}(?!\d)"
-)
+_PHONE_CN_RE = re.compile(r"(?<![\d+])(?:\+?86[-\s]?)?1[3-9]\d{9}(?!\d)")
 
 # 18 位身份证：6 位地区码 + 8 位出生日期（严格校验年月日）+ 3 位顺序码 + 1 位校验位（含 X）。
 # 严格的日期结构大幅降低把随机 18 位数字误判为身份证的概率。
@@ -138,9 +138,7 @@ _API_KEY_PREFIX_RE = re.compile(
 
 # API Key 形态二：Authorization: Bearer <token>。
 # 用 ASCII 前断言替代 \b，避免「鉴权Bearer xxx」漏检。
-_API_KEY_BEARER_RE = re.compile(
-    r"(?<![A-Za-z0-9_])[Bb]earer\s+[A-Za-z0-9._\-+/=]{8,}"
-)
+_API_KEY_BEARER_RE = re.compile(r"(?<![A-Za-z0-9_])[Bb]earer\s+[A-Za-z0-9._\-+/=]{8,}")
 
 # API Key 形态三：key=value / key: value 形式的凭据。
 # 值长度下限 6，防止 "token: 1234"、"port: 6333" 这类短数字被误伤；
@@ -208,6 +206,7 @@ def is_pii_redaction_enabled() -> bool:
 
 
 # ========== 3. 局部遮蔽（partial）实现 ==========
+
 
 def _mask_email(raw: str) -> str:
     """zhangsan@example.com -> zh***@example.com（保留域名便于排障）。"""
@@ -294,6 +293,7 @@ _PARTIAL_MASKERS = {
 
 # ========== 4. 脱敏器 ==========
 
+
 class PIIRedactor:
     """PII 检测与遮蔽器（线程安全的统计计数）。
 
@@ -311,7 +311,9 @@ class PIIRedactor:
         placeholder: Optional[str] = None,
     ) -> None:
         if mask_style not in MASK_STYLES:
-            raise ValueError(f"mask_style 必须是 {MASK_STYLES} 之一，收到: {mask_style!r}")
+            raise ValueError(
+                f"mask_style 必须是 {MASK_STYLES} 之一，收到: {mask_style!r}"
+            )
 
         if enabled_types is None:
             self.enabled_types: Tuple[PIIType, ...] = tuple(PIIType)
@@ -349,7 +351,11 @@ class PIIRedactor:
             return []
 
         candidates.sort(
-            key=lambda c: (-(c.end - c.start), -_TYPE_PRIORITY.get(c.pii_type, 0), c.start)
+            key=lambda c: (
+                -(c.end - c.start),
+                -_TYPE_PRIORITY.get(c.pii_type, 0),
+                c.start,
+            )
         )
 
         accepted: List[PIIMatch] = []
@@ -393,7 +399,7 @@ class PIIRedactor:
         cursor = 0
         counts: Dict[str, int] = {}
         for m in matches:
-            pieces.append(text[cursor:m.start])
+            pieces.append(text[cursor : m.start])
             pieces.append(self._mask_one(m))
             cursor = m.end
             counts[m.pii_type.value] = counts.get(m.pii_type.value, 0) + 1
@@ -417,7 +423,9 @@ class PIIRedactor:
         if isinstance(obj, str):
             return self.redact(obj)
         if isinstance(obj, dict):
-            return {k: self.redact_dict(v, max_depth, _depth + 1) for k, v in obj.items()}
+            return {
+                k: self.redact_dict(v, max_depth, _depth + 1) for k, v in obj.items()
+            }
         if isinstance(obj, list):
             return [self.redact_dict(v, max_depth, _depth + 1) for v in obj]
         if isinstance(obj, tuple):
@@ -453,6 +461,7 @@ def redact_obj(obj: Any, max_depth: int = 8) -> Any:
 
 
 # ========== 6. 日志 Filter ==========
+
 
 class PIIRedactingFilter(logging.Filter):
     """日志兜底脱敏 Filter：遮蔽 `record.msg` 与 `record.args` 中的字符串。

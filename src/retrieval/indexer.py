@@ -8,6 +8,7 @@
   严禁在已有库路径创建 chromadb.PersistentClient（会导致 HNSW 索引大规模损坏，见 CLAUDE.md）。
   请勿在本文件或任何位置引入 PersistentClient 直连。
 """
+
 import hashlib
 import logging
 import threading
@@ -22,12 +23,14 @@ try:
     from src.logging_config import get_logger
 except Exception:
     import logging
+
     def get_logger(n):  # type: ignore
         return logging.getLogger(n)
+
+
 logger = get_logger(__name__)
 
-from ..config import CHROMA_DB_PATH, EMBEDDING_MODEL, DEVICE, get_chroma_client
-
+from ..config import CHROMA_DB_PATH, DEVICE, EMBEDDING_MODEL, get_chroma_client
 
 # 支持的文件类型
 SUPPORTED_EXTS = {".md", ".txt", ".py", ".json", ".yaml", ".yml", ".html"}
@@ -38,15 +41,16 @@ CHUNK_SIZE = 500
 CHUNK_OVERLAP = 50
 
 # 索引构建加固默认值
-DEFAULT_BATCH_SIZE = 100          # 单批写入条数（减少网络往返）
-DEFAULT_MAX_WORKERS = 4           # 文件读取/分块的最大并发线程数（有界）
-_MAX_RETRIES = 3                  # 单批写入失败重试上限
+DEFAULT_BATCH_SIZE = 100  # 单批写入条数（减少网络往返）
+DEFAULT_MAX_WORKERS = 4  # 文件读取/分块的最大并发线程数（有界）
+_MAX_RETRIES = 3  # 单批写入失败重试上限
 
 # Token计数器：优先用tiktoken，降级到字符计数
 _tiktoken_encoder = None
 
 # 保护元数据拼接等共享状态的锁（嵌入/写入为单线程，此处仅防御性）
 _meta_lock = threading.Lock()
+
 
 def _get_token_encoder():
     """获取token编码器（懒加载，全局缓存）"""
@@ -55,12 +59,16 @@ def _get_token_encoder():
         return _tiktoken_encoder
     try:
         import tiktoken
+
         _tiktoken_encoder = tiktoken.get_encoding("cl100k_base")  # GPT/Qwen通用编码
         logger.info("[Indexer] 使用 tiktoken 进行 token 级分块")
     except ImportError:
         _tiktoken_encoder = False  # 标记为不可用
-        logger.warning("[Indexer] tiktoken 未安装，降级为字符级分块（1字符≈1token估算）")
+        logger.warning(
+            "[Indexer] tiktoken 未安装，降级为字符级分块（1字符≈1token估算）"
+        )
     return _tiktoken_encoder
+
 
 def _token_length(text: str) -> int:
     """Token长度计算函数（供 RecursiveCharacterTextSplitter 使用）"""
@@ -68,7 +76,7 @@ def _token_length(text: str) -> int:
     if encoder:
         return len(encoder.encode(text))
     # 降级：中文字符≈1.5token，ASCII≈0.25token，取加权平均
-    cjk_count = sum(1 for c in text if '\u4e00' <= c <= '\u9fff')
+    cjk_count = sum(1 for c in text if "\u4e00" <= c <= "\u9fff")
     ascii_count = len(text) - cjk_count
     return int(cjk_count * 1.5 + ascii_count * 0.25)
 
@@ -99,7 +107,7 @@ class Indexer:
         self._collection = None
         self._embedder = None
         self._bm25 = None
-        self._bm25_docs = []   # BM25对应的原始文档列表
+        self._bm25_docs = []  # BM25对应的原始文档列表
         self._sub_collections = None  # v2.6: 子集合缓存
         self._splitter = RecursiveCharacterTextSplitter(
             chunk_size=CHUNK_SIZE,
@@ -112,6 +120,7 @@ class Indexer:
         """获取 SentenceTransformer（通过全局model_cache缓存）"""
         if self._embedder is None:
             from src.ui.model_cache import get_embedding_model
+
             self._embedder = get_embedding_model(EMBEDDING_MODEL, DEVICE)
         return self._embedder
 
@@ -130,7 +139,9 @@ class Indexer:
                 if subs:
                     self._collection = subs[0]  # 用第一个子集合作为主集合
                     self._sub_collections = subs
-                    logger.info(f"[Indexer] 使用 {len(subs)} 个子集合: {[s.name for s in subs]}")
+                    logger.info(
+                        f"[Indexer] 使用 {len(subs)} 个子集合: {[s.name for s in subs]}"
+                    )
                 else:
                     self._collection = self.client.create_collection(
                         name=self.collection_name,
@@ -182,7 +193,7 @@ class Indexer:
         配合有界线程池用于并行文件读取/分块；嵌入与写入不在此函数内。
         """
         try:
-            with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
+            with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
                 content = f.read()
             if len(content) < 20:
                 return []
@@ -190,12 +201,14 @@ class Indexer:
             result = []
             for i, chunk in enumerate(chunks):
                 doc_id = hashlib.md5(f"{filepath}:{i}".encode()).hexdigest()[:12]
-                result.append({
-                    "doc_id": doc_id,
-                    "content": chunk,
-                    "source": str(filepath.relative_to(base_path)),
-                    "page": i + 1,
-                })
+                result.append(
+                    {
+                        "doc_id": doc_id,
+                        "content": chunk,
+                        "source": str(filepath.relative_to(base_path)),
+                        "page": i + 1,
+                    }
+                )
             return result
         except Exception as e:
             logger.warning(f"[Indexer] 读取/分块失败，跳过 {filepath}: {e}")
@@ -204,13 +217,16 @@ class Indexer:
     def _collect_chunks(self, path: Path, max_workers: int) -> List[dict]:
         """遍历目录收集所有分块；max_workers>1 时有界并发读取文件。"""
         file_list = [
-            fp for fp in sorted(path.rglob("*"))
+            fp
+            for fp in sorted(path.rglob("*"))
             if fp.suffix.lower() in SUPPORTED_EXTS and not fp.name.startswith(".")
         ]
         all_chunks: List[dict] = []
         if max_workers and max_workers > 1:
             with ThreadPoolExecutor(max_workers=max_workers) as ex:
-                for res in ex.map(lambda fp: self._read_file_chunks(fp, path), file_list):
+                for res in ex.map(
+                    lambda fp: self._read_file_chunks(fp, path), file_list
+                ):
                     all_chunks.extend(res)
         else:
             for fp in file_list:
@@ -227,7 +243,7 @@ class Indexer:
         added = 0
         embedder = self._get_embedder()
         for i in range(0, total, batch_size):
-            batch = chunks[i:i + batch_size]
+            batch = chunks[i : i + batch_size]
             try:
                 embeddings = embedder.encode([c["content"] for c in batch]).tolist()
             except Exception as e:
@@ -238,17 +254,21 @@ class Indexer:
                     collection.add(
                         documents=[c["content"] for c in batch],
                         ids=[c["doc_id"] for c in batch],
-                        metadatas=[{"source": c["source"], "page": c["page"]} for c in batch],
+                        metadatas=[
+                            {"source": c["source"], "page": c["page"]} for c in batch
+                        ],
                         embeddings=embeddings,
                     )
                     added += len(batch)
                     break
                 except Exception as e:
                     if attempt >= _MAX_RETRIES:
-                        logger.error(f"[Indexer] 批次写入失败，重试耗尽，已写 {added}/{total}: {e}")
+                        logger.error(
+                            f"[Indexer] 批次写入失败，重试耗尽，已写 {added}/{total}: {e}"
+                        )
                         raise
                     logger.warning(f"[Indexer] 批次写入失败，第 {attempt} 次重试: {e}")
-                    time.sleep(min(2 ** attempt, 10))
+                    time.sleep(min(2**attempt, 10))
             logger.info(f"[Indexer] 已提交 {min(i + batch_size, total)}/{total} 块")
         return added
 
@@ -268,14 +288,18 @@ class Indexer:
         # 跳过已索引的集合
         if self.is_already_indexed():
             count = self._get_collection().count()
-            logger.info(f"[Indexer] 集合 '{self.collection_name}' 已有 {count} 条记录，跳过索引")
+            logger.info(
+                f"[Indexer] 集合 '{self.collection_name}' 已有 {count} 条记录，跳过索引"
+            )
             return 0
 
         path = Path(dir_path)
         if not path.exists():
             raise FileNotFoundError(f"Directory not found: {dir_path}")
 
-        logger.info(f"[Indexer] 开始索引目录 {dir_path} (batch={batch_size}, workers={max_workers})")
+        logger.info(
+            f"[Indexer] 开始索引目录 {dir_path} (batch={batch_size}, workers={max_workers})"
+        )
         all_chunks = self._collect_chunks(path, max_workers)
 
         if not all_chunks:
@@ -306,13 +330,17 @@ class Indexer:
         collection = self._get_collection()
         chunks = []
         for i, t in enumerate(texts):
-            doc_id = hashlib.md5(f"{t.get('source', 'text')}:{i}".encode()).hexdigest()[:12]
-            chunks.append({
-                "doc_id": doc_id,
-                "content": t["content"],
-                "source": t.get("source", "unknown"),
-                "page": t.get("page", i + 1),
-            })
+            doc_id = hashlib.md5(f"{t.get('source', 'text')}:{i}".encode()).hexdigest()[
+                :12
+            ]
+            chunks.append(
+                {
+                    "doc_id": doc_id,
+                    "content": t["content"],
+                    "source": t.get("source", "unknown"),
+                    "page": t.get("page", i + 1),
+                }
+            )
 
         if chunks:
             self._add_chunks(collection, chunks, batch_size)
@@ -338,7 +366,8 @@ class Indexer:
         for attempt in range(1, _MAX_RETRIES + 1):
             try:
                 collection.add(
-                    documents=[new_text], ids=[doc_id],
+                    documents=[new_text],
+                    ids=[doc_id],
                     metadatas=[{"source": source, "page": 0}],
                     embeddings=embedding,
                 )
@@ -348,8 +377,10 @@ class Indexer:
                 if attempt >= _MAX_RETRIES:
                     logger.error(f"[Indexer] 文档更新失败（重试耗尽）: {doc_id}: {e}")
                     raise
-                logger.warning(f"[Indexer] 文档更新失败，第 {attempt} 次重试: {doc_id}: {e}")
-                time.sleep(min(2 ** attempt, 10))
+                logger.warning(
+                    f"[Indexer] 文档更新失败，第 {attempt} 次重试: {doc_id}: {e}"
+                )
+                time.sleep(min(2**attempt, 10))
 
     def index_directory_with_hash(
         self,
@@ -413,10 +444,14 @@ class Indexer:
                     break
                 except Exception as e:
                     if attempt >= _MAX_RETRIES:
-                        logger.error(f"[Indexer] 批次写入失败（去重索引），重试耗尽: {e}")
+                        logger.error(
+                            f"[Indexer] 批次写入失败（去重索引），重试耗尽: {e}"
+                        )
                         raise
-                    logger.warning(f"[Indexer] 批次写入失败（去重索引），第 {attempt} 次重试: {e}")
-                    time.sleep(min(2 ** attempt, 10))
+                    logger.warning(
+                        f"[Indexer] 批次写入失败（去重索引），第 {attempt} 次重试: {e}"
+                    )
+                    time.sleep(min(2**attempt, 10))
             logger.info(f"[Indexer] 已提交去重批次 {len(pending_ids)} 块")
 
         for filepath in sorted(path.rglob("*")):
@@ -425,7 +460,7 @@ class Indexer:
             if filepath.name.startswith("."):
                 continue
             try:
-                with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
+                with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
                     content = f.read()
                 if len(content) < 20:
                     continue
@@ -449,15 +484,22 @@ class Indexer:
                     with _meta_lock:
                         pending_docs.append(chunk)
                         pending_embeddings.append(embedder.encode([chunk]).tolist()[0])
-                        pending_metas.append({
-                            "source": str(filepath.relative_to(path)),
-                            "page": i + 1,
-                            "content_hash": content_hash,
-                        })
+                        pending_metas.append(
+                            {
+                                "source": str(filepath.relative_to(path)),
+                                "page": i + 1,
+                                "content_hash": content_hash,
+                            }
+                        )
                         pending_ids.append(doc_id)
                     if len(pending_ids) >= batch_size:
                         _flush_pending()
-                        pending_docs, pending_embeddings, pending_metas, pending_ids = [], [], [], []
+                        pending_docs, pending_embeddings, pending_metas, pending_ids = (
+                            [],
+                            [],
+                            [],
+                            [],
+                        )
             except Exception:
                 continue
 
@@ -467,8 +509,8 @@ class Indexer:
 
     def _build_bm25(self, chunks: List[dict]) -> None:
         """构建BM25索引"""
-        from rank_bm25 import BM25Okapi
         import jieba
+        from rank_bm25 import BM25Okapi
 
         self._bm25_docs = chunks
         corpus = [list(jieba.cut(c["content"])) for c in chunks]

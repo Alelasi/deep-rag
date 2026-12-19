@@ -1,11 +1,13 @@
 """Q&A 历史记录 — 保存到 JSON 文件，支持查看/搜索/清空"""
+
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import List, Dict, Optional
+from typing import Dict, List, Optional
 
-
-HISTORY_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "chat_history.json"
+HISTORY_FILE = (
+    Path(__file__).resolve().parent.parent.parent / "data" / "chat_history.json"
+)
 
 
 def _ensure_file():
@@ -16,9 +18,14 @@ def _ensure_file():
             json.dump([], f)
 
 
-def save_qa(question: str, answer: str, mode: str = "enhanced",
-            metrics: Optional[Dict] = None, citations: Optional[List] = None,
-            agent_trace: Optional[List] = None):
+def save_qa(
+    question: str,
+    answer: str,
+    mode: str = "enhanced",
+    metrics: Optional[Dict] = None,
+    citations: Optional[List] = None,
+    agent_trace: Optional[List] = None,
+):
     """保存一条问答记录
 
     Args:
@@ -78,7 +85,10 @@ def search_history(keyword: str) -> List[Dict]:
         history = json.load(f)
     results = []
     for record in reversed(history):
-        if keyword.lower() in record["question"].lower() or keyword.lower() in record["answer"].lower():
+        if (
+            keyword.lower() in record["question"].lower()
+            or keyword.lower() in record["answer"].lower()
+        ):
             results.append(record)
     return results
 
@@ -105,7 +115,11 @@ def get_history_stats() -> dict:
         for record in history:
             metric_keys.update(record.get("metrics", {}).keys())
         for key in metric_keys:
-            values = [r.get("metrics", {}).get(key, 0) for r in history if key in r.get("metrics", {})]
+            values = [
+                r.get("metrics", {}).get(key, 0)
+                for r in history
+                if key in r.get("metrics", {})
+            ]
             if values:
                 try:
                     avg_metrics[key] = sum(float(v) for v in values) / len(values)

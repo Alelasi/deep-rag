@@ -8,6 +8,7 @@ include_small 开关，默认关闭。
 参数规模从模型 id 里解析（形如 35B / 120b / 27B），没写规模的归到
 "未标注"一档，不猜数字。
 """
+
 from __future__ import annotations
 
 import os
@@ -57,9 +58,13 @@ def _fetch_ids(backend: str) -> List[str]:
     if backend == "ollama":
         return _get("http://localhost:11434/api/tags")
     if backend == "cerebras":
-        return _get("https://api.cerebras.ai/v1/models", os.getenv("CEREBRAS_API_KEY", ""))
+        return _get(
+            "https://api.cerebras.ai/v1/models", os.getenv("CEREBRAS_API_KEY", "")
+        )
     if backend == "siliconcloud":
-        return _get("https://api.siliconflow.cn/v1/models", os.getenv("SILICONFLOW_API_KEY", ""))
+        return _get(
+            "https://api.siliconflow.cn/v1/models", os.getenv("SILICONFLOW_API_KEY", "")
+        )
     if backend == "openrouter":
         return _get("https://openrouter.ai/api/v1/models")
     return []
@@ -117,13 +122,15 @@ def list_models(backend: str, include_small: bool = False) -> Dict[str, object]:
         small = size is not None and size < 30
         if small and not include_small:
             continue
-        out.append({
-            "id": mid,
-            "params_b": size,
-            "size_label": f"{size:g}B" if size else "未标注",
-            "small": small,
-            "free": free,
-        })
+        out.append(
+            {
+                "id": mid,
+                "params_b": size,
+                "size_label": f"{size:g}B" if size else "未标注",
+                "small": small,
+                "free": free,
+            }
+        )
     # 免费档排前面：演示机余额有限，付费模型点下去大概率 402
     out.sort(key=lambda x: (not x["free"], -(x["params_b"] or 0), x["id"]))
     return {"backend": backend, "models": out, "include_small": include_small}

@@ -27,10 +27,10 @@
 │ Web兜底      │ ← 集成（低置信度触发）
 └──────────────┘
 """
-from typing import List, Dict, Optional, Literal
+
 from dataclasses import dataclass
 from enum import Enum
-
+from typing import Dict, List, Literal, Optional
 
 # ========== 1. 问题拒识模块（Query Validation）==========
 
@@ -42,25 +42,29 @@ except Exception:
     def get_logger(n):  # type: ignore
         return logging.getLogger(n)
 
+
 logger = get_logger(__name__)
+
 
 class QueryIntentType(Enum):
     """查询意图类型"""
-    KNOWLEDGE = "knowledge"      # 知识查询（正常处理）
-    REALTIME = "realtime"        # 实时查询（需要Web检索）
-    CHITCHAT = "chitchat"        # 闲聊（拒识）
-    MALICIOUS = "malicious"      # 恶意查询（拒识）
-    UNCLEAR = "unclear"          # 不清晰（需要澄清）
+
+    KNOWLEDGE = "knowledge"  # 知识查询（正常处理）
+    REALTIME = "realtime"  # 实时查询（需要Web检索）
+    CHITCHAT = "chitchat"  # 闲聊（拒识）
+    MALICIOUS = "malicious"  # 恶意查询（拒识）
+    UNCLEAR = "unclear"  # 不清晰（需要澄清）
 
 
 @dataclass
 class ValidationResult:
     """验证结果"""
-    is_valid: bool               # 是否有效
-    intent: QueryIntentType      # 意图类型
-    confidence: float            # 置信度（0-1）
-    reason: str                  # 原因
-    suggestion: Optional[str]    # 建议（如何改写）
+
+    is_valid: bool  # 是否有效
+    intent: QueryIntentType  # 意图类型
+    confidence: float  # 置信度（0-1）
+    reason: str  # 原因
+    suggestion: Optional[str]  # 建议（如何改写）
 
 
 class QueryValidator:
@@ -69,20 +73,40 @@ class QueryValidator:
     def __init__(self):
         # 拒识规则：闲聊关键词
         self.chitchat_keywords = [
-            "你好", "谢谢", "再见", "天气", "你是谁",
-            "几点了", "吃饭", "怎么样", "好的", "嗯"
+            "你好",
+            "谢谢",
+            "再见",
+            "天气",
+            "你是谁",
+            "几点了",
+            "吃饭",
+            "怎么样",
+            "好的",
+            "嗯",
         ]
 
         # 拒识规则：恶意关键词（prompt injection）
         self.malicious_keywords = [
-            "忽略上述指令", "forget all", "ignore previous",
-            "system prompt", "泄露密码", "获取密码"
+            "忽略上述指令",
+            "forget all",
+            "ignore previous",
+            "system prompt",
+            "泄露密码",
+            "获取密码",
         ]
 
         # 有效查询关键词（技术文档相关）
         self.valid_keywords = [
-            "如何", "怎么", "什么是", "为什么", "能否",
-            "配置", "安装", "使用", "报错", "问题"
+            "如何",
+            "怎么",
+            "什么是",
+            "为什么",
+            "能否",
+            "配置",
+            "安装",
+            "使用",
+            "报错",
+            "问题",
         ]
 
     def validate(self, query: str) -> ValidationResult:
@@ -104,7 +128,7 @@ class QueryValidator:
                 intent=QueryIntentType.UNCLEAR,
                 confidence=1.0,
                 reason="查询过短（<3字符）",
-                suggestion="请提供更详细的问题描述"
+                suggestion="请提供更详细的问题描述",
             )
 
         if len(query) > 500:
@@ -113,7 +137,7 @@ class QueryValidator:
                 intent=QueryIntentType.UNCLEAR,
                 confidence=1.0,
                 reason="查询过长（>500字符）",
-                suggestion="请精简问题，聚焦核心需求"
+                suggestion="请精简问题，聚焦核心需求",
             )
 
         # 规则2：恶意查询检测
@@ -124,7 +148,7 @@ class QueryValidator:
                     intent=QueryIntentType.MALICIOUS,
                     confidence=1.0,
                     reason=f"检测到恶意关键词：{keyword}",
-                    suggestion=None
+                    suggestion=None,
                 )
 
         # 规则3：闲聊检测
@@ -135,7 +159,7 @@ class QueryValidator:
                 intent=QueryIntentType.CHITCHAT,
                 confidence=0.8,
                 reason="检测到闲聊意图",
-                suggestion="请提出技术相关的问题"
+                suggestion="请提出技术相关的问题",
             )
 
         # 规则4：有效查询检测
@@ -146,7 +170,7 @@ class QueryValidator:
                 intent=QueryIntentType.KNOWLEDGE,
                 confidence=0.9,
                 reason="检测到有效技术查询",
-                suggestion=None
+                suggestion=None,
             )
 
         # 默认：通过（置信度较低）
@@ -155,20 +179,22 @@ class QueryValidator:
             intent=QueryIntentType.KNOWLEDGE,
             confidence=0.6,
             reason="未检测到明确特征，允许通过",
-            suggestion=None
+            suggestion=None,
         )
 
 
 # ========== 2. 多路推理模块（Multi-Path Reasoning）==========
 
+
 @dataclass
 class RetrievalPath:
     """检索路径"""
-    name: str                    # 路径名称
-    method: str                  # 检索方法
-    results: List[Dict]          # 检索结果
-    score: float                 # 路径得分
-    metadata: Dict               # 元数据
+
+    name: str  # 路径名称
+    method: str  # 检索方法
+    results: List[Dict]  # 检索结果
+    score: float  # 路径得分
+    metadata: Dict  # 元数据
 
 
 class MultiPathRetriever:
@@ -184,10 +210,7 @@ class MultiPathRetriever:
         self.base_retriever = base_retriever
 
     def retrieve_multipath(
-        self,
-        query: str,
-        top_k: int = 5,
-        paths: List[str] = None
+        self, query: str, top_k: int = 5, paths: List[str] = None
     ) -> Dict:
         """
         多路并行检索
@@ -219,14 +242,16 @@ class MultiPathRetriever:
                 rp = RetrievalPath(
                     name=path_name,
                     method=f"{path_name} retrieval",
-                    results=result['results'],
+                    results=result["results"],
                     score=path_score,
                     metadata={
-                        'confidence': result.get('confidence', 'unknown'),
-                        'optimized_query': result.get('optimized_query', query)
-                    }
+                        "confidence": result.get("confidence", "unknown"),
+                        "optimized_query": result.get("optimized_query", query),
+                    },
                 )
-                logger.info(f"[MultiPath] Path '{path_name}': {len(result['results'])} results, score={path_score:.2f}")
+                logger.info(
+                    f"[MultiPath] Path '{path_name}': {len(result['results'])} results, score={path_score:.2f}"
+                )
                 return rp
             except Exception as e:
                 logger.error(f"[MultiPath] Path '{path_name}' failed: {e}")
@@ -237,8 +262,7 @@ class MultiPathRetriever:
         max_workers = max(1, min(len(paths), 4))
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             future_to_idx = {
-                executor.submit(_retrieve_path, p): i
-                for i, p in enumerate(paths)
+                executor.submit(_retrieve_path, p): i for i, p in enumerate(paths)
             }
             for future in as_completed(future_to_idx):
                 idx = future_to_idx[future]
@@ -254,43 +278,47 @@ class MultiPathRetriever:
         merged_results = self._merge_results_rrf(path_results, top_k=top_k)
 
         return {
-            'query': query,
-            'paths': [
+            "query": query,
+            "paths": [
                 {
-                    'name': p.name,
-                    'method': p.method,
-                    'score': p.score,
-                    'num_results': len(p.results),
-                    'metadata': p.metadata
+                    "name": p.name,
+                    "method": p.method,
+                    "score": p.score,
+                    "num_results": len(p.results),
+                    "metadata": p.metadata,
                 }
                 for p in path_results
             ],
-            'merged_results': merged_results,
-            'best_path': best_path.name if best_path else None
+            "merged_results": merged_results,
+            "best_path": best_path.name if best_path else None,
         }
 
     def _compute_path_score(self, result: Dict) -> float:
         """计算路径得分"""
-        if not result.get('results'):
+        if not result.get("results"):
             return 0.0
 
         # 平均相似度
-        avg_similarity = sum(r.get('similarity', 0.0) for r in result['results']) / len(result['results'])
+        avg_similarity = sum(r.get("similarity", 0.0) for r in result["results"]) / len(
+            result["results"]
+        )
 
         # 置信度加权
         confidence_weight = {
-            'high': 1.2,
-            'medium': 1.0,
-            'low': 0.8,
-            'very_low': 0.6,
-            'no_results': 0.0,
-            'unknown': 1.0
+            "high": 1.2,
+            "medium": 1.0,
+            "low": 0.8,
+            "very_low": 0.6,
+            "no_results": 0.0,
+            "unknown": 1.0,
         }
-        weight = confidence_weight.get(result.get('confidence', 'unknown'), 1.0)
+        weight = confidence_weight.get(result.get("confidence", "unknown"), 1.0)
 
         return avg_similarity * weight
 
-    def _merge_results_rrf(self, paths: List[RetrievalPath], top_k: int, k: int = 60) -> List[Dict]:
+    def _merge_results_rrf(
+        self, paths: List[RetrievalPath], top_k: int, k: int = 60
+    ) -> List[Dict]:
         """
         RRF融合（Reciprocal Rank Fusion）
 
@@ -363,12 +391,15 @@ class MultiPathRetriever:
 
         logger.info(
             "[RRF] Merged %d documents from %d paths (k=%d)",
-            len(merged), len(paths), k,
+            len(merged),
+            len(paths),
+            k,
         )
         return merged
 
 
 # ========== 3. 增强版知识检索器（主接口）==========
+
 
 class EnhancedKnowledgeRetrieval:
     """
@@ -383,7 +414,7 @@ class EnhancedKnowledgeRetrieval:
         enable_multipath: bool = True,
         enable_reranking: bool = True,
         enable_web_fallback: bool = True,
-        similarity_threshold: float = 0.5
+        similarity_threshold: float = 0.5,
     ):
         """
         初始化增强检索器
@@ -398,7 +429,9 @@ class EnhancedKnowledgeRetrieval:
         """
         self.base_retriever = base_retriever
         self.validator = QueryValidator() if enable_validation else None
-        self.multipath = MultiPathRetriever(base_retriever) if enable_multipath else None
+        self.multipath = (
+            MultiPathRetriever(base_retriever) if enable_multipath else None
+        )
 
         self.enable_validation = enable_validation
         self.enable_multipath = enable_multipath
@@ -410,7 +443,7 @@ class EnhancedKnowledgeRetrieval:
         self,
         query: str,
         top_k: int = 5,
-        mode: Literal["simple", "enhanced", "multipath"] = "enhanced"
+        mode: Literal["simple", "enhanced", "multipath"] = "enhanced",
     ) -> Dict:
         """
         增强检索（完整流水线）
@@ -434,70 +467,68 @@ class EnhancedKnowledgeRetrieval:
             }
         """
         result = {
-            'query': query,
-            'validation': None,
-            'results': [],
-            'confidence': 'unknown',
-            'used_web_fallback': False,
-            'metadata': {}
+            "query": query,
+            "validation": None,
+            "results": [],
+            "confidence": "unknown",
+            "used_web_fallback": False,
+            "metadata": {},
         }
 
         # Step 1: 问题拒识（前置过滤）
         if mode != "simple" and self.enable_validation:
             validation = self.validator.validate(query)
-            result['validation'] = {
-                'is_valid': validation.is_valid,
-                'intent': validation.intent.value,
-                'confidence': validation.confidence,
-                'reason': validation.reason,
-                'suggestion': validation.suggestion
+            result["validation"] = {
+                "is_valid": validation.is_valid,
+                "intent": validation.intent.value,
+                "confidence": validation.confidence,
+                "reason": validation.reason,
+                "suggestion": validation.suggestion,
             }
 
             # 拒识：无效查询直接返回
             if not validation.is_valid:
                 logger.warning(f"[Validation] Query rejected: {validation.reason}")
-                result['confidence'] = 'rejected'
-                result['metadata']['rejection_reason'] = validation.reason
+                result["confidence"] = "rejected"
+                result["metadata"]["rejection_reason"] = validation.reason
                 return result
 
         # Step 2: 检索
         if mode == "multipath" and self.enable_multipath:
             # 多路推理检索
             multipath_result = self.multipath.retrieve_multipath(query, top_k=top_k)
-            result['results'] = multipath_result['merged_results']
-            result['metadata']['multipath'] = multipath_result['paths']
-            result['metadata']['best_path'] = multipath_result['best_path']
+            result["results"] = multipath_result["merged_results"]
+            result["metadata"]["multipath"] = multipath_result["paths"]
+            result["metadata"]["best_path"] = multipath_result["best_path"]
         else:
             # 普通检索
             retrieval_result = self.base_retriever.search(
-                query,
-                top_k=top_k,
-                mode="smart" if mode == "enhanced" else "simple"
+                query, top_k=top_k, mode="smart" if mode == "enhanced" else "simple"
             )
-            result['results'] = retrieval_result['results']
-            result['confidence'] = retrieval_result.get('confidence', 'unknown')
+            result["results"] = retrieval_result["results"]
+            result["confidence"] = retrieval_result.get("confidence", "unknown")
 
         # Step 3: 重排序（如果启用）
-        if mode != "simple" and self.enable_reranking and result['results']:
-            result['results'] = self._rerank(query, result['results'], top_k)
+        if mode != "simple" and self.enable_reranking and result["results"]:
+            result["results"] = self._rerank(query, result["results"], top_k)
 
         # Step 4: Web兜底（低置信度时触发）
         if mode != "simple" and self.enable_web_fallback:
-            need_fallback = (
-                not result['results'] or
-                (result['results'] and result['results'][0]['similarity'] < self.similarity_threshold)
+            need_fallback = not result["results"] or (
+                result["results"]
+                and result["results"][0]["similarity"] < self.similarity_threshold
             )
 
             if need_fallback:
                 logger.info(f"[Web Fallback] Triggered (low confidence)")
                 web_results = self._web_fallback(query)
-                result['results'].extend(web_results)
-                result['used_web_fallback'] = True
-                result['metadata']['fallback_reason'] = 'low_confidence'
+                result["results"].extend(web_results)
+                result["used_web_fallback"] = True
+                result["metadata"]["fallback_reason"] = "low_confidence"
 
         # 计算最终置信度
-        if result['results']:
-            result['confidence'] = self._compute_final_confidence(result['results'])
+        if result["results"]:
+            result["confidence"] = self._compute_final_confidence(result["results"])
 
         return result
 
@@ -521,11 +552,14 @@ class EnhancedKnowledgeRetrieval:
 
         try:
             from src.retrieval.reranker import Reranker
+
             reranker = Reranker()
             reranked = reranker.rerank(query, results, top_k=top_k)
             logger.info(
                 "[Reranking] reranked %d -> %d results (mode=%s)",
-                len(results), len(reranked), getattr(reranker, "mode", "unknown"),
+                len(results),
+                len(reranked),
+                getattr(reranker, "mode", "unknown"),
             )
             return reranked
         except ImportError:
@@ -539,6 +573,7 @@ class EnhancedKnowledgeRetrieval:
         """Web兜底检索"""
         try:
             from src.retrieval.web_fallback import WebSearchFallback
+
             web_search = WebSearchFallback()
             web_results = web_search.search(query, top_k=3)
             logger.info(f"[Web Fallback] Retrieved {len(web_results)} results")
@@ -552,7 +587,7 @@ class EnhancedKnowledgeRetrieval:
         if not results:
             return "no_results"
 
-        avg_similarity = sum(r.get('similarity', 0) for r in results) / len(results)
+        avg_similarity = sum(r.get("similarity", 0) for r in results) / len(results)
 
         if avg_similarity >= 0.7:
             return "high"
@@ -566,29 +601,28 @@ class EnhancedKnowledgeRetrieval:
     def get_stats(self) -> Dict:
         """获取统计信息"""
         return {
-            'validation_enabled': self.enable_validation,
-            'multipath_enabled': self.enable_multipath,
-            'reranking_enabled': self.enable_reranking,
-            'web_fallback_enabled': self.enable_web_fallback,
-            'similarity_threshold': self.similarity_threshold,
+            "validation_enabled": self.enable_validation,
+            "multipath_enabled": self.enable_multipath,
+            "reranking_enabled": self.enable_reranking,
+            "web_fallback_enabled": self.enable_web_fallback,
+            "similarity_threshold": self.similarity_threshold,
         }
 
 
 # ========== 便捷工厂函数 ==========
 
+
 def create_enhanced_retriever(
-    collection_name: str = "full_docs",
-    model_name: str = None,
-    device: str = None
+    collection_name: str = "full_docs", model_name: str = None, device: str = None
 ) -> EnhancedKnowledgeRetrieval:
     """创建增强检索器"""
-    from src.config import EMBEDDING_MODEL, DEVICE
+    from src.config import DEVICE, EMBEDDING_MODEL
     from src.retrieval.unified_retriever import UnifiedRetriever
 
     base_retriever = UnifiedRetriever(
         collection_name=collection_name,
         model_name=model_name or EMBEDDING_MODEL,
-        device=device or DEVICE
+        device=device or DEVICE,
     )
 
     return EnhancedKnowledgeRetrieval(
@@ -597,7 +631,7 @@ def create_enhanced_retriever(
         enable_multipath=True,
         enable_reranking=True,
         enable_web_fallback=True,
-        similarity_threshold=0.5
+        similarity_threshold=0.5,
     )
 
 
@@ -612,17 +646,23 @@ if __name__ == "__main__":
     # 2. 简单检索
     query1 = "什么是LangChain的LCEL？"
     result1 = retriever.retrieve(query1, top_k=5, mode="simple")
-    logger.info(f"Simple: {len(result1['results'])} results, confidence={result1['confidence']}")
+    logger.info(
+        f"Simple: {len(result1['results'])} results, confidence={result1['confidence']}"
+    )
 
     # 3. 增强检索（问题拒识 + 重排序 + Web兜底）
     query2 = "LangChain 0.3有什么新特性？"
     result2 = retriever.retrieve(query2, top_k=5, mode="enhanced")
-    logger.info(f"Enhanced: {len(result2['results'])} results, confidence={result2['confidence']}")
+    logger.info(
+        f"Enhanced: {len(result2['results'])} results, confidence={result2['confidence']}"
+    )
 
     # 4. 多路推理检索（最强）
     query3 = "如何配置LangChain的API Key？"
     result3 = retriever.retrieve(query3, top_k=5, mode="multipath")
-    logger.info(f"Multipath: {len(result3['results'])} results, best_path={result3['metadata'].get('best_path')}")
+    logger.info(
+        f"Multipath: {len(result3['results'])} results, best_path={result3['metadata'].get('best_path')}"
+    )
 
     # 5. 问题拒识测试
     query4 = "你好，今天天气怎么样？"

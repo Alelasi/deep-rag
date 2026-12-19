@@ -6,6 +6,7 @@
 - 可选 JWT（HS256，纯标准库实现）：设置 DEEP_RAG_JWT_ENABLED=1 且
   DEEP_RAG_JWT_SECRET 后，Bearer <jwt> 也可接受
 """
+
 from __future__ import annotations
 
 import base64
@@ -93,7 +94,12 @@ def verify_api_key(provided: Optional[str]) -> bool:
 
 def is_jwt_enabled() -> bool:
     """可选 JWT 鉴权是否开启：需同时设置启用开关与密钥。"""
-    enabled = os.getenv(ENV_JWT_ENABLED, "").strip().lower() in ("1", "true", "yes", "on")
+    enabled = os.getenv(ENV_JWT_ENABLED, "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
     secret = (os.getenv(ENV_JWT_SECRET) or "").strip()
     if enabled and not secret:
         logger.warning(
@@ -136,7 +142,9 @@ def verify_jwt(provided: Optional[str]) -> bool:
             return False
         signing_input = (parts[0] + "." + parts[1]).encode("ascii")
         sig = _b64url_decode(parts[2])
-        expected = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
+        expected = hmac.new(
+            secret.encode("utf-8"), signing_input, hashlib.sha256
+        ).digest()
         if not hmac.compare_digest(sig, expected):
             logger.warning("JWT 签名校验失败")
             return False

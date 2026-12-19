@@ -11,6 +11,7 @@
 
 默认 engine=auto：按上序级联，过滤 mock 与明显 junk。
 """
+
 from __future__ import annotations
 
 import html as html_lib
@@ -152,7 +153,9 @@ def parse_pub_datetime(value: str | None) -> Optional[datetime]:
     ):
         try:
             raw = s.replace("Z", "+0000") if fmt.endswith("%z") else s
-            dt = datetime.strptime(raw[:26], fmt.replace("%z", "%z") if "%z" in fmt else fmt)
+            dt = datetime.strptime(
+                raw[:26], fmt.replace("%z", "%z") if "%z" in fmt else fmt
+            )
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=timezone.utc)
             return dt
@@ -162,7 +165,9 @@ def parse_pub_datetime(value: str | None) -> Optional[datetime]:
     m = re.search(r"(20\d{2})[-/年](\d{1,2})[-/月](\d{1,2})", s)
     if m:
         try:
-            return datetime(int(m.group(1)), int(m.group(2)), int(m.group(3)), tzinfo=CN_TZ)
+            return datetime(
+                int(m.group(1)), int(m.group(2)), int(m.group(3)), tzinfo=CN_TZ
+            )
         except Exception:
             return None
     return None
@@ -213,7 +218,9 @@ def filter_today_results(
             meta["pub_ts"] = dt.timestamp()
             kept.append({**it, "metadata": meta})
     # 新→旧
-    kept.sort(key=lambda x: float((x.get("metadata") or {}).get("pub_ts") or 0), reverse=True)
+    kept.sort(
+        key=lambda x: float((x.get("metadata") or {}).get("pub_ts") or 0), reverse=True
+    )
     return kept
 
 
@@ -262,8 +269,10 @@ def web_search_fallback(
 
     # 3) 完全未配置 -> 离线占位（明确告警，可识别）
     caller_explicit = original_engine != "auto"
-    if (not caller_explicit) and (not env_engine) and (
-        _env_flag("ENABLE_WEB_FALLBACK") is not True
+    if (
+        (not caller_explicit)
+        and (not env_engine)
+        and (_env_flag("ENABLE_WEB_FALLBACK") is not True)
     ):
         log.warning(
             "Web 兜底未配置（WEB_FALLBACK_ENGINE 未设置且未启用）-> 返回 MOCK 占位结果。"
@@ -276,13 +285,17 @@ def web_search_fallback(
         return web_search_today_news(q, max_results=max_results)
 
     if engine == "auto":
-        results = _search_auto(q, max_results if not today_only else max(max_results * 3, 12))
+        results = _search_auto(
+            q, max_results if not today_only else max(max_results * 3, 12)
+        )
     elif engine in ("duckduckgo", "ddg"):
         results = _search_duckduckgo(q, max_results)
     elif engine in ("news", "ddg_news"):
         results = _search_duckduckgo_news(q, max_results)
     elif engine in ("google_news", "gn"):
-        results = _search_google_news_rss(q, max_results if not today_only else max(max_results * 2, 15))
+        results = _search_google_news_rss(
+            q, max_results if not today_only else max(max_results * 2, 15)
+        )
     elif engine == "rss":
         results = _search_public_rss(q, max_results)
     elif engine == "tavily":
@@ -290,7 +303,9 @@ def web_search_fallback(
     elif engine == "serper":
         results = _search_serper(q, max_results)
     else:
-        log.error("Unknown search engine: %s —— 真实检索失败，返回 []（不造假）。", engine)
+        log.error(
+            "Unknown search engine: %s —— 真实检索失败，返回 []（不造假）。", engine
+        )
         return []
 
     if today_only:
@@ -325,7 +340,15 @@ def web_search_today_news(query: str = "今日新闻", max_results: int = 10) ->
     ]
     # 用户具体查询（非极短）再加一路
     q = (query or "").strip()
-    if q and q not in ("今日新闻", "今天新闻", "新闻", "要闻", "热点", "今日要闻", "最新新闻"):
+    if q and q not in (
+        "今日新闻",
+        "今天新闻",
+        "新闻",
+        "要闻",
+        "热点",
+        "今日要闻",
+        "最新新闻",
+    ):
         feeds_q.insert(
             1,
             f"https://news.google.com/rss/search?q={quote(q + ' when:1d')}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
@@ -351,7 +374,8 @@ def web_search_today_news(query: str = "今日新闻", max_results: int = 10) ->
                 {
                     "doc_id": f"web_today_{len(raw_items)}",
                     "content": body[:800],
-                    "source": link or f"https://news.google.com/search?q={quote(title)}",
+                    "source": link
+                    or f"https://news.google.com/search?q={quote(title)}",
                     "page": 0,
                     "metadata": {
                         "is_web": True,
@@ -416,7 +440,10 @@ def _search_auto(query: str, max_results: int) -> List[Dict]:
     if os.getenv("TAVILY_API_KEY"):
         chain.insert(0, ("tavily", lambda: _search_tavily(query, max_results)))
     if os.getenv("SERPER_API_KEY"):
-        chain.insert(0 if not os.getenv("TAVILY_API_KEY") else 1, ("serper", lambda: _search_serper(query, max_results)))
+        chain.insert(
+            0 if not os.getenv("TAVILY_API_KEY") else 1,
+            ("serper", lambda: _search_serper(query, max_results)),
+        )
 
     seen_urls: set[str] = set()
     merged: List[Dict] = []
@@ -449,7 +476,10 @@ def _search_auto(query: str, max_results: int) -> List[Dict]:
         log.info("web auto cascade partial n=%s query=%s", len(merged), query[:50])
         return merged[:max_results]
 
-    log.warning("web auto cascade empty for: %s —— 真实检索无结果，返回 []（不造假）。", query[:50])
+    log.warning(
+        "web auto cascade empty for: %s —— 真实检索无结果，返回 []（不造假）。",
+        query[:50],
+    )
     return []
 
 
@@ -561,7 +591,9 @@ def _search_duckduckgo(query: str, max_results: int) -> List[Dict]:
         seen = set()
         for kw in variants:
             try:
-                for i, result in enumerate(ddgs.text(query, max_results=max_results + 2, **kw)):
+                for i, result in enumerate(
+                    ddgs.text(query, max_results=max_results + 2, **kw)
+                ):
                     href = result.get("href") or result.get("url") or ""
                     if href in seen:
                         continue
@@ -613,7 +645,9 @@ def _search_duckduckgo_news(query: str, max_results: int) -> List[Dict]:
         results: List[Dict] = []
         for region in ("cn-zh", "wt-wt"):
             try:
-                for result in ddgs.news(query, max_results=max_results + 2, region=region):
+                for result in ddgs.news(
+                    query, max_results=max_results + 2, region=region
+                ):
                     href = result.get("url") or result.get("href") or ""
                     body = result.get("body") or result.get("excerpt") or ""
                     item = {
@@ -715,7 +749,10 @@ def _search_google_news_rss(query: str, max_results: int) -> List[Dict]:
     """Google News 公开 RSS（免费、无需 Key，适合今日新闻）。"""
     q = query.strip()
     # 对极短「今日新闻」用头条 feed；否则用搜索 RSS
-    if q in ("今日新闻", "今天新闻", "新闻", "要闻", "热点", "今日要闻", "最新新闻") or len(q) <= 6:
+    if (
+        q in ("今日新闻", "今天新闻", "新闻", "要闻", "热点", "今日要闻", "最新新闻")
+        or len(q) <= 6
+    ):
         urls = [
             "https://news.google.com/rss?hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
             "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en",
@@ -754,7 +791,9 @@ def _search_google_news_rss(query: str, max_results: int) -> List[Dict]:
                     }
                 )
                 if len(results) >= max_results:
-                    log.info("Google News RSS returned %s for: %s", len(results), q[:40])
+                    log.info(
+                        "Google News RSS returned %s for: %s", len(results), q[:40]
+                    )
                     return results
         except Exception as e:  # noqa: BLE001
             log.warning("Google News RSS failed %s: %s", url[:60], e)
@@ -793,14 +832,14 @@ def _search_public_rss(query: str, max_results: int) -> List[Dict]:
                         "content": body[:800],
                         "source": it["link"] or url,
                         "page": 0,
-                    "metadata": {
-                        "is_web": True,
-                        "is_mock": False,
-                        "engine": f"rss:{name}",
-                        "title": title,
-                        "snippet": body[:200],
-                        "date": it.get("pubDate") or "",
-                    },
+                        "metadata": {
+                            "is_web": True,
+                            "is_mock": False,
+                            "engine": f"rss:{name}",
+                            "title": title,
+                            "snippet": body[:200],
+                            "date": it.get("pubDate") or "",
+                        },
                     }
                 )
                 if len(results) >= max_results:

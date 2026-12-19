@@ -14,105 +14,106 @@ DeepRAG 主 Pipeline — LangGraph 状态机
 - src/rag/react.py             ReAct 循环
 - src/rag/guards.py            实时新闻守卫、域守卫
 """
-from langgraph.graph import StateGraph, END
+
+import logging
+
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, StateGraph
 
-# 可观测性模块（v2.3新增）
-from src.observability.tracer import trace_node, performance_monitor
-
-from src.state import RAGState
-from src.agents.generator import generate_answer  # 生成默认走 LLM 版（失败内部降级）
 from src.agents.doc_grader import check_confidence
-from src.retrieval.indexer import Indexer
-from src.retrieval.hybrid import HybridRetriever  # 主 Hybrid：HybridRetriever(indexer)
-from src.retrieval.web_fallback import web_search_fallback
+from src.agents.generator import generate_answer  # 生成默认走 LLM 版（失败内部降级）
 from src.config import (
     ENABLE_AGENTIC_RAG,
     ENABLE_SELF_RAG_LOOP,
     SELF_RAG_MAX_REGENERATE,
     USE_LLM_PIPELINE_NODES,
 )
+from src.logging_config import get_logger
 
-# === 缓存与检索器工厂（单一定义，含 threading.Lock）===
-from src.pipeline.caches import (
-    _batch_get_all,
-    _indexers,
-    _agentic_retrievers,
-    _enhanced_retrievers,
-    _CACHE_LOCK,
-    _QdrantUnifiedAdapter,
-    get_indexer,
-    get_agentic_retriever,
-    get_enhanced_retriever,
-    USE_QDRANT,
-    QdrantIndexer,
-    get_qdrant_indexer,
-    QdrantHybridRetriever,
-    _QDRANT_IMPORT_OK,
-    _QDRANT_IMPORT_ERROR,
-    _VECTOR_DB_CFG,
-)
+# 可观测性模块（v2.3新增）
+from src.observability.tracer import performance_monitor, trace_node
 
 # === Pipeline 节点与图构建 ===
 from src.pipeline.build import (
     _PIPELINE_NODE_MODE,
     analyze_query,
-    grade_documents,
+    build_graph,
     check_facts,
-    resolve_conflicts,
-    route_after_grading,
-    route_after_fact_check,
+    create_app,
+    grade_documents,
     node_analyze_query,
-    node_retrieve,
+    node_check_conflicts,
+    node_fact_check,
+    node_generate,
     node_grade_docs,
+    node_human_review,
+    node_retrieve,
     node_rewrite_query,
     node_web_search,
-    node_generate,
-    node_fact_check,
-    node_check_conflicts,
-    node_human_review,
+    resolve_conflicts,
+    route_after_fact_check,
+    route_after_grading,
     route_after_grading_with_hitl,
-    build_graph,
-    create_app,
 )
 
-# === ReAct 循环 ===
-from src.rag.react import (
-    REACT_PROMPT,
-    _summarize_docs,
-    _parse_json_response,
-    node_agent_decision,
-    route_react_agent,
-    node_react_vector_search,
-    node_react_exact_match,
-    node_react_graph_search,
-    node_react_web_search,
-    node_react_kb_stats,
-    node_react_generate,
-    build_agentic_graph,
-    create_agentic_app,
+# === 缓存与检索器工厂（单一定义，含 threading.Lock）===
+from src.pipeline.caches import (
+    _CACHE_LOCK,
+    _QDRANT_IMPORT_ERROR,
+    _QDRANT_IMPORT_OK,
+    _VECTOR_DB_CFG,
+    USE_QDRANT,
+    QdrantHybridRetriever,
+    QdrantIndexer,
+    _agentic_retrievers,
+    _batch_get_all,
+    _enhanced_retrievers,
+    _indexers,
+    _QdrantUnifiedAdapter,
+    get_agentic_retriever,
+    get_enhanced_retriever,
+    get_indexer,
+    get_qdrant_indexer,
+)
+
+# === 编排入口 ===
+from src.pipeline.run import (
+    _precision_re_search,
+    batch_query,
+    precision_query,
+    query,
+    stream_query,
 )
 
 # === 守卫逻辑（实时新闻 / 域守卫）===
 from src.rag.guards import (
     _auto_route_collection,
-    _guard_domain_mismatch,
-    _format_today_news_answer,
-    _query_realtime_web,
     _ensure_answer_or_refuse,
+    _format_today_news_answer,
+    _guard_domain_mismatch,
+    _query_realtime_web,
 )
 
-# === 编排入口 ===
-from src.pipeline.run import (
-    query,
-    stream_query,
-    batch_query,
-    _precision_re_search,
-    precision_query,
+# === ReAct 循环 ===
+from src.rag.react import (
+    REACT_PROMPT,
+    _parse_json_response,
+    _summarize_docs,
+    build_agentic_graph,
+    create_agentic_app,
+    node_agent_decision,
+    node_react_exact_match,
+    node_react_generate,
+    node_react_graph_search,
+    node_react_kb_stats,
+    node_react_vector_search,
+    node_react_web_search,
+    route_react_agent,
 )
-
-import logging
-from src.logging_config import get_logger
+from src.retrieval.hybrid import HybridRetriever  # 主 Hybrid：HybridRetriever(indexer)
+from src.retrieval.indexer import Indexer
+from src.retrieval.web_fallback import web_search_fallback
+from src.state import RAGState
 
 # 库模块不配置 root logger，日志配置由入口（api.py / start_mcp_server.py / app.py）负责
 log = get_logger("deeprag")
@@ -126,6 +127,7 @@ log.info(
 
 if __name__ == "__main__":
     import sys
+
     from src.logging_config import configure_logging
 
     configure_logging(logging.INFO)

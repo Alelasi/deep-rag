@@ -7,6 +7,7 @@
 - auth_denied / rate_limited
 - query_ok / query_error / index_ok / index_denied
 """
+
 from __future__ import annotations
 
 import json

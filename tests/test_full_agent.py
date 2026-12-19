@@ -157,7 +157,8 @@ def test_tool_web_search():
     from src.retrieval.agentic_tools import WebSearchTool
     tool = WebSearchTool()
     results = tool.search("Python programming language", max_results=2)
-    # DuckDuckGo可能因网络问题返回空，不强制assert
+    # 弱网/拦截时允许返回空列表，但返回契约必须始终是 list
+    assert isinstance(results, list), f"Expected list, got {type(results).__name__}"
     print(f"  Web search: {len(results)} results (may be 0 if network blocked)")
 
 def test_toolbox_5_tools():
@@ -338,19 +339,15 @@ def test_edge_cases():
 
     # 超长问题
     long_q = "RAG" * 500
-    try:
-        result = query(long_q, mode="enhanced", max_retries=1)
-        print(f"  Long question ({len(long_q)} chars): OK")
-    except Exception as e:
-        print(f"  Long question: handled gracefully ({str(e)[:60]})")
+    result = query(long_q, mode="enhanced", max_retries=1)
+    assert isinstance(result, dict) and "answer" in result, f"Bad long_q result: {type(result)}"
+    print(f"  Long question ({len(long_q)} chars): OK")
 
     # 特殊字符
     special_q = "什么是RAG？<>!@#$%^&*()"
-    try:
-        result = query(special_q, mode="enhanced", max_retries=1)
-        print(f"  Special chars: OK")
-    except Exception as e:
-        print(f"  Special chars: handled ({str(e)[:60]})")
+    result2 = query(special_q, mode="enhanced", max_retries=1)
+    assert isinstance(result2, dict) and "answer" in result2, f"Bad special_q result: {type(result2)}"
+    print(f"  Special chars: OK")
 
 # ===== T9: 状态字段完整性 =====
 

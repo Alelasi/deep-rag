@@ -28,10 +28,11 @@
       }
     }
 """
-import sys
+
+import asyncio
 import json
 import logging
-import asyncio
+import sys
 from typing import Any, Dict, List, Optional
 
 log = logging.getLogger("deeprag")
@@ -56,23 +57,20 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "搜索查询文本"
-                },
+                "query": {"type": "string", "description": "搜索查询文本"},
                 "collection_name": {
                     "type": "string",
                     "description": "知识库集合名（默认: default）",
-                    "default": "default"
+                    "default": "default",
                 },
                 "top_k": {
                     "type": "integer",
                     "description": "返回结果数量（默认: 5）",
-                    "default": 5
-                }
+                    "default": 5,
+                },
             },
-            "required": ["query"]
-        }
+            "required": ["query"],
+        },
     },
     {
         "name": "exact_match",
@@ -80,18 +78,15 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "精确匹配关键词"
-                },
+                "query": {"type": "string", "description": "精确匹配关键词"},
                 "collection_name": {
                     "type": "string",
                     "description": "知识库集合名",
-                    "default": "default"
-                }
+                    "default": "default",
+                },
             },
-            "required": ["query"]
-        }
+            "required": ["query"],
+        },
     },
     {
         "name": "graph_search",
@@ -99,18 +94,15 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "entity": {
-                    "type": "string",
-                    "description": "查询实体名"
-                },
+                "entity": {"type": "string", "description": "查询实体名"},
                 "relation": {
                     "type": "string",
                     "description": "关系类型（可选）",
-                    "default": ""
-                }
+                    "default": "",
+                },
             },
-            "required": ["entity"]
-        }
+            "required": ["entity"],
+        },
     },
     {
         "name": "web_search",
@@ -118,18 +110,15 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "搜索关键词"
-                },
+                "query": {"type": "string", "description": "搜索关键词"},
                 "max_results": {
                     "type": "integer",
                     "description": "最大返回结果数（默认: 3）",
-                    "default": 3
-                }
+                    "default": 3,
+                },
             },
-            "required": ["query"]
-        }
+            "required": ["query"],
+        },
     },
     {
         "name": "rag_query",
@@ -137,25 +126,22 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "question": {
-                    "type": "string",
-                    "description": "用户问题"
-                },
+                "question": {"type": "string", "description": "用户问题"},
                 "collection_name": {
                     "type": "string",
                     "description": "知识库集合名",
-                    "default": "default"
+                    "default": "default",
                 },
                 "mode": {
                     "type": "string",
                     "description": "查询模式: simple/smart/expanded/precision",
                     "enum": ["simple", "smart", "expanded", "precision"],
-                    "default": "smart"
-                }
+                    "default": "smart",
+                },
             },
-            "required": ["question"]
-        }
-    }
+            "required": ["question"],
+        },
+    },
 ]
 
 
@@ -168,14 +154,14 @@ RESOURCES = [
         "uri": "deeprag://collections",
         "name": "知识库集合列表",
         "description": "列出所有可用的知识库集合及其元数据",
-        "mimeType": "application/json"
+        "mimeType": "application/json",
     },
     {
         "uri": "deeprag://config",
         "name": "系统配置",
         "description": "当前DeepRAG系统的配置信息（不含敏感密钥）",
-        "mimeType": "application/json"
-    }
+        "mimeType": "application/json",
+    },
 ]
 
 
@@ -188,61 +174,38 @@ PROMPTS = [
         "name": "rag_answer",
         "description": "RAG问答的标准提示词模板，包含角色设定、格式要求、引用规范",
         "arguments": [
-            {
-                "name": "question",
-                "description": "用户问题",
-                "required": True
-            },
-            {
-                "name": "context",
-                "description": "检索到的文档上下文",
-                "required": True
-            },
+            {"name": "question", "description": "用户问题", "required": True},
+            {"name": "context", "description": "检索到的文档上下文", "required": True},
             {
                 "name": "style",
                 "description": "回答风格: concise/detailed/analytical",
-                "required": False
-            }
-        ]
+                "required": False,
+            },
+        ],
     },
     {
         "name": "fact_check",
         "description": "事实核查提示词模板，用于验证答案准确性",
         "arguments": [
-            {
-                "name": "claim",
-                "description": "待验证的声明",
-                "required": True
-            },
-            {
-                "name": "evidence",
-                "description": "参考证据",
-                "required": True
-            }
-        ]
+            {"name": "claim", "description": "待验证的声明", "required": True},
+            {"name": "evidence", "description": "参考证据", "required": True},
+        ],
     },
     {
         "name": "code_review",
         "description": "代码审查提示词模板，检查bug、安全漏洞和性能问题",
         "arguments": [
-            {
-                "name": "code",
-                "description": "待审查的代码",
-                "required": True
-            },
-            {
-                "name": "language",
-                "description": "编程语言",
-                "required": False
-            }
-        ]
-    }
+            {"name": "code", "description": "待审查的代码", "required": True},
+            {"name": "language", "description": "编程语言", "required": False},
+        ],
+    },
 ]
 
 
 # ============================================================
 # 工具执行器
 # ============================================================
+
 
 class ToolExecutor:
     """工具执行器 — 调用DeepRAG的实际功能"""
@@ -265,7 +228,10 @@ class ToolExecutor:
         try:
             # 添加项目根目录到path
             import os
-            project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+            project_root = os.path.dirname(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            )
             if project_root not in sys.path:
                 sys.path.insert(0, project_root)
 
@@ -302,13 +268,20 @@ class ToolExecutor:
             log.error(f"[MCP Server] 工具执行失败: {tool_name}, 错误: {e}")
             return f"执行失败: {e}"
 
-    def _vector_search(self, query: str, collection_name: str = "default", top_k: int = 5) -> str:
+    def _vector_search(
+        self, query: str, collection_name: str = "default", top_k: int = 5
+    ) -> str:
         """向量检索"""
         try:
             from src.retrieval.agentic_tools import VectorSearchTool
+
             tool = VectorSearchTool()
             results = tool.search(query, collection_name=collection_name, top_k=top_k)
-            return json.dumps(results, ensure_ascii=False, indent=2) if results else "未找到相关文档"
+            return (
+                json.dumps(results, ensure_ascii=False, indent=2)
+                if results
+                else "未找到相关文档"
+            )
         except Exception as e:
             return f"向量检索失败: {e}"
 
@@ -316,9 +289,14 @@ class ToolExecutor:
         """精确匹配"""
         try:
             from src.retrieval.agentic_tools import ExactMatchTool
+
             tool = ExactMatchTool()
             results = tool.search(query, collection_name=collection_name)
-            return json.dumps(results, ensure_ascii=False, indent=2) if results else "未找到精确匹配结果"
+            return (
+                json.dumps(results, ensure_ascii=False, indent=2)
+                if results
+                else "未找到精确匹配结果"
+            )
         except Exception as e:
             return f"精确匹配失败: {e}"
 
@@ -326,9 +304,14 @@ class ToolExecutor:
         """图谱查询"""
         try:
             from src.retrieval.agentic_tools import GraphSearchTool
+
             tool = GraphSearchTool()
             results = tool.search(entity, relation=relation)
-            return json.dumps(results, ensure_ascii=False, indent=2) if results else "未找到图谱关系"
+            return (
+                json.dumps(results, ensure_ascii=False, indent=2)
+                if results
+                else "未找到图谱关系"
+            )
         except Exception as e:
             return f"图谱查询失败: {e}"
 
@@ -336,16 +319,24 @@ class ToolExecutor:
         """网络搜索"""
         try:
             from src.retrieval.agentic_tools import WebSearchTool
+
             tool = WebSearchTool()
             results = tool.search(query, max_results=max_results)
-            return json.dumps(results, ensure_ascii=False, indent=2) if results else "未找到网络搜索结果"
+            return (
+                json.dumps(results, ensure_ascii=False, indent=2)
+                if results
+                else "未找到网络搜索结果"
+            )
         except Exception as e:
             return f"网络搜索失败: {e}"
 
-    def _rag_query(self, question: str, collection_name: str = "default", mode: str = "smart") -> str:
+    def _rag_query(
+        self, question: str, collection_name: str = "default", mode: str = "smart"
+    ) -> str:
         """完整RAG查询"""
         try:
             from src.graph import query as rag_query
+
             result = rag_query(question, collection_name=collection_name, mode=mode)
             if isinstance(result, dict):
                 return json.dumps(result, ensure_ascii=False, indent=2)
@@ -357,6 +348,7 @@ class ToolExecutor:
 # ============================================================
 # Resource提供器
 # ============================================================
+
 
 class ResourceProvider:
     """资源提供器 — 返回只读数据"""
@@ -384,7 +376,9 @@ class ResourceProvider:
         """获取知识库集合列表"""
         try:
             import chromadb
+
             from src.config import get_chroma_client
+
             client = get_chroma_client()
             collections = client.list_collections()
             data = [
@@ -402,9 +396,13 @@ class ResourceProvider:
         """获取系统配置（不含敏感信息）"""
         try:
             from src.config import (
-                LLM_BACKEND, LLM_MODEL, EMBEDDING_MODEL,
-                ENABLE_RERANKER, ENABLE_WEB_FALLBACK,
+                EMBEDDING_MODEL,
+                ENABLE_RERANKER,
+                ENABLE_WEB_FALLBACK,
+                LLM_BACKEND,
+                LLM_MODEL,
             )
+
             config = {
                 "llm_backend": LLM_BACKEND,
                 "llm_model": LLM_MODEL,
@@ -420,6 +418,7 @@ class ResourceProvider:
 # ============================================================
 # Prompt模板提供器
 # ============================================================
+
 
 class PromptProvider:
     """提示词模板提供器"""
@@ -510,6 +509,7 @@ class PromptProvider:
 # ============================================================
 # MCP Server核心 — JSON-RPC 2.0处理
 # ============================================================
+
 
 class MCPServer:
     """MCP Server核心实现
@@ -670,6 +670,7 @@ class MCPServer:
 # stdio模式入口
 # ============================================================
 
+
 def run_stdio():
     """以stdio模式运行MCP Server
 
@@ -685,8 +686,9 @@ def run_stdio():
 
     # 设置stdin/stdout为UTF-8
     import io
-    sys.stdin = io.TextIOWrapper(sys.stdin.buffer, encoding='utf-8')
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
+
+    sys.stdin = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8")
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
     for line in sys.stdin:
         line = line.strip()
@@ -701,7 +703,7 @@ def run_stdio():
             error_resp = {
                 "jsonrpc": "2.0",
                 "id": None,
-                "error": {"code": -32700, "message": f"JSON解析失败: {e}"}
+                "error": {"code": -32700, "message": f"JSON解析失败: {e}"},
             }
             print(json.dumps(error_resp), flush=True)
         except Exception as e:
@@ -711,6 +713,7 @@ def run_stdio():
 # ============================================================
 # Streamable HTTP模式（2025-03-26规范新增）
 # ============================================================
+
 
 def run_streamable_http(host: str = "0.0.0.0", port: int = 8080):
     """以Streamable HTTP模式运行MCP Server
@@ -722,8 +725,9 @@ def run_streamable_http(host: str = "0.0.0.0", port: int = 8080):
         port: 监听端口
     """
     try:
-        from flask import Flask, request, Response
         import queue
+
+        from flask import Flask, Response, request
     except ImportError:
         log.error("[MCP Server] Streamable HTTP模式需要安装Flask: pip install flask")
         return
@@ -769,6 +773,7 @@ def run_streamable_http(host: str = "0.0.0.0", port: int = 8080):
     # 启动时明确提示安全默认值
     try:
         from src.security import is_auth_enabled as _is_auth_enabled
+
         if not _is_auth_enabled():
             log.warning(
                 "安全告警：MCP HTTP 传输未配置 API Key（DEEP_RAG_API_KEY），"
@@ -816,6 +821,7 @@ def run_streamable_http(host: str = "0.0.0.0", port: int = 8080):
         auth_err = _check_auth()
         if auth_err is not None:
             return auth_err
+
         def event_stream():
             """SSE 事件流生成器（GET /mcp）。
 
@@ -844,22 +850,28 @@ def run_streamable_http(host: str = "0.0.0.0", port: int = 8080):
         """导出Agent Card — A2A协议兼容"""
         # 这里可以返回MCP Server的能力声明
         return Response(
-            json.dumps({
-                "name": SERVER_NAME,
-                "version": SERVER_VERSION,
-                "protocol": "mcp",
-                "protocolVersion": MCP_PROTOCOL_VERSION,
-                "capabilities": {
-                    "tools": [t["name"] for t in TOOLS],
-                    "resources": [r["uri"] for r in RESOURCES],
-                    "prompts": [p["name"] for p in PROMPTS],
+            json.dumps(
+                {
+                    "name": SERVER_NAME,
+                    "version": SERVER_VERSION,
+                    "protocol": "mcp",
+                    "protocolVersion": MCP_PROTOCOL_VERSION,
+                    "capabilities": {
+                        "tools": [t["name"] for t in TOOLS],
+                        "resources": [r["uri"] for r in RESOURCES],
+                        "prompts": [p["name"] for p in PROMPTS],
+                    },
                 },
-            }, ensure_ascii=False, indent=2),
+                ensure_ascii=False,
+                indent=2,
+            ),
             content_type="application/json",
         )
 
     log.info(f"[MCP Server] Streamable HTTP模式启动: http://{host}:{port}/mcp")
-    log.info(f"[MCP Server] Agent Card: http://{host}:{port}/.well-known/agent-card.json")
+    log.info(
+        f"[MCP Server] Agent Card: http://{host}:{port}/.well-known/agent-card.json"
+    )
     app.run(host=host, port=port, debug=False)
 
 
@@ -875,7 +887,7 @@ if __name__ == "__main__":
         "--transport",
         choices=["stdio", "http"],
         default="stdio",
-        help="传输方式: stdio(本地) 或 http(Streamable HTTP远程)"
+        help="传输方式: stdio(本地) 或 http(Streamable HTTP远程)",
     )
     parser.add_argument("--host", default="0.0.0.0", help="HTTP模式监听地址")
     parser.add_argument("--port", type=int, default=8080, help="HTTP模式监听端口")

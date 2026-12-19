@@ -10,6 +10,7 @@ RRF公式：score(d) = Sigma 1/(k + rank)，k=60（经验值，来自原始论�
 - BM25返回Top-20，向量返回Top-20，融合后返回Top-15
 - 每篇文档附加"bm25_rank"和"vector_rank"字段
 """
+
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -26,6 +27,7 @@ def _get_rrf_k() -> int:
     """从 src.config 读取 RRF_K，config 不可用时回落字面量默认值。"""
     try:
         from src import config
+
         return getattr(config, "RRF_K", _FALLBACK_RRF_K)
     except Exception:
         return _FALLBACK_RRF_K
@@ -106,21 +108,31 @@ class ParallelHybridRetriever:
                         n_results=min(top_k, count),
                     )
                 except Exception as col_err:  # 单个集合失败只丢这一路，不拖垮其余集合
-                    logger.warning("集合 %s 查询失败，跳过：%s", getattr(col, "name", "?"), col_err)
+                    logger.warning(
+                        "集合 %s 查询失败，跳过：%s", getattr(col, "name", "?"), col_err
+                    )
                     continue
                 if results and results["ids"] and results["ids"][0]:
                     for i, doc_id in enumerate(results["ids"][0]):
-                        meta = results["metadatas"][0][i] if results["metadatas"] else {}
-                        content = results["documents"][0][i] if results["documents"] else ""
-                        distance = results["distances"][0][i] if results["distances"] else 1.0
-                        all_docs.append({
-                            "doc_id": doc_id,
-                            "content": content,
-                            "source": meta.get("source", ""),
-                            "page": meta.get("page", 0),
-                            "metadata": meta,
-                            "_vector_distance": float(distance),
-                        })
+                        meta = (
+                            results["metadatas"][0][i] if results["metadatas"] else {}
+                        )
+                        content = (
+                            results["documents"][0][i] if results["documents"] else ""
+                        )
+                        distance = (
+                            results["distances"][0][i] if results["distances"] else 1.0
+                        )
+                        all_docs.append(
+                            {
+                                "doc_id": doc_id,
+                                "content": content,
+                                "source": meta.get("source", ""),
+                                "page": meta.get("page", 0),
+                                "metadata": meta,
+                                "_vector_distance": float(distance),
+                            }
+                        )
             # 按距离排序取top_k
             all_docs.sort(key=lambda d: d.get("_vector_distance", 1.0))
             return all_docs[:top_k]
@@ -154,9 +166,7 @@ class ParallelHybridRetriever:
         try:
             with ThreadPoolExecutor(max_workers=2) as executor:
                 future_bm25 = executor.submit(self._bm25_search, query, recall_k)
-                future_vector = executor.submit(
-                    self._vector_search, query, recall_k
-                )
+                future_vector = executor.submit(self._vector_search, query, recall_k)
 
                 for future in as_completed([future_bm25, future_vector]):
                     try:
@@ -167,9 +177,7 @@ class ParallelHybridRetriever:
                         else:
                             vector_results = result
                     except Exception as e:
-                        logger.error(
-                            "检索子任务异常: %s", e, exc_info=True
-                        )
+                        logger.error("检索子任务异常: %s", e, exc_info=True)
         except Exception as e:
             logger.error("并行检索失败，回退到串行: %s", e, exc_info=True)
             # 降级：串行调用
@@ -177,8 +185,7 @@ class ParallelHybridRetriever:
             vector_results = self._vector_search(query, recall_k)
 
         logger.info(
-            "混合检索召回: BM25=%d篇, 向量=%d篇",
-            len(bm25_results), len(vector_results)
+            "混合检索召回: BM25=%d篇, 向量=%d篇", len(bm25_results), len(vector_results)
         )
 
         # RRF融合
@@ -237,7 +244,7 @@ class ParallelHybridRetriever:
         for did, rrf_score, _matched in fused[:top_k]:
             if did in all_docs:
                 doc = all_docs[did]
-                doc["bm25_rank"] = bm25_ranks.get(did)   # 未出现在该路则为None
+                doc["bm25_rank"] = bm25_ranks.get(did)  # 未出现在该路则为None
                 doc["vector_rank"] = vector_ranks.get(did)
                 doc["rrf_score"] = round(rrf_score, 6)
                 results.append(doc)

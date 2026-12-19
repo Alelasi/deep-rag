@@ -2,20 +2,23 @@
 
 支持 Qdrant（优先）和 ChromaDB（回退）。
 """
+
 import os
 from pathlib import Path
-from typing import List, Dict, Optional
+from typing import Dict, List, Optional
 
 
 def _get_qdrant_client():
     """获取 Qdrant 客户端"""
     from src.retrieval.qdrant_retriever import get_qdrant_retriever
+
     return get_qdrant_retriever()
 
 
 def _get_chroma_client():
     """获取 ChromaDB 客户端"""
     from ..config import get_chroma_client
+
     return get_chroma_client()
 
 
@@ -47,6 +50,7 @@ def get_db_info() -> dict:
         # 回退到 ChromaDB
         try:
             from ..config import CHROMA_DB_PATH
+
             client = _get_chroma_client()
             collections = client.list_collections()
             total_docs = 0
@@ -102,8 +106,12 @@ def list_collections() -> List[Dict]:
                 if scroll[0]:
                     payload = scroll[0][0].payload or {}
                     content = payload.get("content", "")
-                    info["sample_doc"] = content[:200] + "..." if len(content) > 200 else content
-                    info["sample_meta"] = {k: v for k, v in payload.items() if k != "content"}
+                    info["sample_doc"] = (
+                        content[:200] + "..." if len(content) > 200 else content
+                    )
+                    info["sample_meta"] = {
+                        k: v for k, v in payload.items() if k != "content"
+                    }
             except Exception as e:
                 info["error"] = str(e)
             result.append(info)
@@ -120,7 +128,11 @@ def list_collections() -> List[Dict]:
                     info["count"] = col.count()
                     sample = col.get(limit=1, include=["documents", "metadatas"])
                     if sample["documents"]:
-                        info["sample_doc"] = sample["documents"][0][:200] + "..." if len(sample["documents"][0]) > 200 else sample["documents"][0]
+                        info["sample_doc"] = (
+                            sample["documents"][0][:200] + "..."
+                            if len(sample["documents"][0]) > 200
+                            else sample["documents"][0]
+                        )
                     if sample["metadatas"]:
                         info["sample_meta"] = sample["metadatas"][0]
                 except Exception as e:
@@ -153,11 +165,13 @@ def get_collection_docs(name: str, limit: int = 10) -> List[Dict]:
         result = []
         for point in scroll[0]:
             payload = point.payload or {}
-            result.append({
-                "id": payload.get("doc_id", str(point.id)),
-                "document": payload.get("content", "")[:500],
-                "metadata": {k: v for k, v in payload.items() if k != "content"},
-            })
+            result.append(
+                {
+                    "id": payload.get("doc_id", str(point.id)),
+                    "document": payload.get("content", "")[:500],
+                    "metadata": {k: v for k, v in payload.items() if k != "content"},
+                }
+            )
         return result
     except Exception:
         # 回退到 ChromaDB
@@ -167,11 +181,19 @@ def get_collection_docs(name: str, limit: int = 10) -> List[Dict]:
             data = col.get(limit=limit, include=["documents", "metadatas"])
             result = []
             for i, doc_id in enumerate(data["ids"]):
-                result.append({
-                    "id": doc_id,
-                    "document": data["documents"][i][:500] if i < len(data["documents"]) and data["documents"][i] else "",
-                    "metadata": data["metadatas"][i] if i < len(data["metadatas"]) else {},
-                })
+                result.append(
+                    {
+                        "id": doc_id,
+                        "document": (
+                            data["documents"][i][:500]
+                            if i < len(data["documents"]) and data["documents"][i]
+                            else ""
+                        ),
+                        "metadata": (
+                            data["metadatas"][i] if i < len(data["metadatas"]) else {}
+                        ),
+                    }
+                )
             return result
         except Exception as e:
             return [{"error": str(e)}]
@@ -241,6 +263,7 @@ def _payload_schema_version() -> int:
     """当前 payload schema 版本（chunk_schema 不可用时回落 2）。"""
     try:
         from src.retrieval.chunk_schema import PAYLOAD_SCHEMA_VERSION
+
         return int(PAYLOAD_SCHEMA_VERSION)
     except Exception:
         return 2
@@ -250,10 +273,13 @@ def _is_write_protected(name: str) -> bool:
     """写保护判定（incremental 不可用时按 proj_ 前缀保守判定）。"""
     try:
         from src.retrieval.incremental import is_write_protected
+
         return bool(is_write_protected(name))
     except Exception:
-        return str(name or "").startswith("proj_") and \
-            os.getenv("ALLOW_WRITE_PROJ", "").strip().lower() != "true"
+        return (
+            str(name or "").startswith("proj_")
+            and os.getenv("ALLOW_WRITE_PROJ", "").strip().lower() != "true"
+        )
 
 
 def _tally_payloads(payloads: List[Dict], min_version: int, source_limit: int) -> Dict:
@@ -281,7 +307,9 @@ def _tally_payloads(payloads: List[Dict], min_version: int, source_limit: int) -
     return {"current": current, "legacy": legacy, "sources": sources}
 
 
-def collection_stats(name: str, sample_limit: int = 200, source_limit: int = 20) -> Dict:
+def collection_stats(
+    name: str, sample_limit: int = 200, source_limit: int = 20
+) -> Dict:
     """采样统计单个 Collection（供 Streamlit 与 API 复用）。
 
     只用一次 scroll 采样，**不做全量拉取**。
@@ -360,5 +388,7 @@ def collection_stats(name: str, sample_limit: int = 200, source_limit: int = 20)
         result["sources"] = tally["sources"]
         return result
     except Exception as chroma_err:
-        result["error"] = f"qdrant: {qdrant_error[:150]} | chroma: {str(chroma_err)[:150]}"
+        result["error"] = (
+            f"qdrant: {qdrant_error[:150]} | chroma: {str(chroma_err)[:150]}"
+        )
         return result

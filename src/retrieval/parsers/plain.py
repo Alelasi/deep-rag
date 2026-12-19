@@ -5,6 +5,7 @@
 产出约定：整个文件为**单个 block**，``file_page=None``（纯文本无物理页）。
 html 用标准库 ``html.parser`` 去标签，**不引入 bs4**。
 """
+
 from __future__ import annotations
 
 import logging

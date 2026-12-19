@@ -45,9 +45,9 @@ jobs:
 
     - name: Run tests
       run: |
-        # 只收集 test_*.py，排除 benchmark/evaluate/demo 脚本
-        # conftest.py 自动跳过依赖外部服务的测试
-        pytest tests/test_*.py -v --cov=src --cov-report=xml --cov-report=term \
+        # 收集 tests/ 下全部 test_*.py（含 tests/unit/ 等子目录），排除脚本/demo
+        # conftest.py 自动跳过依赖外部服务的测试与硬编码模拟套件
+        pytest tests/ -v --cov=src --cov-report=xml --cov-report=term \
           --continue-on-collection-errors -p no:cacheprovider
       env:
         GITHUB_ACTIONS: "true"

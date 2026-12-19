@@ -5,6 +5,7 @@
 - Self-RAG：fact_check 后决定 check_conflicts / regenerate
 - 开关来自 ``src.config``，默认 fast（不 regenerate）
 """
+
 from __future__ import annotations
 
 import logging
@@ -85,13 +86,19 @@ def route_after_fact_check(state: Mapping[str, Any]) -> str:
         log.warning(
             "Self-RAG: 已达重生成上限 (count=%s/%s, hallucination=%.2f)，"
             "强制进入 check_conflicts 以杜绝死循环",
-            regen, SELF_RAG_MAX_REGENERATE, score,
+            regen,
+            SELF_RAG_MAX_REGENERATE,
+            score,
         )
         return "check_conflicts"
 
     log.warning(
         "Self-RAG: 触发 regenerate (hallucination=%.2f >= %.2f, count=%s/%s, passed=%s)",
-        score, SELF_RAG_MIN_HALLUCINATION, regen, SELF_RAG_MAX_REGENERATE, passed,
+        score,
+        SELF_RAG_MIN_HALLUCINATION,
+        regen,
+        SELF_RAG_MAX_REGENERATE,
+        passed,
     )
     return "regenerate"
 

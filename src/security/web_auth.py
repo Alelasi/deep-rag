@@ -10,6 +10,7 @@
 边界：这是单实例演示级账号系统，不做邮箱验证、找回密码、多设备会话管理；
 要上多副本需要把用户库与会话密钥换成外部存储。
 """
+
 from __future__ import annotations
 
 import base64
@@ -37,7 +38,12 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9_\-]{3,32}$")
 
 def is_web_auth_enabled() -> bool:
     """DEEP_RAG_WEB_AUTH=off 时退回单用户本地模式（测试与内网演示用）。"""
-    return os.getenv("DEEP_RAG_WEB_AUTH", "on").strip().lower() not in {"0", "false", "no", "off"}
+    return os.getenv("DEEP_RAG_WEB_AUTH", "on").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
 
 
 def _ensure_dir() -> None:
@@ -144,7 +150,9 @@ def _unb64(text: str) -> bytes:
 
 
 def issue_token(username: str) -> str:
-    payload = _b64(json.dumps({"u": username, "exp": int(time.time()) + SESSION_TTL}).encode())
+    payload = _b64(
+        json.dumps({"u": username, "exp": int(time.time()) + SESSION_TTL}).encode()
+    )
     sig = _b64(hmac.new(_secret(), payload.encode(), hashlib.sha256).digest())
     return f"{payload}.{sig}"
 

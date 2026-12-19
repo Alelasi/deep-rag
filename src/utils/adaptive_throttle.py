@@ -19,6 +19,7 @@ auto 的判据（按优先级）：
 这里用"键鼠空闲 + CPU 占用 + GPU 温度"做代理指标，效果上等价于
 "有人操作就降速"。真正卡顿的根因是 GPU 排队，而不是程序不知道卡。
 """
+
 from __future__ import annotations
 
 import ctypes

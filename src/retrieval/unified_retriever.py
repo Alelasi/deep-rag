@@ -2,8 +2,10 @@
 统一检索接口
 整合: 分层RAG + 幻觉检测 + 查询优化 + 自适应策略
 """
-from typing import List, Dict, Optional
-from ..config import EMBEDDING_MODEL, DEVICE
+
+from typing import Dict, List, Optional
+
+from ..config import DEVICE, EMBEDDING_MODEL
 from .hallucination_aware_retriever import HallucinationAwareRetriever
 from .query_optimizer import QueryOptimizer
 
@@ -18,7 +20,7 @@ class UnifiedRetriever:
         device: str = None,
         enable_query_optimization: bool = True,
         enable_hallucination_detection: bool = True,
-        similarity_threshold: float = 0.5
+        similarity_threshold: float = 0.5,
     ):
         """
         初始化统一检索器
@@ -37,7 +39,7 @@ class UnifiedRetriever:
             collection_name=collection_name,
             model_name=model,
             device=device or DEVICE,
-            similarity_threshold=similarity_threshold
+            similarity_threshold=similarity_threshold,
         )
 
         # 查询优化器
@@ -47,12 +49,7 @@ class UnifiedRetriever:
         self.enable_query_optimization = enable_query_optimization
         self.enable_hallucination_detection = enable_hallucination_detection
 
-    def search(
-        self,
-        query: str,
-        top_k: int = 5,
-        mode: str = "smart"
-    ) -> Dict:
+    def search(self, query: str, top_k: int = 5, mode: str = "smart") -> Dict:
         """
         智能检索
 
@@ -74,34 +71,34 @@ class UnifiedRetriever:
             }
         """
         result = {
-            'query': query,
-            'results': [],
-            'confidence': 'unknown',
-            'explanation': '',
+            "query": query,
+            "results": [],
+            "confidence": "unknown",
+            "explanation": "",
         }
 
         # 查询优化
         if mode in ["smart", "expanded"] and self.enable_query_optimization:
             optimized = self.query_optimizer.optimize(query)
-            result['optimized_query'] = optimized['rewritten']
-            query_to_use = optimized['rewritten']
+            result["optimized_query"] = optimized["rewritten"]
+            query_to_use = optimized["rewritten"]
         else:
             query_to_use = query
 
         # 检索
         if mode == "expanded" and self.enable_query_optimization:
             # 扩展检索（多查询融合）
-            results = self._expanded_retrieve(optimized['expanded'], top_k)
-            result['results'] = results
-            result['confidence'] = self._compute_confidence(results)
+            results = self._expanded_retrieve(optimized["expanded"], top_k)
+            result["results"] = results
+            result["confidence"] = self._compute_confidence(results)
         else:
             # 普通检索
             retrieval_result = self.retriever.retrieve_with_explanation(
                 query_to_use, top_k
             )
-            result['results'] = retrieval_result['results']
-            result['confidence'] = retrieval_result['confidence']
-            result['explanation'] = retrieval_result['explanation']
+            result["results"] = retrieval_result["results"]
+            result["confidence"] = retrieval_result["confidence"]
+            result["explanation"] = retrieval_result["explanation"]
 
         return result
 
@@ -113,19 +110,17 @@ class UnifiedRetriever:
         for query in queries:
             results, _ = self.retriever.retrieve(query, top_k=top_k)
             for r in results:
-                key = (r['source'], r['page'])
+                key = (r["source"], r["page"])
                 if key not in all_results:
                     all_results[key] = r
                 else:
                     # 取最高相似度
-                    if r['similarity'] > all_results[key]['similarity']:
+                    if r["similarity"] > all_results[key]["similarity"]:
                         all_results[key] = r
 
         # 排序
         sorted_results = sorted(
-            all_results.values(),
-            key=lambda x: x['similarity'],
-            reverse=True
+            all_results.values(), key=lambda x: x["similarity"], reverse=True
         )
 
         return sorted_results[:top_k]
@@ -135,7 +130,7 @@ class UnifiedRetriever:
         if not results:
             return "no_results"
 
-        avg_similarity = sum(r['similarity'] for r in results) / len(results)
+        avg_similarity = sum(r["similarity"] for r in results) / len(results)
 
         if avg_similarity >= 0.7:
             return "high"
@@ -154,8 +149,8 @@ class UnifiedRetriever:
         """获取统计信息"""
         if self.retriever.collection:
             return {
-                'total_docs': self.retriever.collection.count(),
-                'query_optimization': self.enable_query_optimization,
-                'hallucination_detection': self.enable_hallucination_detection,
+                "total_docs": self.retriever.collection.count(),
+                "query_optimization": self.enable_query_optimization,
+                "hallucination_detection": self.enable_hallucination_detection,
             }
-        return {'total_docs': 0}
+        return {"total_docs": 0}

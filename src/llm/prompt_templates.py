@@ -23,10 +23,11 @@
     # 使用预定义模板
     prompt = PromptTemplates.rag_answer(question, context)
 """
+
 import hashlib
 import logging
-from typing import Optional, List, Dict, Any
 from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
 
 log = logging.getLogger("deeprag")
 
@@ -35,11 +36,13 @@ log = logging.getLogger("deeprag")
 # 1. Prompt数据结构
 # ============================================================
 
+
 @dataclass
 class FewShotExample:
     """Few-shot示例"""
-    input: str           # 输入
-    output: str          # 期望输出
+
+    input: str  # 输入
+    output: str  # 期望输出
     description: str = ""  # 示例说明
 
     def to_text(self) -> str:
@@ -52,6 +55,7 @@ class FewShotExample:
 @dataclass
 class PromptTemplate:
     """Prompt模板（五要素）"""
+
     name: str
     version: str = "1.0"
     role: str = ""
@@ -105,8 +109,7 @@ class PromptTemplate:
         # Examples
         if self.examples:
             examples_text = "\n\n".join(
-                f"### 示例{i+1}\n{ex.to_text()}"
-                for i, ex in enumerate(self.examples)
+                f"### 示例{i+1}\n{ex.to_text()}" for i, ex in enumerate(self.examples)
             )
             parts.append(f"## 示例\n{examples_text}")
 
@@ -129,6 +132,7 @@ class PromptTemplate:
 # ============================================================
 # 2. Prompt Builder（Builder模式）
 # ============================================================
+
 
 class PromptBuilder:
     """Prompt构建器 — Builder模式
@@ -175,13 +179,17 @@ class PromptBuilder:
         self._format = description
         return self
 
-    def example(self, input_text: str, output_text: str, description: str = "") -> "PromptBuilder":
+    def example(
+        self, input_text: str, output_text: str, description: str = ""
+    ) -> "PromptBuilder":
         """添加Few-shot示例"""
-        self._examples.append(FewShotExample(
-            input=input_text,
-            output=output_text,
-            description=description,
-        ))
+        self._examples.append(
+            FewShotExample(
+                input=input_text,
+                output=output_text,
+                description=description,
+            )
+        )
         return self
 
     def constraint(self, text: str) -> "PromptBuilder":
@@ -210,6 +218,7 @@ class PromptBuilder:
 # 3. 预定义Prompt模板
 # ============================================================
 
+
 class PromptTemplates:
     """预定义Prompt模板库"""
 
@@ -237,11 +246,13 @@ class PromptTemplates:
         builder.context(f"参考文档：\n{context}")
         builder.format(f"{style_text}\n\n每个关键事实标注来源：[来源: 文档名, 第X块]")
         builder.constraint("只基于文档内容回答，不要编造")
-        builder.constraint("如果文档中没有相关信息，【直接回答】写「知识库中未找到可靠依据，无法基于证据回答该问题。」，不要编造答案")
+        builder.constraint(
+            "如果文档中没有相关信息，【直接回答】写「知识库中未找到可靠依据，无法基于证据回答该问题。」，不要编造答案"
+        )
         builder.constraint("引用格式：[来源: 文件名]")
         builder.example(
             "什么是向量检索？",
-            "向量检索是将文本转换为向量表示，通过计算向量相似度来搜索相关文档的技术。[来源: 检索技术文档]"
+            "向量检索是将文本转换为向量表示，通过计算向量相似度来搜索相关文档的技术。[来源: 检索技术文档]",
         )
         return builder.render()
 
@@ -260,7 +271,9 @@ class PromptTemplates:
         builder.role("你是事实核查专家，擅长验证信息的准确性。")
         builder.task(f"验证以下声明是否准确。\n\n待验证声明：{claim}")
         builder.context(f"参考证据：\n{evidence}")
-        builder.format('JSON格式：{"verified": true/false, "confidence": 0-100, "issues": [...]}')
+        builder.format(
+            'JSON格式：{"verified": true/false, "confidence": 0-100, "issues": [...]}'
+        )
         builder.constraint("逐条验证声明中的事实点")
         builder.constraint("标注哪些是正确的、哪些是错误的")
         builder.constraint("给出可信度评分（0-100分）")
@@ -286,7 +299,7 @@ class PromptTemplates:
         builder.constraint("每个问题给出具体的修改建议")
         builder.example(
             "def divide(a, b): return a / b",
-            "问题：未处理除零异常\n严重程度：高\n建议：添加 if b == 0: return None"
+            "问题：未处理除零异常\n严重程度：高\n建议：添加 if b == 0: return None",
         )
         return builder.render()
 
@@ -321,7 +334,9 @@ class PromptTemplates:
         builder.role("你是答案对比专家，擅长判断两个回答的一致性。")
         builder.task("对比以下两个回答，判断是否存在事实矛盾。")
         builder.context(f"问题：{question}\n\n回答A：{answer_a}\n\n回答B：{answer_b}")
-        builder.format('JSON：{"verdict": "agree/conflict/partial", "conflict_points": [...]}')
+        builder.format(
+            'JSON：{"verdict": "agree/conflict/partial", "conflict_points": [...]}'
+        )
         builder.constraint("只关注事实性矛盾，忽略表达差异")
         builder.constraint("列出具体的矛盾点")
         return builder.render()
@@ -331,9 +346,11 @@ class PromptTemplates:
 # 4. Prompt版本控制
 # ============================================================
 
+
 @dataclass
 class PromptVersion:
     """Prompt版本记录"""
+
     name: str
     version: str
     template: PromptTemplate
@@ -381,7 +398,9 @@ class PromptVersionControl:
             self._versions[template.name] = []
 
         self._versions[template.name].append(version)
-        log.info(f"[PromptVC] 保存版本: {template.name} v{template.version} ({hash_val})")
+        log.info(
+            f"[PromptVC] 保存版本: {template.name} v{template.version} ({hash_val})"
+        )
 
         return hash_val
 

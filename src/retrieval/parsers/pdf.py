@@ -6,6 +6,7 @@
 依赖缺失时本模块 import 失败 → parsers 注册表不含 .pdf → 软降级，
 **不要**在此写 try/except 吞 ImportError。
 """
+
 from __future__ import annotations
 
 import logging
@@ -23,15 +24,17 @@ EXTS = [".pdf"]
 MAX_PAGES = 500
 
 # PDF 常见连字（U+FB00..FB06）还原表：避免 "efﬁcient" / "ﬂow" 破坏 BM25 词面命中
-_LIGATURE_TABLE = str.maketrans({
-    "ﬀ": "ff",
-    "ﬁ": "fi",
-    "ﬂ": "fl",
-    "ﬃ": "ffi",
-    "ﬄ": "ffl",
-    "ﬅ": "ft",
-    "ﬆ": "st",
-})
+_LIGATURE_TABLE = str.maketrans(
+    {
+        "ﬀ": "ff",
+        "ﬁ": "fi",
+        "ﬂ": "fl",
+        "ﬃ": "ffi",
+        "ﬄ": "ffl",
+        "ﬅ": "ft",
+        "ﬆ": "st",
+    }
+)
 
 
 def clean_ligatures(text: str) -> str:
@@ -52,26 +55,35 @@ def parse(path: Path) -> list[ParsedBlock]:
         try:
             text = clean_ligatures(pages[idx].extract_text() or "")
         except Exception as exc:  # noqa: BLE001 - 坏页不应拖垮整个文件
-            log.warning("PDF 第 %s 页解析失败，跳过: %s (%s: %s)",
-                        idx + 1, p, type(exc).__name__, exc)
+            log.warning(
+                "PDF 第 %s 页解析失败，跳过: %s (%s: %s)",
+                idx + 1,
+                p,
+                type(exc).__name__,
+                exc,
+            )
             continue
         if not text.strip():
             continue  # 空白页 / 纯图片页
-        blocks.append({
-            "text": text,
-            "file_page": idx + 1,
-            "section": f"第{idx + 1}页",
-            "ext": ".pdf",
-        })
+        blocks.append(
+            {
+                "text": text,
+                "file_page": idx + 1,
+                "section": f"第{idx + 1}页",
+                "ext": ".pdf",
+            }
+        )
 
     if total > limit:
         log.warning("PDF 超过 %s 页上限，已截断: %s (总 %s 页)", MAX_PAGES, p, total)
-        blocks.append({
-            "text": f"[解析截断] 本文档共 {total} 页，仅索引前 {limit} 页。",
-            "file_page": limit,
-            "section": "解析截断标记",
-            "ext": ".pdf",
-        })
+        blocks.append(
+            {
+                "text": f"[解析截断] 本文档共 {total} 页，仅索引前 {limit} 页。",
+                "file_page": limit,
+                "section": "解析截断标记",
+                "ext": ".pdf",
+            }
+        )
 
     return blocks
 

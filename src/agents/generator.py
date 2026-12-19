@@ -2,23 +2,33 @@
 
 格式：精简答案在前 → 解释在后 → 引用来源最后
 """
+
 from typing import Any, Generator, Optional
 
-from src.config import get_llm, get_temperature, LLM_MODEL, LLM_BACKEND
 from langchain_core.messages import HumanMessage, SystemMessage
-from src.state import GradedDocument, Citation  # noqa: F401  (Citation 保留导出，供既有 import 使用)
-from src.llm.rate_limiter import retry_with_backoff
-from src.retrieval.cache import make_llm_cache_key, get_cached_llm_response, set_cached_llm_response
+
 # 引用提取收口到独立纯函数模块（[n] 标记映射，替代脆弱的文件名匹配）
 from src.agents.citation_extractor import (
     extract_citations,
     format_context_with_markers,
     split_compressed_by_marker,
 )
+from src.config import LLM_BACKEND, LLM_MODEL, get_llm, get_temperature
+from src.llm.rate_limiter import retry_with_backoff
+from src.retrieval.cache import (
+    get_cached_llm_response,
+    make_llm_cache_key,
+    set_cached_llm_response,
+)
+from src.state import (  # noqa: F401  (Citation 保留导出，供既有 import 使用)
+    Citation,
+    GradedDocument,
+)
 
 # v2.9.2: Prompt Cache集成
 try:
     from src.llm.prompt_cache import get_prompt_cache_manager
+
     _prompt_cache_available = True
 except ImportError:
     _prompt_cache_available = False
@@ -26,6 +36,7 @@ except ImportError:
 # v2.9.2: Prompt Templates集成
 try:
     from src.llm.prompt_templates import PromptBuilder, PromptTemplates
+
     _prompt_templates_available = True
 except ImportError:
     _prompt_templates_available = False
@@ -61,6 +72,7 @@ except Exception:
 
     def get_logger(n):  # type: ignore
         return logging.getLogger(n)
+
 
 logger = get_logger(__name__)
 
@@ -106,6 +118,7 @@ def _cfg(name: str, default: Any) -> Any:
     """读 src.config 的可选配置项，缺失/异常时用默认值（不让配置缺失打断生成）。"""
     try:
         import src.config as _config
+
         value = getattr(_config, name, default)
         return default if value is None else value
     except Exception:
@@ -149,19 +162,25 @@ def _build_system_prompt_with_templates() -> str:
         builder = PromptBuilder("generation_system")
 
         # Role: 角色设定
-        builder.role("你是知识库问答专家，擅长根据检索到的文档准确回答问题，并标注引用来源。")
+        builder.role(
+            "你是知识库问答专家，擅长根据检索到的文档准确回答问题，并标注引用来源。"
+        )
 
         # Task: 任务描述
         builder.task("根据检索到的文档回答用户问题，确保每个事实性断言都有引用支撑。")
 
         # Format: 输出格式
-        builder.format("""三段式输出格式：
+        builder.format(
+            """三段式输出格式：
 1. 【直接回答】1-3句话直接回答问题核心
 2. 【详细解释】展开解释，可引用文档
-3. 【引用来源】[1] 文件名 第N块""")
+3. 【引用来源】[1] 文件名 第N块"""
+        )
 
         # Constraints: 约束条件
-        builder.constraint("每个事实性断言后必须标注引用编号，如'INTJ的主导功能是Ni[1]'")
+        builder.constraint(
+            "每个事实性断言后必须标注引用编号，如'INTJ的主导功能是Ni[1]'"
+        )
         builder.constraint("[N]对应参考文档编号（[1]=文档1, [2]=文档2...）")
         builder.constraint("未标注引用的断言视为幻觉")
         builder.constraint("引用编号必须与提供的参考文档列表对应")
@@ -171,7 +190,7 @@ def _build_system_prompt_with_templates() -> str:
         # Examples: 示例
         builder.example(
             "INTJ的主导功能是什么？",
-            "INTJ的主导功能是内向直觉（Ni）[1]。Ni使INTJ擅长洞察事物的内在联系和未来趋势，具有强烈的预见能力[1]。"
+            "INTJ的主导功能是内向直觉（Ni）[1]。Ni使INTJ擅长洞察事物的内在联系和未来趋势，具有强烈的预见能力[1]。",
         )
 
         return builder.render()
@@ -192,9 +211,11 @@ def _get_system_prompt() -> str:
     # 降级到PromptManager
     try:
         from src.tools.modules.prompt_manager import get_pipeline_prompt
+
         return _with_citation_instruction(get_pipeline_prompt("generation_system"))
     except Exception:
         return _with_citation_instruction(_FALLBACK_SYSTEM_PROMPT)
+
 
 SYSTEM_PROMPT = _get_system_prompt()
 
@@ -209,9 +230,10 @@ def _select_context_docs(relevant_docs: list[GradedDocument]) -> list[dict]:
     doc_k = int(_cfg("GEN_CONTEXT_DOC_K", 2))
     dialog_docs = [d for d in docs if str(d.get("source", "")).startswith("会话")]
     other_docs = [d for d in docs if d not in dialog_docs]
-    return dialog_docs[:1] + sorted(
-        other_docs, key=lambda d: -d.get("relevance_score", 0)
-    )[:doc_k]
+    return (
+        dialog_docs[:1]
+        + sorted(other_docs, key=lambda d: -d.get("relevance_score", 0))[:doc_k]
+    )
 
 
 def generate_answer(
@@ -227,7 +249,9 @@ def generate_answer(
     - LLM 不可用结构化降级（保留已检索证据，附 reason 字段）
     - expect_json=True 时做 JSON 解析兜底，解析失败返回可读错误而非冒泡
     """
-    logger.info(f"[Generator] 开始生成回答 (docs={len(relevant_docs or [])}, prior={'Y' if prior_context else 'N'})")
+    logger.info(
+        f"[Generator] 开始生成回答 (docs={len(relevant_docs or [])}, prior={'Y' if prior_context else 'N'})"
+    )
     relevant_docs = _clean_docs(relevant_docs)
     if not relevant_docs:
         logger.warning("[Generator] 无可检索文档，返回空答案")
@@ -277,7 +301,10 @@ def generate_answer(
     compressed_contents = None
     try:
         from src.llm.prompt_compressor import get_compressor
-        compressed = get_compressor().compress(question, sorted_docs, max_tokens=max_tokens)
+
+        compressed = get_compressor().compress(
+            question, sorted_docs, max_tokens=max_tokens
+        )
         # 压缩器输出形如 "[文档N] 句子。"，按编号归并后交给编号化上下文构造器
         compressed_contents = split_compressed_by_marker(compressed) or None
         if compressed and not compressed_contents:
@@ -327,6 +354,7 @@ def generate_answer(
                 lc_messages.append(HumanMessage(content=msg["content"]))
             elif msg["role"] == "assistant":
                 from langchain_core.messages import AIMessage
+
                 lc_messages.append(AIMessage(content=msg["content"]))
         messages = lc_messages
     else:
@@ -355,16 +383,20 @@ def generate_answer(
         空串会让调用方分不清"模型没答"和"程序出错"。
         """
         from src.config import LLM_BACKEND, LLM_MODEL
+
         if LLM_BACKEND == "ollama":
             # v2.8.2: 使用原生API，think模式由全局开关控制
             from src.llm.ollama_helper import ollama_chat
+
             ollama_messages = [
                 {"role": "system", "content": system_content},
                 {"role": "user", "content": prompt},
             ]
             content, _thinking = ollama_chat(
-                ollama_messages, LLM_MODEL,
-                temperature=get_temperature("generation"), num_predict=300,
+                ollama_messages,
+                LLM_MODEL,
+                temperature=get_temperature("generation"),
+                num_predict=300,
             )
             if content and len(content.strip()) >= 5:
                 return content
@@ -379,7 +411,12 @@ def generate_answer(
             response = llm.invoke(messages)
             content = (getattr(response, "content", None) or "").strip()
             if len(content) < 5:
-                rc = ((getattr(response, "additional_kwargs", None) or {}).get("reasoning_content") or "").strip()
+                rc = (
+                    (getattr(response, "additional_kwargs", None) or {}).get(
+                        "reasoning_content"
+                    )
+                    or ""
+                ).strip()
                 if len(rc) >= 5:
                     lines = [l.strip() for l in rc.splitlines() if l.strip()]
                     content = "\n".join(lines[-3:])
@@ -431,7 +468,10 @@ def generate_answer_offline(question: str, relevant_docs: list[GradedDocument]) 
     logger.info(f"[Generator] 离线生成 (docs={len(relevant_docs or [])})")
     relevant_docs = _clean_docs(relevant_docs)
     if not relevant_docs:
-        return {"answer": "知识库中未找到可靠依据，无法基于证据回答该问题。", "citations": []}
+        return {
+            "answer": "知识库中未找到可靠依据，无法基于证据回答该问题。",
+            "citations": [],
+        }
 
     try:
         import jieba
@@ -439,12 +479,44 @@ def generate_answer_offline(question: str, relevant_docs: list[GradedDocument]) 
         jieba = None
 
     # 按相关度排序取top3
-    sorted_docs = sorted(relevant_docs, key=lambda d: -_safe_doc_get(d, "relevance_score", 0.0))[:3]
+    sorted_docs = sorted(
+        relevant_docs, key=lambda d: -_safe_doc_get(d, "relevance_score", 0.0)
+    )[:3]
 
     # 提取问题关键词
     question_keywords = set(jieba.cut(question)) if jieba else set()
     # 过滤停用词
-    stopwords = {"的", "是", "了", "在", "我", "有", "和", "就", "不", "人", "都", "一", "一个", "上", "也", "很", "到", "说", "要", "去", "你", "会", "着", "没有", "看", "好", "自己", "这", "那"}
+    stopwords = {
+        "的",
+        "是",
+        "了",
+        "在",
+        "我",
+        "有",
+        "和",
+        "就",
+        "不",
+        "人",
+        "都",
+        "一",
+        "一个",
+        "上",
+        "也",
+        "很",
+        "到",
+        "说",
+        "要",
+        "去",
+        "你",
+        "会",
+        "着",
+        "没有",
+        "看",
+        "好",
+        "自己",
+        "这",
+        "那",
+    }
     question_keywords = question_keywords - stopwords
 
     # 离线路径同样建立编号映射，保证降级答案可追溯来源
@@ -460,7 +532,15 @@ def generate_answer_offline(question: str, relevant_docs: list[GradedDocument]) 
     for i, doc in enumerate(sorted_docs, 1):
         content = _safe_doc_get(doc, "content", _safe_doc_get(doc, "text", ""))
         # 分句
-        sentences = [s.strip() for s in content.replace('。', '.|').replace('？', '?|').replace('！', '!|').replace('\n', '|').split('|') if len(s.strip()) > 5]
+        sentences = [
+            s.strip()
+            for s in content.replace("。", ".|")
+            .replace("？", "?|")
+            .replace("！", "!|")
+            .replace("\n", "|")
+            .split("|")
+            if len(s.strip()) > 5
+        ]
 
         # 找包含问题关键词的句子
         relevant_sentences = []
@@ -480,7 +560,7 @@ def generate_answer_offline(question: str, relevant_docs: list[GradedDocument]) 
         answer_parts = [
             f"根据知识库资料：\n",
             "\n".join(key_sentences[:5]),
-            f"\n\n引用来源："
+            f"\n\n引用来源：",
         ]
         for i, doc in enumerate(sorted_docs, 1):
             answer_parts.append(
@@ -489,8 +569,10 @@ def generate_answer_offline(question: str, relevant_docs: list[GradedDocument]) 
     else:
         answer_parts = [
             f"根据知识库资料，关于「{question}」：\n",
-            _safe_doc_get(sorted_docs[0], "content", _safe_doc_get(sorted_docs[0], "text", ""))[:300],
-            f"\n\n引用来源：\n[1] {_safe_doc_get(sorted_docs[0], 'source', '未知')} 第{_safe_doc_get(sorted_docs[0], 'page', '?')}块"
+            _safe_doc_get(
+                sorted_docs[0], "content", _safe_doc_get(sorted_docs[0], "text", "")
+            )[:300],
+            f"\n\n引用来源：\n[1] {_safe_doc_get(sorted_docs[0], 'source', '未知')} 第{_safe_doc_get(sorted_docs[0], 'page', '?')}块",
         ]
 
     answer = "".join(answer_parts)
@@ -519,6 +601,7 @@ def generate_answer_stream(
     prior_context = (prior_context or "").strip()
     prior_context = _safe_truncate(prior_context, _MAX_PRIOR_CHARS)
     relevant_docs = _clean_docs(relevant_docs)
+
     # 流式路径同样使用 [n] 编号头，确保与非流式输出格式一致（保留相关度提示）
     def _stream_body(doc: dict, _idx: int) -> str:
         """流式路径的单篇文档格式化回调（交给 format_context_with_markers 调用）。
@@ -570,14 +653,18 @@ def generate_answer_stream(
                 yielded_chars += len(part)
                 yield part
             else:
-                rc = (getattr(chunk, "additional_kwargs", None) or {}).get("reasoning_content")
+                rc = (getattr(chunk, "additional_kwargs", None) or {}).get(
+                    "reasoning_content"
+                )
                 if rc:
                     reasoning_parts.append(str(rc))
         if yielded_chars > 0:
             return
         # 流式正常结束但未产出任何正文：先尝试从 reasoning_content 捞末尾结论，再回退非流式与离线摘要
         if reasoning_parts:
-            tail = [l.strip() for l in "".join(reasoning_parts).splitlines() if l.strip()]
+            tail = [
+                l.strip() for l in "".join(reasoning_parts).splitlines() if l.strip()
+            ]
             if tail:
                 ans = "\n".join(tail[-3:])
                 yield ans
@@ -592,7 +679,12 @@ def generate_answer_stream(
         resp = llm.invoke(messages)
         fallback = (getattr(resp, "content", None) or "").strip()
         if not fallback:
-            rc = ((getattr(resp, "additional_kwargs", None) or {}).get("reasoning_content") or "").strip()
+            rc = (
+                (getattr(resp, "additional_kwargs", None) or {}).get(
+                    "reasoning_content"
+                )
+                or ""
+            ).strip()
             if rc:
                 lines = [l.strip() for l in rc.splitlines() if l.strip()]
                 fallback = "\n".join(lines[-3:])
@@ -624,13 +716,17 @@ def generate_direct_answer(question: str) -> str:
 
         if LLM_BACKEND == "ollama":
             from src.llm.ollama_helper import ollama_chat
+
             ollama_messages = [
                 {"role": "system", "content": _DIRECT_PROMPT},
                 {"role": "user", "content": question},
             ]
             content, _ = ollama_chat(
-                ollama_messages, LLM_MODEL,
-                temperature=0.5, num_predict=300, think=False,
+                ollama_messages,
+                LLM_MODEL,
+                temperature=0.5,
+                num_predict=300,
+                think=False,
             )
             return content or "抱歉，我没有理解你的问题。"
         else:
@@ -638,10 +734,13 @@ def generate_direct_answer(question: str) -> str:
             if llm is None:
                 return "抱歉，当前没有可用的LLM。"
             from langchain_core.messages import HumanMessage, SystemMessage
-            response = llm.invoke([
-                SystemMessage(content=_DIRECT_PROMPT),
-                HumanMessage(content=question),
-            ])
+
+            response = llm.invoke(
+                [
+                    SystemMessage(content=_DIRECT_PROMPT),
+                    HumanMessage(content=question),
+                ]
+            )
             return response.content or "抱歉，我没有理解你的问题。"
     except Exception as e:
         logger.error(f"[Generator] 直接回答失败: {e}")
@@ -656,6 +755,7 @@ def generate_direct_answer_stream(question: str) -> Generator[str, None, None]:
         return
 
     from langchain_core.messages import HumanMessage, SystemMessage
+
     messages = [
         SystemMessage(content=_DIRECT_PROMPT),
         HumanMessage(content=question),

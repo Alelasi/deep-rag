@@ -7,6 +7,7 @@
 
 写入走临时文件 + 原子替换；读写失败只记 warning，不影响查询本身。
 """
+
 from __future__ import annotations
 
 import json
@@ -51,9 +52,16 @@ def _write(user: str, items: List[Dict]) -> None:
         pass
 
 
-def add(user: str, question: str, answer: str, mode: str = "", metrics: Dict | None = None,
-        citations: List | None = None, agent_trace: List | None = None,
-        timestamp: str = "") -> None:
+def add(
+    user: str,
+    question: str,
+    answer: str,
+    mode: str = "",
+    metrics: Dict | None = None,
+    citations: List | None = None,
+    agent_trace: List | None = None,
+    timestamp: str = "",
+) -> None:
     items = _read(user)
     items.append(
         {
@@ -80,7 +88,8 @@ def search(user: str, keyword: str, limit: int = 100) -> List[Dict]:
     hits = [
         it
         for it in reversed(_read(user))
-        if kw in str(it.get("question", "")).lower() or kw in str(it.get("answer", "")).lower()
+        if kw in str(it.get("question", "")).lower()
+        or kw in str(it.get("answer", "")).lower()
     ]
     return hits[: max(1, int(limit))]
 

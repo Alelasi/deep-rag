@@ -23,20 +23,22 @@ def node_retrieve(state):
     return result
 ```
 """
-import logging
-import time
+
 import functools
-import os
 import json
+import logging
+import os
 import threading
+import time
 from collections import deque
-from typing import Any, Callable, Deque, Dict, List, Optional
 from contextlib import contextmanager
+from typing import Any, Callable, Deque, Dict, List, Optional
 
 log = logging.getLogger(__name__)
 
 
 # ========== 结构化日志辅助 ==========
+
 
 def _emit(level: int, event: str, **fields: Any) -> None:
     """以 JSON 行输出结构化日志，便于集中采集。
@@ -75,7 +77,8 @@ def _load_langfuse() -> Optional[Dict[str, Any]]:
 
     try:
         from langfuse import Langfuse
-        from langfuse.decorators import observe, langfuse_context
+        from langfuse.decorators import langfuse_context, observe
+
         _LANGFUSE_MODULES = {
             "Langfuse": Langfuse,
             "observe": observe,
@@ -94,6 +97,7 @@ _load_langfuse._resolved = False  # type: ignore[attr-defined]
 
 
 # ========== 1. Tracer基类 ==========
+
 
 class Tracer:
     """追踪器基类（支持多种后端）"""
@@ -141,6 +145,7 @@ class Tracer:
 
     def trace_node(self, name: str) -> Callable:
         """装饰器：追踪节点执行"""
+
         def decorator(func: Callable) -> Callable:
             @functools.wraps(func)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -153,7 +158,11 @@ class Tracer:
 
                 try:
                     lf = _load_langfuse() if self.backend == "langfuse" else None
-                    if self.backend == "langfuse" and lf is not None and self._langfuse_client is not None:
+                    if (
+                        self.backend == "langfuse"
+                        and lf is not None
+                        and self._langfuse_client is not None
+                    ):
                         observed_func = lf["observe"](name=name)(func)
                         result = observed_func(*args, **kwargs)
                     else:
@@ -168,6 +177,7 @@ class Tracer:
                 return result
 
             return wrapper
+
         return decorator
 
     def _log_trace(self, name: str, elapsed: float, error: Optional[Exception]) -> None:
@@ -198,7 +208,11 @@ class Tracer:
 
         lf = _load_langfuse() if self.backend == "langfuse" else None
         try:
-            if self.backend == "langfuse" and lf is not None and self._langfuse_client is not None:
+            if (
+                self.backend == "langfuse"
+                and lf is not None
+                and self._langfuse_client is not None
+            ):
                 with lf["langfuse_context"].observe(name=name) as span:
                     if metadata:
                         span.update(metadata=metadata)
@@ -216,7 +230,9 @@ class Tracer:
 # ========== 2. 全局Tracer实例 ==========
 
 # 从环境变量读取配置
-OBSERVABILITY_BACKEND = os.getenv("OBSERVABILITY_BACKEND", "console")  # console / langfuse
+OBSERVABILITY_BACKEND = os.getenv(
+    "OBSERVABILITY_BACKEND", "console"
+)  # console / langfuse
 OBSERVABILITY_ENABLED = os.getenv("OBSERVABILITY_ENABLED", "true").lower() == "true"
 
 tracer = Tracer(backend=OBSERVABILITY_BACKEND)
@@ -224,6 +240,7 @@ tracer.enabled = OBSERVABILITY_ENABLED
 
 
 # ========== 3. 便捷装饰器 ==========
+
 
 def trace_node(name: Optional[str] = None) -> Callable:
     """
@@ -236,6 +253,7 @@ def trace_node(name: Optional[str] = None) -> Callable:
         return result
     ```
     """
+
     def decorator(func: Callable) -> Callable:
         node_name = name or func.__name__
         return tracer.trace_node(node_name)(func)
@@ -254,6 +272,7 @@ def trace_llm_call(model: str = "unknown") -> Callable:
         return llm.invoke(prompt)
     ```
     """
+
     def decorator(func: Callable) -> Callable:
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -266,18 +285,20 @@ def trace_llm_call(model: str = "unknown") -> Callable:
 
                     # 尝试提取tokens信息
                     tokens: Optional[Dict[str, Any]] = None
-                    if hasattr(result, 'response_metadata'):
-                        tokens = result.response_metadata.get('token_usage', {})
+                    if hasattr(result, "response_metadata"):
+                        tokens = result.response_metadata.get("token_usage", {})
 
                     # 记录元数据
                     if span and tokens:
-                        span.update(metadata={
-                            'model': model,
-                            'latency_ms': elapsed * 1000,
-                            'input_tokens': tokens.get('prompt_tokens', 0),
-                            'output_tokens': tokens.get('completion_tokens', 0),
-                            'total_tokens': tokens.get('total_tokens', 0)
-                        })
+                        span.update(
+                            metadata={
+                                "model": model,
+                                "latency_ms": elapsed * 1000,
+                                "input_tokens": tokens.get("prompt_tokens", 0),
+                                "output_tokens": tokens.get("completion_tokens", 0),
+                                "total_tokens": tokens.get("total_tokens", 0),
+                            }
+                        )
 
                     _emit(
                         logging.INFO,
@@ -300,6 +321,7 @@ def trace_llm_call(model: str = "unknown") -> Callable:
                     raise
 
         return wrapper
+
     return decorator
 
 
@@ -346,20 +368,20 @@ class PerformanceMonitor:
             metric = self.metrics.get(name)
             if metric is None:
                 metric = {
-                    'values': deque(maxlen=self._window_size),
-                    'unit': unit,
-                    'count': 0,
-                    'sum': 0.0,
-                    'min': float('inf'),
-                    'max': 0.0
+                    "values": deque(maxlen=self._window_size),
+                    "unit": unit,
+                    "count": 0,
+                    "sum": 0.0,
+                    "min": float("inf"),
+                    "max": 0.0,
                 }
                 self.metrics[name] = metric
 
-            metric['values'].append(value)
-            metric['count'] += 1
-            metric['sum'] += value
-            metric['min'] = min(metric['min'], value)
-            metric['max'] = max(metric['max'], value)
+            metric["values"].append(value)
+            metric["count"] += 1
+            metric["sum"] += value
+            metric["min"] = min(metric["min"], value)
+            metric["max"] = max(metric["max"], value)
 
     def get_stats(self, name: str) -> Dict[str, Any]:
         """获取统计信息（线程安全）
@@ -373,26 +395,26 @@ class PerformanceMonitor:
             if metric is None:
                 return {}
             # 锁内拷贝一份快照，锁外做排序，缩短临界区
-            values = list(metric['values'])
-            count = metric['count']
-            total = metric['sum']
-            vmin = metric['min']
-            vmax = metric['max']
-            unit = metric['unit']
+            values = list(metric["values"])
+            count = metric["count"]
+            total = metric["sum"]
+            vmin = metric["min"]
+            vmax = metric["max"]
+            unit = metric["unit"]
 
         sorted_values = sorted(values)
         n = len(sorted_values)
 
         return {
-            'count': count,
-            'mean': total / count if count > 0 else 0.0,
-            'min': vmin if count > 0 else 0.0,
-            'max': vmax,
-            'p50': _percentile(sorted_values, 0.5) if n else 0.0,
-            'p90': _percentile(sorted_values, 0.9) if n else 0.0,
-            'p99': _percentile(sorted_values, 0.99) if n else 0.0,
-            'unit': unit,
-            'window': n,          # 分位数样本数（≤ count，因为是滑动窗口）
+            "count": count,
+            "mean": total / count if count > 0 else 0.0,
+            "min": vmin if count > 0 else 0.0,
+            "max": vmax,
+            "p50": _percentile(sorted_values, 0.5) if n else 0.0,
+            "p90": _percentile(sorted_values, 0.9) if n else 0.0,
+            "p99": _percentile(sorted_values, 0.99) if n else 0.0,
+            "unit": unit,
+            "window": n,  # 分位数样本数（≤ count，因为是滑动窗口）
         }
 
     def snapshot(self) -> Dict[str, Dict[str, Any]]:

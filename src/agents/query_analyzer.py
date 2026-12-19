@@ -16,11 +16,14 @@ Prompt 优先从 PromptManager 加载（v2.9），失败才降级到本文件内
 因此下面那份 _FALLBACK_SYSTEM_PROMPT **必须与 PromptManager 里的保持同步**——
 两边漂移后，"线上到底走的是哪一份"会变得不可预期。
 """
-from src.config import get_llm
-from langchain_core.messages import HumanMessage, SystemMessage
+
 import json
 import logging
 import re
+
+from langchain_core.messages import HumanMessage, SystemMessage
+
+from src.config import get_llm
 
 log = logging.getLogger(__name__)
 
@@ -45,13 +48,16 @@ search_queries: 将复杂问题拆分为1-3个不同角度的独立可检索子�
 hyde_answer: 假设你已经找到了答案，用1-3句话写出你期望的答案内容（HyDE技术）
 """
 
+
 def _get_system_prompt() -> str:
     """获取SYSTEM_PROMPT（v2.9: 优先从PromptManager加载）"""
     try:
         from src.tools.modules.prompt_manager import get_pipeline_prompt
+
         return get_pipeline_prompt("query_analyze")
     except Exception:
         return _FALLBACK_SYSTEM_PROMPT
+
 
 SYSTEM_PROMPT = _get_system_prompt()
 
@@ -100,10 +106,12 @@ def analyze_query(question: str) -> dict:
         "hyde_answer": data.get("hyde_answer", ""),
     }
 
-    log.info(f"[QueryAnalyzer] type={result['question_type']}, "
-             f"rewritten='{result['rewritten_query'][:50]}', "
-             f"multi_queries={len(result['search_queries'])}, "
-             f"hyde={'yes' if result['hyde_answer'] else 'no'}")
+    log.info(
+        f"[QueryAnalyzer] type={result['question_type']}, "
+        f"rewritten='{result['rewritten_query'][:50]}', "
+        f"multi_queries={len(result['search_queries'])}, "
+        f"hyde={'yes' if result['hyde_answer'] else 'no'}"
+    )
 
     return result
 
@@ -159,6 +167,7 @@ def rewrite_query_for_retry(question: str, retry_count: int) -> str:
     if llm is None:
         # 离线降级：jieba关键词扩展
         import jieba
+
         keywords = [w for w in jieba.cut(question) if len(w) > 1]
         if retry_count == 1:
             return " ".join(keywords[:5]) + " 相关概念 定义 说明"
@@ -180,7 +189,9 @@ def rewrite_query_for_retry(question: str, retry_count: int) -> str:
     try:
         response = llm.invoke([HumanMessage(content=rewrite_prompt)])
         rewritten = response.content.strip()
-        log.info(f"[QueryRewrite] retry #{retry_count}: '{question[:30]}' → '{rewritten[:30]}'")
+        log.info(
+            f"[QueryRewrite] retry #{retry_count}: '{question[:30]}' → '{rewritten[:30]}'"
+        )
         return rewritten
     except Exception as e:
         log.error(f"[QueryRewrite] LLM rewrite failed: {e}")
@@ -191,37 +202,86 @@ def rewrite_query_for_retry(question: str, retry_count: int) -> str:
 
 # 闲聊/身份类问题（LLM自身就能回答，不需要知识库）
 _CHAT_PATTERNS = [
-    r"你是谁", r"你叫什么", r"你的名字", r"你是AI吗", r"你是机器人",
-    r"你好", r"您好", r"hi", r"hello", r"hey", r"嗨",
-    r"谢谢", r"感谢", r"thanks", r"thank you", r"多谢",
-    r"再见", r"bye", r"拜拜", r"晚安",
-    r"你能做什么", r"你的功能", r"帮助", r"help", r"怎么用你",
-    r"你是怎么工作的", r"你的原理", r"介绍一下你自己",
-    r"在吗", r"有人吗", r"^测试$",
-    r"今天.*几号", r"今天.*星期", r"现在.*几点",
-    r"你.*能.*联网", r"你.*能.*搜索", r"你.*会.*什么",
+    r"你是谁",
+    r"你叫什么",
+    r"你的名字",
+    r"你是AI吗",
+    r"你是机器人",
+    r"你好",
+    r"您好",
+    r"hi",
+    r"hello",
+    r"hey",
+    r"嗨",
+    r"谢谢",
+    r"感谢",
+    r"thanks",
+    r"thank you",
+    r"多谢",
+    r"再见",
+    r"bye",
+    r"拜拜",
+    r"晚安",
+    r"你能做什么",
+    r"你的功能",
+    r"帮助",
+    r"help",
+    r"怎么用你",
+    r"你是怎么工作的",
+    r"你的原理",
+    r"介绍一下你自己",
+    r"在吗",
+    r"有人吗",
+    r"^测试$",
+    r"今天.*几号",
+    r"今天.*星期",
+    r"现在.*几点",
+    r"你.*能.*联网",
+    r"你.*能.*搜索",
+    r"你.*会.*什么",
 ]
 
 # 常识类问题（大模型训练数据中已包含，不需要知识库）
 _COMMON_KNOWLEDGE_PATTERNS = [
-    r"1\s*\+\s*1\s*等于", r"\d+\s*[\+\-\×\÷\*/]\s*\d+\s*等于",  # 简单数学
-    r"中国的首都", r"北京是.*首都", r"美国的首都",
-    r"太阳从.*升起", r"太阳从.*落下",
-    r"一年有.*天", r"一天有.*小时", r"一小时有.*分",
-    r"水的化学式", r"^H2O", r"二氧化碳.*化学式",
-    r"什么是.*引力", r"牛顿.*苹果",
-    r"地球.*太阳", r"月亮.*地球",
-    r"光速.*多少", r"光速.*公里",
-    r"圆周率", r"π.*等于", r"pi.*=",
-    r"勾股定理", r"毕达哥拉斯定理",
-    r"DNA.*全称", r"脱氧核糖核酸",
+    r"1\s*\+\s*1\s*等于",
+    r"\d+\s*[\+\-\×\÷\*/]\s*\d+\s*等于",  # 简单数学
+    r"中国的首都",
+    r"北京是.*首都",
+    r"美国的首都",
+    r"太阳从.*升起",
+    r"太阳从.*落下",
+    r"一年有.*天",
+    r"一天有.*小时",
+    r"一小时有.*分",
+    r"水的化学式",
+    r"^H2O",
+    r"二氧化碳.*化学式",
+    r"什么是.*引力",
+    r"牛顿.*苹果",
+    r"地球.*太阳",
+    r"月亮.*地球",
+    r"光速.*多少",
+    r"光速.*公里",
+    r"圆周率",
+    r"π.*等于",
+    r"pi.*=",
+    r"勾股定理",
+    r"毕达哥拉斯定理",
+    r"DNA.*全称",
+    r"脱氧核糖核酸",
     r"光合作用.*是什么",
-    r"什么是.*AI", r"什么是.*人工智能",
-    r"python.*print", r"hello world",
-    r"什么是.*JSON", r"什么是.*HTTP",
-    r"长城.*在哪", r"黄河.*多长", r"长江.*多长",
+    r"什么是.*AI",
+    r"什么是.*人工智能",
+    r"python.*print",
+    r"hello world",
+    r"什么是.*JSON",
+    r"什么是.*HTTP",
+    r"长城.*在哪",
+    r"黄河.*多长",
+    r"长江.*多长",
     r"九九乘法",
-    r"英文字母.*几个", r"26个字母",
+    r"英文字母.*几个",
+    r"26个字母",
 ]
 
 # 编译正则
@@ -347,7 +407,17 @@ def needs_rag(question: str) -> tuple[bool, str]:
     # 太短的问题（<=3字且不含问号）可能是闲聊
     if len(q) <= 3 and "?" not in q and "？" not in q:
         # 但排除特定领域术语缩写
-        if q.lower() not in ("rag", "llm", "ai", "gpu", "cpu", "api", "sql", "css", "dns"):
+        if q.lower() not in (
+            "rag",
+            "llm",
+            "ai",
+            "gpu",
+            "cpu",
+            "api",
+            "sql",
+            "css",
+            "dns",
+        ):
             return False, "闲聊问题"
 
     # 闲聊/身份类

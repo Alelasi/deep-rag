@@ -38,14 +38,20 @@ def pytest_configure(config):
 
 
 # ── L1 禁网哨兵（2026-11-22，pytest-socket 仲裁后固化）────────────────────────
-# 仲裁结论：禁网（放行 localhost）跑 L1 = 325 passed，零 SocketBlocked，
-# 证明 L1 当前是真正的离线绿。此哨兵把该性质永久化：任何新增 L1 测试若偷连外网，
-# 立即失败而不是混进绿层。CC 点名的"漏标 7+"模块全是 L2/L3，不在 L1 集，无需入表。
-# 软导入：CI 未装 pytest-socket 时静默禁用哨兵，不影响 CI 运行。
+# 仲裁结论：禁网（放行 localhost）跑 L1 = 335 passed, 7 skipped（2026-12-19 实测），
+# 零偷连外网依赖。此哨兵把该性质永久化：任何新增 L1 测试若偷连外网，
+# 立即失败而不是混进绿层。
+# 软导入：未装 pytest-socket 时打印警告并降级禁用哨兵，不再静默失效。
 try:
     import pytest_socket as _socket_guard
 except ImportError:
+    import warnings as _warnings
     _socket_guard = None
+    _warnings.warn(
+        "pytest-socket 未安装，L1 离线禁网哨兵已降级禁用（pip install pytest-socket）。",
+        UserWarning,
+        stacklevel=1,
+    )
 
 
 def pytest_runtest_setup(item):

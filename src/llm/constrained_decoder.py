@@ -13,6 +13,7 @@
 关键区别：这**不是**"先自由生成、再校验、失败重试"，而是从源头让非法输出
 根本产生不了。所以它比"生成完再解析+重试"更可靠，也不浪费 token。
 """
+
 import json
 import logging
 from typing import Any, Optional
@@ -186,16 +187,17 @@ class StructuredOllamaWrapper:
         try:
             data = json.loads(content)
         except json.JSONDecodeError:
-            # 尝试从markdown代码块中提取
-            if "```json" in content:
-                json_str = content.split("```json")[1].split("```")[0]
-                data = json.loads(json_str.strip())
-            elif "```" in content:
-                json_str = content.split("```")[1].split("```")[0]
-                data = json.loads(json_str.strip())
+            parsed = safe_parse_json(content, self.schema)
+            if isinstance(parsed, dict):
+                data = parsed
             else:
                 log.warning(f"[ConstrainedDecoder] JSON解析失败: {content[:100]}")
                 return self._default_value()
+
+        # 非 dict（如 JSON 数组/数字）时安全降级默认值，防止 _validate 崩溃
+        if not isinstance(data, dict):
+            log.warning(f"[ConstrainedDecoder] JSON根类型非对象: {type(data).__name__}")
+            return self._default_value()
 
         # 验证并填充默认值
         return self._validate(data)
@@ -259,7 +261,9 @@ def get_structured_llm(llm, schema: dict, backend: str = "auto"):
         try:
             return llm.with_structured_output(schema)
         except Exception as e:
-            log.warning(f"[ConstrainedDecoder] with_structured_output不支持，降级到JSON包装器: {e}")
+            log.warning(
+                f"[ConstrainedDecoder] with_structured_output不支持，降级到JSON包装器: {e}"
+            )
             return StructuredOllamaWrapper(llm, schema)
 
 
@@ -285,7 +289,7 @@ def safe_parse_json(content: str, schema: dict = None) -> Optional[dict]:
         end = content.rfind("}")
         if start != -1 and end != -1 and end > start:
             try:
-                return json.loads(content[start:end + 1])
+                return json.loads(content[start : end + 1])
             except json.JSONDecodeError:
                 pass
 

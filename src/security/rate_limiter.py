@@ -3,6 +3,7 @@
 适用：单实例 API（uvicorn 单 worker 或多线程共享本模块全局）。
 多副本 / 多机部署请替换为 Redis 限流，接口保持 ``allow(key) -> (ok, remaining)``。
 """
+
 from __future__ import annotations
 
 import os

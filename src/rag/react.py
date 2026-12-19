@@ -21,20 +21,21 @@ DeepRAG ReAct 循环（v2.4新增，从 god-module src/graph.py 抽出）
 循环上限由 max_round 兜底：模型如果一直不选 generate，到轮次上限会
 被强制走到 generate（见 REACT_PROMPT 末句的路由约束）。
 """
+
 import logging
 
-from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, StateGraph
 
-from src.state import RAGState
 from src.pipeline.caches import (
     USE_QDRANT,
     QdrantHybridRetriever,
-    get_indexer,
     _batch_get_all,
+    get_indexer,
 )
 from src.retrieval.hybrid import HybridRetriever  # 主 Hybrid：HybridRetriever(indexer)
 from src.retrieval.web_fallback import web_search_fallback
+from src.state import RAGState
 
 log = logging.getLogger("deeprag")
 
@@ -66,8 +67,16 @@ def _summarize_docs(docs: list, max_chars: int = 500) -> str:
         return "（暂无文档）"
     summaries = []
     for i, doc in enumerate(docs[:5]):  # 最多摘要5个
-        content = doc.get("content", "") if isinstance(doc, dict) else getattr(doc, "content", "")
-        source = doc.get("source", "") if isinstance(doc, dict) else getattr(doc, "source", "")
+        content = (
+            doc.get("content", "")
+            if isinstance(doc, dict)
+            else getattr(doc, "content", "")
+        )
+        source = (
+            doc.get("source", "")
+            if isinstance(doc, dict)
+            else getattr(doc, "source", "")
+        )
         text = f"[{i+1}] ({source}) {content[:100]}..."
         summaries.append(text)
     return "\n".join(summaries)[:max_chars]
@@ -77,13 +86,14 @@ def _parse_json_response(text: str) -> dict:
     """解析LLM返回的JSON决策"""
     import json
     import re
+
     # 尝试直接解析
     try:
         return json.loads(text.strip())
     except json.JSONDecodeError:
         pass
     # 尝试提取JSON块
-    match = re.search(r'\{[^}]+\}', text, re.DOTALL)
+    match = re.search(r"\{[^}]+\}", text, re.DOTALL)
     if match:
         try:
             return json.loads(match.group())
@@ -101,8 +111,9 @@ def node_agent_decision(state: RAGState) -> dict:
     - LLM失败时降级到规则路由，不跳过检索
     - 第0轮且0条文档时强制vector_search
     """
-    from src.config import get_llm_with_fallback
     from langchain_core.messages import HumanMessage
+
+    from src.config import get_llm_with_fallback
 
     used_tools = state.get("used_tools", [])
     docs = state.get("retrieved_docs", [])
@@ -112,24 +123,40 @@ def node_agent_decision(state: RAGState) -> dict:
     # v2.6: 第0轮且0条文档时，强制先检索，不让LLM跳过
     if len(docs) == 0 and "vector_search" not in used_tools:
         log.info("[ReAct] 0 docs, first round — forcing vector_search")
-        return {"next_action": "vector_search", "agent_reason": "auto_retrieve_no_docs",
-                "retrieval_round": retrieval_round + 1}
+        return {
+            "next_action": "vector_search",
+            "agent_reason": "auto_retrieve_no_docs",
+            "retrieval_round": retrieval_round + 1,
+        }
 
     # v2.8.3: 向量检索0结果且未试过web_search时，强制联网搜索
-    if len(docs) == 0 and "vector_search" in used_tools and "web_search" not in used_tools:
+    if (
+        len(docs) == 0
+        and "vector_search" in used_tools
+        and "web_search" not in used_tools
+    ):
         log.info("[ReAct] 0 docs after vector_search — forcing web_search")
-        return {"next_action": "web_search", "agent_reason": "no_docs_force_web",
-                "retrieval_round": retrieval_round + 1}
+        return {
+            "next_action": "web_search",
+            "agent_reason": "no_docs_force_web",
+            "retrieval_round": retrieval_round + 1,
+        }
 
     llm = get_llm_with_fallback()
     if llm is None:
         # 无LLM：有文档就生成，没文档就Web搜索
         if len(docs) > 0:
-            return {"next_action": "generate", "agent_reason": "no_llm_has_docs",
-                    "retrieval_round": retrieval_round + 1}
+            return {
+                "next_action": "generate",
+                "agent_reason": "no_llm_has_docs",
+                "retrieval_round": retrieval_round + 1,
+            }
         else:
-            return {"next_action": "web_search", "agent_reason": "no_llm_no_docs",
-                    "retrieval_round": retrieval_round + 1}
+            return {
+                "next_action": "web_search",
+                "agent_reason": "no_llm_no_docs",
+                "retrieval_round": retrieval_round + 1,
+            }
 
     prompt = REACT_PROMPT.format(
         doc_count=len(docs),
@@ -139,9 +166,13 @@ def node_agent_decision(state: RAGState) -> dict:
     )
 
     try:
-        response = llm.invoke([
-            HumanMessage(content=f"{prompt}\n\n用户问题：{state['question']}\n\n已有文档摘要：\n{_summarize_docs(docs)}")
-        ])
+        response = llm.invoke(
+            [
+                HumanMessage(
+                    content=f"{prompt}\n\n用户问题：{state['question']}\n\n已有文档摘要：\n{_summarize_docs(docs)}"
+                )
+            ]
+        )
         text = response.content if hasattr(response, "content") else str(response)
         decision = _parse_json_response(text)
     except Exception as e:
@@ -149,11 +180,23 @@ def node_agent_decision(state: RAGState) -> dict:
         # v2.6: LLM失败时用规则路由，不直接generate
         if len(docs) == 0:
             if "web_search" not in used_tools:
-                decision = {"action": "web_search", "reason": f"llm_fail_no_docs: {e}", "query": state["question"]}
+                decision = {
+                    "action": "web_search",
+                    "reason": f"llm_fail_no_docs: {e}",
+                    "query": state["question"],
+                }
             else:
-                decision = {"action": "generate", "reason": "llm_fail_after_web", "query": ""}
+                decision = {
+                    "action": "generate",
+                    "reason": "llm_fail_after_web",
+                    "query": "",
+                }
         else:
-            decision = {"action": "generate", "reason": f"llm_fail_has_docs: {e}", "query": ""}
+            decision = {
+                "action": "generate",
+                "reason": f"llm_fail_has_docs: {e}",
+                "query": "",
+            }
 
     action = decision.get("action", "generate")
     reason = decision.get("reason", "")
@@ -183,7 +226,14 @@ def route_react_agent(state: RAGState) -> str:
         return "generate"
 
     # 验证工具名
-    valid_tools = {"vector_search", "exact_match", "graph_search", "web_search", "kb_stats", "generate"}
+    valid_tools = {
+        "vector_search",
+        "exact_match",
+        "graph_search",
+        "web_search",
+        "kb_stats",
+        "generate",
+    }
     if action not in valid_tools:
         return "generate"
 
@@ -197,8 +247,8 @@ def node_react_vector_search(state: RAGState) -> dict:
     # v2.7: 使用与Enhanced模式相同的缓存BM25+Hybrid+Rerank Pipeline
     try:
         from src.retrieval.bm25_retriever import BM25Retriever
+        from src.retrieval.cache import get_cached_bm25, get_cached_documents
         from src.retrieval.hybrid_retriever import ParallelHybridRetriever as NewHybrid
-        from src.retrieval.cache import get_cached_documents, get_cached_bm25
 
         indexer = get_indexer(state["collection_name"])
         col_name = state["collection_name"]
@@ -215,6 +265,7 @@ def node_react_vector_search(state: RAGState) -> dict:
             无法增量查询，只能靠缓存摊薄成本。
             """
             import logging as _logging
+
             _log = _logging.getLogger("deeprag")
             bm25_docs = []
 
@@ -232,13 +283,15 @@ def node_react_vector_search(state: RAGState) -> dict:
                         )
                         for point in pts:
                             payload = point.payload or {}
-                            bm25_docs.append({
-                                "doc_id": payload.get("doc_id", str(point.id)),
-                                "content": payload.get("content", ""),
-                                "source": payload.get("source", ""),
-                                "page": payload.get("page", 0),
-                                "metadata": payload,
-                            })
+                            bm25_docs.append(
+                                {
+                                    "doc_id": payload.get("doc_id", str(point.id)),
+                                    "content": payload.get("content", ""),
+                                    "source": payload.get("source", ""),
+                                    "page": payload.get("page", 0),
+                                    "metadata": payload,
+                                }
+                            )
                         if offset is None:
                             break
                 except Exception as e:
@@ -249,15 +302,25 @@ def node_react_vector_search(state: RAGState) -> dict:
                 for col in all_collections:
                     try:
                         col_data = _batch_get_all(col)
-                        for i, (doc_text, meta) in enumerate(zip(col_data.get("documents", []),
-                                                                  col_data.get("metadatas", []))):
-                            bm25_docs.append({
-                                "doc_id": col_data.get("ids", [f"doc_{i}"])[i] if i < len(col_data.get("ids", [])) else f"doc_{i}",
-                                "content": doc_text,
-                                "source": meta.get("source", "unknown"),
-                                "page": meta.get("page", 0),
-                                "metadata": meta,
-                            })
+                        for i, (doc_text, meta) in enumerate(
+                            zip(
+                                col_data.get("documents", []),
+                                col_data.get("metadatas", []),
+                            )
+                        ):
+                            bm25_docs.append(
+                                {
+                                    "doc_id": (
+                                        col_data.get("ids", [f"doc_{i}"])[i]
+                                        if i < len(col_data.get("ids", []))
+                                        else f"doc_{i}"
+                                    ),
+                                    "content": doc_text,
+                                    "source": meta.get("source", "unknown"),
+                                    "page": meta.get("page", 0),
+                                    "metadata": meta,
+                                }
+                            )
                     except Exception as e:
                         _log.warning(f"[Hybrid v2.7] 子集合 {col.name} 读取失败: {e}")
             return bm25_docs
@@ -285,9 +348,11 @@ def node_react_vector_search(state: RAGState) -> dict:
             # Rerank精排（v2.8.2: 尊重 ENABLE_RERANKER 配置, v2.8.3: 减少输入到8篇）
             if docs:
                 from src.config import ENABLE_RERANKER
+
                 if ENABLE_RERANKER:
                     try:
                         from src.retrieval.reranker import Reranker
+
                         reranker = Reranker()
                         docs = reranker.rerank(query, docs[:8], top_k=5)
                     except Exception:
@@ -295,14 +360,20 @@ def node_react_vector_search(state: RAGState) -> dict:
                 else:
                     docs = docs[:5]
 
-            log.info(f"[ReAct v2.7] BM25+Hybrid+Rerank retrieved {len(docs)} docs (cached)")
+            log.info(
+                f"[ReAct v2.7] BM25+Hybrid+Rerank retrieved {len(docs)} docs (cached)"
+            )
         else:
             docs = []
             log.warning("[ReAct] Knowledge base is empty, 0 docs retrieved")
     except Exception as e:
-        log.warning(f"[ReAct] Hybrid pipeline failed: {e}, falling back to basic retrieval")
+        log.warning(
+            f"[ReAct] Hybrid pipeline failed: {e}, falling back to basic retrieval"
+        )
         indexer = get_indexer(state["collection_name"])
-        retriever = QdrantHybridRetriever(indexer) if USE_QDRANT else HybridRetriever(indexer)
+        retriever = (
+            QdrantHybridRetriever(indexer) if USE_QDRANT else HybridRetriever(indexer)
+        )
         docs = retriever.retrieve(query, top_k=5)
 
     existing = state.get("retrieved_docs", [])
@@ -310,13 +381,15 @@ def node_react_vector_search(state: RAGState) -> dict:
     return {
         "retrieved_docs": existing + docs,
         "used_tools": used + ["vector_search"],
-        "history": state.get("history", []) + [f"[ReAct] vector_search: {len(docs)} docs"],
+        "history": state.get("history", [])
+        + [f"[ReAct] vector_search: {len(docs)} docs"],
     }
 
 
 def node_react_exact_match(state: RAGState) -> dict:
     """ReAct: 精确查询"""
     from src.retrieval.agentic_tools import ExactMatchTool
+
     tool = ExactMatchTool()
     query = state.get("rewritten_query") or state["question"]
     docs = tool.search(query)
@@ -326,13 +399,15 @@ def node_react_exact_match(state: RAGState) -> dict:
     return {
         "retrieved_docs": existing + docs,
         "used_tools": used + ["exact_match"],
-        "history": state.get("history", []) + [f"[ReAct] exact_match: {len(docs)} docs"],
+        "history": state.get("history", [])
+        + [f"[ReAct] exact_match: {len(docs)} docs"],
     }
 
 
 def node_react_graph_search(state: RAGState) -> dict:
     """ReAct: 图谱检索"""
     from src.retrieval.agentic_tools import GraphSearchTool
+
     tool = GraphSearchTool()
     query = state.get("rewritten_query") or state["question"]
     docs = tool.search(query)
@@ -342,7 +417,8 @@ def node_react_graph_search(state: RAGState) -> dict:
     return {
         "retrieved_docs": existing + docs,
         "used_tools": used + ["graph_search"],
-        "history": state.get("history", []) + [f"[ReAct] graph_search: {len(docs)} docs"],
+        "history": state.get("history", [])
+        + [f"[ReAct] graph_search: {len(docs)} docs"],
     }
 
 
@@ -363,9 +439,23 @@ def node_react_web_search(state: RAGState) -> dict:
 def node_react_kb_stats(state: RAGState) -> dict:
     """ReAct: 查询系统统计信息（数据量、模型、GPU等）"""
     from src.retrieval.agentic_tools import KBStatsTool
+
     tool = KBStatsTool()
     raw_docs = tool.search(state["question"])
-    docs = [{"doc_id": f"sys_{i}", "content": d.page_content, "source": d.metadata.get("source", "系统"), "page": 0, "metadata": d.metadata} for i, d in enumerate(raw_docs)]
+    docs = [
+        {
+            "doc_id": f"sys_{i}",
+            "content": d["page_content"] if isinstance(d, dict) else d.page_content,
+            "source": (
+                (d.get("metadata") or {}).get("source", "系统")
+                if isinstance(d, dict)
+                else d.metadata.get("source", "系统")
+            ),
+            "page": 0,
+            "metadata": d.get("metadata") or {} if isinstance(d, dict) else d.metadata,
+        }
+        for i, d in enumerate(raw_docs)
+    ]
 
     existing = state.get("retrieved_docs", [])
     used = state.get("used_tools", [])
@@ -378,7 +468,9 @@ def node_react_kb_stats(state: RAGState) -> dict:
 
 def node_react_generate(state: RAGState) -> dict:
     """ReAct: 生成最终答案（v2.6：0条文档时自动Web搜索兜底）"""
-    from src.graph import generate_answer  # 兼容测试 mock.patch('src.graph.generate_answer')
+    from src.graph import (
+        generate_answer,  # 兼容测试 mock.patch('src.graph.generate_answer')
+    )
 
     docs = state.get("retrieved_docs", [])
 
@@ -399,8 +491,14 @@ def node_react_generate(state: RAGState) -> dict:
     graded = [
         {
             "doc_id": str(i),
-            "content": d.get("content", "") if isinstance(d, dict) else getattr(d, "content", ""),
-            "source": d.get("source", "") if isinstance(d, dict) else getattr(d, "source", ""),
+            "content": (
+                d.get("content", "")
+                if isinstance(d, dict)
+                else getattr(d, "content", "")
+            ),
+            "source": (
+                d.get("source", "") if isinstance(d, dict) else getattr(d, "source", "")
+            ),
             "page": 0,
             "grade": "relevant",
             "relevance_score": 0.8,
@@ -421,9 +519,7 @@ def node_react_generate(state: RAGState) -> dict:
                 "reasoning": "dialog_consistency",
             }
         ] + graded
-    result = generate_answer(
-        state["question"], graded, prior_context=prior_context
-    )
+    result = generate_answer(state["question"], graded, prior_context=prior_context)
 
     # v2.6: 设置 relevant_count 和 hallucination_score 供UI计算可信度
     relevant_count = len(graded)
@@ -432,7 +528,9 @@ def node_react_generate(state: RAGState) -> dict:
     # 如果最终还是没有文档，标记高幻觉分数（可信度=0）
     if relevant_count == 0:
         hallucination_score = 1.0
-        log.error("[ReAct] Final answer generated with 0 source docs — credibility will be 0%")
+        log.error(
+            "[ReAct] Final answer generated with 0 source docs — credibility will be 0%"
+        )
 
     hist = f"[ReAct] Generated {len(result['answer'])} chars from {len(docs)} docs"
     if prior_context:
@@ -472,17 +570,27 @@ def build_agentic_graph() -> StateGraph:
     graph.set_entry_point("agent_decision")
 
     # Agent决策 → 条件路由
-    graph.add_conditional_edges("agent_decision", route_react_agent, {
-        "vector_search": "vector_search",
-        "exact_match": "exact_match",
-        "graph_search": "graph_search",
-        "web_search": "web_search",
-        "kb_stats": "kb_stats",
-        "generate": "generate",
-    })
+    graph.add_conditional_edges(
+        "agent_decision",
+        route_react_agent,
+        {
+            "vector_search": "vector_search",
+            "exact_match": "exact_match",
+            "graph_search": "graph_search",
+            "web_search": "web_search",
+            "kb_stats": "kb_stats",
+            "generate": "generate",
+        },
+    )
 
     # 每个工具执行后 → 回到Agent决策（形成ReAct循环）
-    for tool in ["vector_search", "exact_match", "graph_search", "web_search", "kb_stats"]:
+    for tool in [
+        "vector_search",
+        "exact_match",
+        "graph_search",
+        "web_search",
+        "kb_stats",
+    ]:
         graph.add_edge(tool, "agent_decision")
 
     # 生成 → 结束

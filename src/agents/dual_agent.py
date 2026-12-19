@@ -16,14 +16,15 @@
 更长=更完整。对事实型问题这个假设通常成立，对需要精炼回答的问题则可能
 反而更啰嗦。改成按信息量打分成本更高，当前取简单规则。
 """
+
 import json
 import logging
-import time
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from src.config import SILICONFLOW_API_KEY, ZHIPU_API_KEY, get_temperature
-from src.state import GradedDocument, Citation
+from src.state import Citation, GradedDocument
 
 log = logging.getLogger("deeprag")
 
@@ -33,7 +34,8 @@ log = logging.getLogger("deeprag")
 # 所以这里只把可用性记进 _a2a_available 标志 + 打一条 warning，不让 import 失败
 # 波及整个模块——双 Agent 是本模块的核心能力，不该被一个可选依赖拖垮。
 try:
-    from src.agents.a2a_protocol import get_a2a_protocol, TaskStatus
+    from src.agents.a2a_protocol import TaskStatus, get_a2a_protocol
+
     _a2a_available = True
 except ImportError:
     _a2a_available = False
@@ -43,16 +45,12 @@ except ImportError:
 _FALLBACK_STRATEGIES = {
     "direct": """你是知识库问答专家。根据文档直接回答。
 格式：1-2句结论 → 2-3句细节 → 引用来源。精炼准确，只基于文档。答案不超过200字。""",
-
     "analytical": """你是严谨的分析专家。根据文档分析回答。
 格式：问题核心(1句) → 关键证据(2-3条) → 结论(1-2句)。标注来源。答案不超过250字。""",
-
     "socratic": """你是苏格拉底式问答专家。通过追问方式回答。
 格式：先指出问题的核心前提 → 列出文档中的关键证据 → 通过逻辑推导得出结论。答案不超过250字。""",
-
     "chain_of_thought": """你是逻辑推理专家。按思维链方式回答。
 格式：Step1:理解问题 → Step2:提取文档关键信息 → Step3:推理分析 → Step4:结论。答案不超过300字。""",
-
     "concise": """你是极简回答专家。只给结论。
 格式：直接给出1-3句话的准确结论。不超过100字。不要解释过程。""",
 }
@@ -66,11 +64,13 @@ _STRATEGY_PM_NAMES = {
     "concise": "strategy_concise",
 }
 
+
 def _load_strategies() -> dict:
     """从PromptManager加载所有策略（v2.9新增）"""
     strategies = {}
     try:
         from src.tools.modules.prompt_manager import get_pipeline_prompt
+
         for key, pm_name in _STRATEGY_PM_NAMES.items():
             try:
                 strategies[key] = get_pipeline_prompt(pm_name)
@@ -79,6 +79,7 @@ def _load_strategies() -> dict:
     except ImportError:
         strategies = _FALLBACK_STRATEGIES.copy()
     return strategies
+
 
 PROMPT_STRATEGIES = _load_strategies()
 
@@ -91,13 +92,16 @@ _FALLBACK_COMPARE_PROMPT = """对比两个回答是否存在事实矛盾。输�
 {"verdict":"agree|conflict|partial","conflict_points":[],"recommendation":"merge|prefer_a|prefer_b|re_search"}
 agree=一致, conflict=矛盾, partial=部分差异。merge=融合, prefer_a/b=选某方, re_search=需重搜。"""
 
+
 def _load_compare_prompt() -> str:
     """加载对比Prompt（v2.9新增）"""
     try:
         from src.tools.modules.prompt_manager import get_pipeline_prompt
+
         return get_pipeline_prompt("compare")
     except Exception:
         return _FALLBACK_COMPARE_PROMPT
+
 
 COMPARE_PROMPT = _load_compare_prompt()
 
@@ -109,6 +113,7 @@ def _build_context(question: str, docs: list[GradedDocument], max_docs: int = 3)
     # v2.9.1: 智能压缩（替代 content[:300] 截断）
     try:
         from src.llm.prompt_compressor import get_compressor
+
         compressor = get_compressor()
         compressed = compressor.compress(question, sorted_docs, max_tokens=300)
         if compressed:
@@ -120,7 +125,9 @@ def _build_context(question: str, docs: list[GradedDocument], max_docs: int = 3)
     parts = []
     for i, doc in enumerate(sorted_docs, 1):
         content = doc.get("content", doc.get("text", ""))[:300]
-        parts.append(f"[文档{i}] {doc.get('source', '?')} 第{doc.get('page', 0)}块\n{content}\n")
+        parts.append(
+            f"[文档{i}] {doc.get('source', '?')} 第{doc.get('page', 0)}块\n{content}\n"
+        )
     return "\n---\n".join(parts)
 
 
@@ -128,23 +135,34 @@ def _get_llm_for_model(model_name: str, temperature: float = 0.3):
     """根据模型名直接创建LLM实例"""
     from langchain_openai import ChatOpenAI
 
-    if model_name and model_name.startswith("glm-") and not model_name.startswith("THUDM"):
+    if (
+        model_name
+        and model_name.startswith("glm-")
+        and not model_name.startswith("THUDM")
+    ):
         return ChatOpenAI(
-            model=model_name, temperature=temperature,
+            model=model_name,
+            temperature=temperature,
             api_key=ZHIPU_API_KEY,
             base_url="https://open.bigmodel.cn/api/paas/v4",
         )
     else:
         actual_model = model_name or "THUDM/GLM-Z1-9B-0414"
         return ChatOpenAI(
-            model=actual_model, temperature=temperature,
+            model=actual_model,
+            temperature=temperature,
             api_key=SILICONFLOW_API_KEY,
             base_url="https://api.siliconflow.cn/v1",
         )
 
 
-def _invoke_agent(prompt_template: str, question: str, context: str,
-                  model_name: str, temperature: float = None) -> str:
+def _invoke_agent(
+    prompt_template: str,
+    question: str,
+    context: str,
+    model_name: str,
+    temperature: float = None,
+) -> str:
     """单个Agent调用指定模型生成答案"""
     from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -155,21 +173,26 @@ def _invoke_agent(prompt_template: str, question: str, context: str,
 
     try:
         llm = _get_llm_for_model(model_name, temperature)
-        response = llm.invoke([
-            SystemMessage(content=prompt_template),
-            HumanMessage(content=prompt),
-        ])
+        response = llm.invoke(
+            [
+                SystemMessage(content=prompt_template),
+                HumanMessage(content=prompt),
+            ]
+        )
         return response.content or "模型未返回有效内容。"
     except Exception as e:
         log.error(f"[DualAgent] {model_name} 调用失败: {e}")
         return f"调用失败: {e}"
 
 
-def dual_generate(question: str, docs: list[GradedDocument],
-                  model_a: str = "glm-4-flash",
-                  model_b: str = "glm-4-flash",
-                  strategy_a: str = "direct",
-                  strategy_b: str = "analytical") -> dict:
+def dual_generate(
+    question: str,
+    docs: list[GradedDocument],
+    model_a: str = "glm-4-flash",
+    model_b: str = "glm-4-flash",
+    strategy_a: str = "direct",
+    strategy_b: str = "analytical",
+) -> dict:
     """双Agent并行生成答案
 
     Args:
@@ -215,21 +238,31 @@ def _local_conflict_check(question: str, answer_a: str, answer_b: str) -> dict:
     conflict_points = []
 
     # 规则1：提取数字对比
-    nums_a = set(re.findall(r'\d+\.?\d*', answer_a))
-    nums_b = set(re.findall(r'\d+\.?\d*', answer_b))
+    nums_a = set(re.findall(r"\d+\.?\d*", answer_a))
+    nums_b = set(re.findall(r"\d+\.?\d*", answer_b))
     # 过滤掉文档编号等无关数字
-    meaningful_nums_a = {n for n in nums_a if len(n) >= 1 and n not in {'1', '2', '3', '0'}}
-    meaningful_nums_b = {n for n in nums_b if len(n) >= 1 and n not in {'1', '2', '3', '0'}}
+    meaningful_nums_a = {
+        n for n in nums_a if len(n) >= 1 and n not in {"1", "2", "3", "0"}
+    }
+    meaningful_nums_b = {
+        n for n in nums_b if len(n) >= 1 and n not in {"1", "2", "3", "0"}
+    }
 
     if meaningful_nums_a and meaningful_nums_b:
         diff_nums = meaningful_nums_a.symmetric_difference(meaningful_nums_b)
         if len(diff_nums) >= 2:
-            conflict_points.append(f"数字差异: A有{meaningful_nums_a}, B有{meaningful_nums_b}")
+            conflict_points.append(
+                f"数字差异: A有{meaningful_nums_a}, B有{meaningful_nums_b}"
+            )
 
     # 规则2：长度差异
-    len_ratio = max(len(answer_a), len(answer_b)) / max(min(len(answer_a), len(answer_b)), 1)
+    len_ratio = max(len(answer_a), len(answer_b)) / max(
+        min(len(answer_a), len(answer_b)), 1
+    )
     if len_ratio > 3:
-        conflict_points.append(f"长度差异大: A={len(answer_a)}字 vs B={len(answer_b)}字")
+        conflict_points.append(
+            f"长度差异大: A={len(answer_a)}字 vs B={len(answer_b)}字"
+        )
 
     # 规则3：否定对立
     neg_words = ["不是", "错误", "不正确", "并非", "没有", "不存在", "不能"]
@@ -246,24 +279,39 @@ def _local_conflict_check(question: str, answer_a: str, answer_b: str) -> dict:
             conflict_points.append("可能存在肯定/否定对立")
 
     # 规则4：关键英文术语/实体差异（如Ni vs Ti, Beijing vs Shanghai）
-    eng_a = set(re.findall(r'\b[A-Z][a-z]{1,}(?:\s[A-Z][a-z]+)*\b', answer_a))
-    eng_b = set(re.findall(r'\b[A-Z][a-z]{1,}(?:\s[A-Z][a-z]+)*\b', answer_b))
+    eng_a = set(re.findall(r"\b[A-Z][a-z]{1,}(?:\s[A-Z][a-z]+)*\b", answer_a))
+    eng_b = set(re.findall(r"\b[A-Z][a-z]{1,}(?:\s[A-Z][a-z]+)*\b", answer_b))
     # 过滤常见非实体词
-    common_words = {"The", "This", "That", "Agent", "Step", "DNA", "RAG", "CRAG", "Web", "LLM"}
+    common_words = {
+        "The",
+        "This",
+        "That",
+        "Agent",
+        "Step",
+        "DNA",
+        "RAG",
+        "CRAG",
+        "Web",
+        "LLM",
+    }
     eng_a_filtered = eng_a - common_words
     eng_b_filtered = eng_b - common_words
     if eng_a_filtered and eng_b_filtered:
         unique_eng = eng_a_filtered.symmetric_difference(eng_b_filtered)
         if len(unique_eng) >= 2:
-            conflict_points.append(f"英文实体差异: A有{eng_a_filtered}, B有{eng_b_filtered}")
+            conflict_points.append(
+                f"英文实体差异: A有{eng_a_filtered}, B有{eng_b_filtered}"
+            )
 
     # 规则5：中文关键实体差异（提取2-4字词组）
-    terms_a = set(re.findall(r'[\u4e00-\u9fa5]{2,4}', answer_a))
-    terms_b = set(re.findall(r'[\u4e00-\u9fa5]{2,4}', answer_b))
+    terms_a = set(re.findall(r"[\u4e00-\u9fa5]{2,4}", answer_a))
+    terms_b = set(re.findall(r"[\u4e00-\u9fa5]{2,4}", answer_b))
     unique_a = terms_a - terms_b
     unique_b = terms_b - terms_a
     if len(unique_a) > 10 and len(unique_b) > 10:
-        conflict_points.append(f"术语差异较大: A独有{len(unique_a)}词, B独有{len(unique_b)}词")
+        conflict_points.append(
+            f"术语差异较大: A独有{len(unique_a)}词, B独有{len(unique_b)}词"
+        )
 
     if conflict_points:
         return {
@@ -279,9 +327,13 @@ def _local_conflict_check(question: str, answer_a: str, answer_b: str) -> dict:
         }
 
 
-def compare_answers(question: str, answer_a: str, answer_b: str,
-                    docs: list[GradedDocument],
-                    model_name: str = "glm-4-flash") -> dict:
+def compare_answers(
+    question: str,
+    answer_a: str,
+    answer_b: str,
+    docs: list[GradedDocument],
+    model_name: str = "glm-4-flash",
+) -> dict:
     """LLM对比两个答案 — 用最快模型"""
     from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -290,28 +342,41 @@ def compare_answers(question: str, answer_a: str, answer_b: str,
 
     try:
         # v2.9.1: 使用Constrained Decoding替代手动JSON解析
-        from src.llm.constrained_decoder import get_structured_llm, COMPARE_SCHEMA, safe_parse_json
+        from src.llm.constrained_decoder import (
+            COMPARE_SCHEMA,
+            get_structured_llm,
+            safe_parse_json,
+        )
+
         llm = _get_llm_for_model(model_name, temperature=get_temperature("comparison"))
         structured_llm = get_structured_llm(llm, COMPARE_SCHEMA)
-        data = structured_llm.invoke([
-            SystemMessage(content=COMPARE_PROMPT),
-            HumanMessage(content=prompt),
-        ])
+        data = structured_llm.invoke(
+            [
+                SystemMessage(content=COMPARE_PROMPT),
+                HumanMessage(content=prompt),
+            ]
+        )
 
         # 处理不同返回类型
         if isinstance(data, dict):
             pass  # 结构化输出成功
         elif isinstance(data, str):
             data = safe_parse_json(data) or {
-                "verdict": "agree", "conflict_points": [],
-                "recommendation": "merge", "reasoning": "解析失败"
+                "verdict": "agree",
+                "conflict_points": [],
+                "recommendation": "merge",
+                "reasoning": "解析失败",
             }
         else:
-            data = data.dict() if hasattr(data, 'dict') else dict(data)
+            data = data.dict() if hasattr(data, "dict") else dict(data)
     except Exception as e:
         log.warning(f"[DualAgent] 对比调用失败: {e}")
-        data = {"verdict": "agree", "conflict_points": [],
-                "recommendation": "merge", "reasoning": f"对比失败: {e}"}
+        data = {
+            "verdict": "agree",
+            "conflict_points": [],
+            "recommendation": "merge",
+            "reasoning": f"对比失败: {e}",
+        }
 
     return {
         "verdict": data.get("verdict", "agree"),
@@ -321,31 +386,43 @@ def compare_answers(question: str, answer_a: str, answer_b: str,
     }
 
 
-def merge_answers(question: str, answer_a: str, answer_b: str,
-                  docs: list[GradedDocument],
-                  model_name: str = "glm-4-flash") -> str:
+def merge_answers(
+    question: str,
+    answer_a: str,
+    answer_b: str,
+    docs: list[GradedDocument],
+    model_name: str = "glm-4-flash",
+) -> str:
     """融合两个一致的答案"""
     from langchain_core.messages import HumanMessage, SystemMessage
 
-    MERGE_PROMPT = """融合两个回答的优点。采纳A的简洁结论+B的分析过程，去重，保留引用。"""
+    MERGE_PROMPT = (
+        """融合两个回答的优点。采纳A的简洁结论+B的分析过程，去重，保留引用。"""
+    )
     prompt = f"问题：{question}\n\n## 回答A：\n{answer_a}\n\n## 回答B：\n{answer_b}\n\n融合输出最终答案。"
 
     try:
         llm = _get_llm_for_model(model_name, temperature=0.3)
-        response = llm.invoke([
-            SystemMessage(content=MERGE_PROMPT),
-            HumanMessage(content=prompt),
-        ])
+        response = llm.invoke(
+            [
+                SystemMessage(content=MERGE_PROMPT),
+                HumanMessage(content=prompt),
+            ]
+        )
         return response.content or answer_a
     except Exception as e:
         log.warning(f"[DualAgent] 融合失败: {e}")
         return answer_a if len(answer_a) >= len(answer_b) else answer_b
 
 
-def arbitrate_answer(question: str, answer_a: str, answer_b: str,
-                     conflict_points: list[str],
-                     new_docs: list[GradedDocument],
-                     model_name: str = "glm-4-flash") -> str:
+def arbitrate_answer(
+    question: str,
+    answer_a: str,
+    answer_b: str,
+    conflict_points: list[str],
+    new_docs: list[GradedDocument],
+    model_name: str = "glm-4-flash",
+) -> str:
     """仲裁生成 — 矛盾时基于新检索文档生成最终答案"""
     from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -356,10 +433,12 @@ def arbitrate_answer(question: str, answer_a: str, answer_b: str,
 
     try:
         llm = _get_llm_for_model(model_name, temperature=get_temperature("arbitration"))
-        response = llm.invoke([
-            SystemMessage(content=ARBITRATE_PROMPT),
-            HumanMessage(content=prompt),
-        ])
+        response = llm.invoke(
+            [
+                SystemMessage(content=ARBITRATE_PROMPT),
+                HumanMessage(content=prompt),
+            ]
+        )
         return response.content or answer_a
     except Exception as e:
         log.warning(f"[DualAgent] 仲裁失败: {e}")
@@ -402,17 +481,26 @@ def self_consistency_generate(
     samples = []
     with ThreadPoolExecutor(max_workers=min(n_samples, 4)) as executor:
         futures = [
-            executor.submit(_invoke_agent, prompt_template, question, context, model_name, temperature)
+            executor.submit(
+                _invoke_agent,
+                prompt_template,
+                question,
+                context,
+                model_name,
+                temperature,
+            )
             for _ in range(n_samples)
         ]
         for i, future in enumerate(as_completed(futures)):
             try:
                 result = future.result()
-                samples.append({
-                    "index": i,
-                    "answer": result,
-                    "length": len(result),
-                })
+                samples.append(
+                    {
+                        "index": i,
+                        "answer": result,
+                        "length": len(result),
+                    }
+                )
             except Exception as e:
                 log.warning(f"[SelfConsistency] 采样{i}失败: {e}")
 
@@ -436,6 +524,7 @@ def self_consistency_generate(
 
     # 统计票数
     from collections import Counter
+
     vote_counts = Counter(vote_keys)
 
     # 找到票数最多的答案
@@ -468,18 +557,21 @@ def self_consistency_generate(
     }
 
 
-def precision_generate(question: str, docs: list[GradedDocument],
-                       re_search_fn=None,
-                       model_a: str = "glm-4-flash",
-                       model_b: str = "glm-4-flash",
-                       compare_model: str = "glm-4-flash",
-                       strategy_a: str = "direct",
-                       strategy_b: str = "analytical",
-                       fast_mode: bool = True,
-                       show_both_on_conflict: bool = True,
-                       use_a2a: bool = True,
-                       use_self_consistency: bool = False,
-                       sc_samples: int = 3) -> dict:
+def precision_generate(
+    question: str,
+    docs: list[GradedDocument],
+    re_search_fn=None,
+    model_a: str = "glm-4-flash",
+    model_b: str = "glm-4-flash",
+    compare_model: str = "glm-4-flash",
+    strategy_a: str = "direct",
+    strategy_b: str = "analytical",
+    fast_mode: bool = True,
+    show_both_on_conflict: bool = True,
+    use_a2a: bool = True,
+    use_self_consistency: bool = False,
+    sc_samples: int = 3,
+) -> dict:
     """精准模式主入口 — 双Agent并行+矛盾检测
 
     Args:
@@ -522,16 +614,21 @@ def precision_generate(question: str, docs: list[GradedDocument],
         return {
             "answer": "未找到相关文档，无法生成答案。",
             "citations": [],
-            "answer_a": "", "answer_b": "",
-            "verdict": "no_docs", "conflict_points": [],
-            "recommendation": "none", "re_searched": False,
+            "answer_a": "",
+            "answer_b": "",
+            "verdict": "no_docs",
+            "conflict_points": [],
+            "recommendation": "none",
+            "re_searched": False,
             "elapsed": round(time.time() - t0, 2),
             "history": ["无文档，跳过双Agent生成"],
             "show_both": False,
         }
 
     # Step 1: 双Agent并行生成（v2.9.2: 支持Self-Consistency）
-    log.info(f"[Precision] 双Agent并行: A={model_a}({strategy_a}), B={model_b}({strategy_b}), fast={fast_mode}")
+    log.info(
+        f"[Precision] 双Agent并行: A={model_a}({strategy_a}), B={model_b}({strategy_b}), fast={fast_mode}"
+    )
 
     if use_self_consistency:
         # v2.9.2: Self-Consistency模式 — 多次采样投票
@@ -552,11 +649,17 @@ def precision_generate(question: str, docs: list[GradedDocument],
             "strategy_a": strategy_a,
             "strategy_b": strategy_b,
         }
-        history.append(f"Self-Consistency A: {sc_result_a['consistency']:.2f}一致性, {sc_result_a['total_samples']}次采样")
-        history.append(f"Self-Consistency B: {sc_result_b['consistency']:.2f}一致性, {sc_result_b['total_samples']}次采样")
+        history.append(
+            f"Self-Consistency A: {sc_result_a['consistency']:.2f}一致性, {sc_result_a['total_samples']}次采样"
+        )
+        history.append(
+            f"Self-Consistency B: {sc_result_b['consistency']:.2f}一致性, {sc_result_b['total_samples']}次采样"
+        )
     else:
         # 标准双Agent模式
-        dual_result = dual_generate(question, docs, model_a, model_b, strategy_a, strategy_b)
+        dual_result = dual_generate(
+            question, docs, model_a, model_b, strategy_a, strategy_b
+        )
         answer_a = dual_result["answer_a"]
         answer_b = dual_result["answer_b"]
 
@@ -568,11 +671,15 @@ def precision_generate(question: str, docs: list[GradedDocument],
     if fast_mode:
         # 极速模式：本地启发式检测，零延迟
         comparison = _local_conflict_check(question, answer_a, answer_b)
-        history.append(f"本地检测(0ms): {comparison['verdict']} → {comparison['recommendation']}")
+        history.append(
+            f"本地检测(0ms): {comparison['verdict']} → {comparison['recommendation']}"
+        )
     else:
         # 标准模式：LLM对比
         comparison = compare_answers(question, answer_a, answer_b, docs, compare_model)
-        history.append(f"LLM对比({compare_model}): {comparison['verdict']} → {comparison['recommendation']}")
+        history.append(
+            f"LLM对比({compare_model}): {comparison['verdict']} → {comparison['recommendation']}"
+        )
 
     verdict = comparison["verdict"]
     conflict_points = comparison["conflict_points"]
@@ -622,10 +729,18 @@ def precision_generate(question: str, docs: list[GradedDocument],
                     if d.get("doc_id") not in existing_ids:
                         combined_docs.append(d)
                         existing_ids.add(d.get("doc_id"))
-                final_answer = arbitrate_answer(question, answer_a, answer_b,
-                                                 conflict_points, combined_docs, compare_model)
+                final_answer = arbitrate_answer(
+                    question,
+                    answer_a,
+                    answer_b,
+                    conflict_points,
+                    combined_docs,
+                    compare_model,
+                )
                 re_searched = True
-                history.append(f"重新检索{len(new_docs)}篇，仲裁生成{len(final_answer)}字")
+                history.append(
+                    f"重新检索{len(new_docs)}篇，仲裁生成{len(final_answer)}字"
+                )
                 docs = combined_docs
             else:
                 final_answer = answer_a
@@ -644,11 +759,13 @@ def precision_generate(question: str, docs: list[GradedDocument],
         source = doc.get("source", "")
         page = doc.get("page", 0)
         if source and (source in final_answer or f"第{page}块" in final_answer):
-            citations.append(Citation(
-                text=doc.get("content", doc.get("text", ""))[:200],
-                source=source,
-                page=page,
-            ))
+            citations.append(
+                Citation(
+                    text=doc.get("content", doc.get("text", ""))[:200],
+                    source=source,
+                    page=page,
+                )
+            )
 
     elapsed = round(time.time() - t0, 2)
     history.append(f"总耗时: {elapsed}s")

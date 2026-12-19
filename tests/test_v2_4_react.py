@@ -107,7 +107,11 @@ def test_get_llm_with_fallback_returns_none():
     importlib.reload(src.config)
 
     llm = src.config.get_llm_with_fallback()
-    # 没有任何LLM时应该返回None或降级到Ollama
+    # 没有任何 API Key 且 LLM_BACKEND=none 时，只允许返回 None 或本地 Ollama 实例
+    if llm is not None:
+        assert "ollama" in type(llm).__name__.lower(), (
+            f"Expected None or ChatOllama fallback, got {type(llm).__name__}"
+        )
     print(f"  Result: {type(llm).__name__ if llm else 'None'}")
     print("  PASS\n")
 

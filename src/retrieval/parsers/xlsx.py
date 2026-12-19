@@ -6,6 +6,7 @@
 必须 ``read_only=True``（流式读取，避免整表载入内存）
 + ``data_only=True``（取公式计算结果而非公式串）。
 """
+
 from __future__ import annotations
 
 import logging
@@ -51,23 +52,36 @@ def parse(path: Path) -> list[ParsedBlock]:
                         continue  # 空行跳过
                     lines.append("| " + " | ".join(cells) + " |")
             except Exception as exc:  # noqa: BLE001 - 坏 sheet 不影响整个工作簿
-                log.warning("xlsx sheet %r 解析失败，跳过: %s (%s: %s)",
-                            sheet_name, p, type(exc).__name__, exc)
+                log.warning(
+                    "xlsx sheet %r 解析失败，跳过: %s (%s: %s)",
+                    sheet_name,
+                    p,
+                    type(exc).__name__,
+                    exc,
+                )
                 continue
 
             if not lines:
                 continue
             if truncated:
-                log.warning("xlsx sheet %r 超过 %s 行上限，已截断: %s",
-                            sheet_name, MAX_ROWS_PER_SHEET, p)
-                lines.append(f"[解析截断] 该表超过 {MAX_ROWS_PER_SHEET} 行，仅索引前段。")
+                log.warning(
+                    "xlsx sheet %r 超过 %s 行上限，已截断: %s",
+                    sheet_name,
+                    MAX_ROWS_PER_SHEET,
+                    p,
+                )
+                lines.append(
+                    f"[解析截断] 该表超过 {MAX_ROWS_PER_SHEET} 行，仅索引前段。"
+                )
 
-            blocks.append({
-                "text": f"# {sheet_name}\n" + "\n".join(lines),
-                "file_page": s_idx,
-                "section": sheet_name,
-                "ext": ".xlsx",
-            })
+            blocks.append(
+                {
+                    "text": f"# {sheet_name}\n" + "\n".join(lines),
+                    "file_page": s_idx,
+                    "section": sheet_name,
+                    "ext": ".xlsx",
+                }
+            )
     finally:
         try:
             wb.close()  # read_only 模式必须显式关闭，否则句柄泄漏

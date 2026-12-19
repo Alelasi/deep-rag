@@ -17,6 +17,7 @@ DeepRAG 守卫逻辑（从 god-module src/graph.py 抽出）
 设计原则：**所有守卫都必须是非破坏性的**——捕获异常时返回原 result 而不是抛错。
 守卫本身出故障，最多是"没拦住"，绝不能变成"把正常结果搞坏"。
 """
+
 import logging
 
 log = logging.getLogger("deeprag")
@@ -35,7 +36,10 @@ def _auto_route_collection(question: str, collection_name: str) -> tuple[str, li
     notes = []
     try:
         from src.retrieval.collection_router import collection_conflicts_with_query
-        conflict, msg, suggested = collection_conflicts_with_query(question, collection_name or "")
+
+        conflict, msg, suggested = collection_conflicts_with_query(
+            question, collection_name or ""
+        )
         if conflict and suggested and suggested != collection_name:
             notes.append(f"[router] 自动换库 {collection_name} → {suggested}（{msg}）")
             log.warning(notes[-1])
@@ -57,6 +61,7 @@ def _guard_domain_mismatch(question: str, result: dict) -> dict:
     """
     try:
         from src.retrieval.collection_router import docs_match_query_domain
+
         docs = result.get("graded_docs") or result.get("retrieved_docs") or []
         # 只取 relevant
         # 注意这里的 `or docs` 兜底：如果所有文档都在评分阶段被判为 irrelevant，
@@ -64,8 +69,10 @@ def _guard_domain_mismatch(question: str, result: dict) -> dict:
         # 无结果和结果不沾边是两回事。退回全量 docs 交给 docs_match_query_domain
         # 自己判断，避免把"没检索到"误报成"答非所问"。
         rel = [
-            d for d in docs
-            if (d.get("grade") if isinstance(d, dict) else None) in (None, "relevant", "ambiguous")
+            d
+            for d in docs
+            if (d.get("grade") if isinstance(d, dict) else None)
+            in (None, "relevant", "ambiguous")
         ] or docs
         if docs_match_query_domain(question, rel, min_hits=1):
             return result
@@ -93,7 +100,9 @@ def _guard_domain_mismatch(question: str, result: dict) -> dict:
     return result
 
 
-def _format_today_news_answer(question: str, real: list, day_str: str) -> tuple[str, list]:
+def _format_today_news_answer(
+    question: str, real: list, day_str: str
+) -> tuple[str, list]:
     """用今日条目生成可核对的结构化答案（日期写死在正文里）。"""
     bullets = []
     citations = []
@@ -102,10 +111,15 @@ def _format_today_news_answer(question: str, real: list, day_str: str) -> tuple[
         title = (meta.get("title") or "").strip() or (wr.get("content") or "")[:60]
         when = (meta.get("date") or "").strip() or day_str
         src = (wr.get("source") or "").strip()
-        snip = (meta.get("snippet") or wr.get("content") or "").strip().replace("\n", " ")
+        snip = (
+            (meta.get("snippet") or wr.get("content") or "").strip().replace("\n", " ")
+        )
         if len(snip) > 120:
             snip = snip[:120] + "…"
-        bullets.append(f"{i}. **[{when}]** {title}" + (f" — {snip}" if snip and snip != title else ""))
+        bullets.append(
+            f"{i}. **[{when}]** {title}"
+            + (f" — {snip}" if snip and snip != title else "")
+        )
         citations.append({"id": i, "source": src, "title": title, "date": when})
 
     head = (
@@ -134,15 +148,16 @@ def _query_realtime_web(
     防止「今日新闻」命中本地工作日志，也防止用旧闻冒充今日。
     """
     import time as _time
-    from src.retrieval.web_fallback import (
-        web_search_fallback,
-        web_search_today_news,
-        filter_today_results,
-        today_cn,
-    )
-    from src.pipeline_routing import filter_real_web_results
+
     from src.agents.generator import generate_answer, generate_direct_answer
     from src.agents.query_analyzer import make_refuse_answer
+    from src.pipeline_routing import filter_real_web_results
+    from src.retrieval.web_fallback import (
+        filter_today_results,
+        today_cn,
+        web_search_fallback,
+        web_search_today_news,
+    )
 
     t0 = _time.time()
     day = today_cn()
@@ -157,7 +172,12 @@ def _query_realtime_web(
     # 再花时间调通用引擎的收益不大。
     results = web_search_today_news(question, max_results=12) or []
     if len(results) < 3:
-        extra = web_search_fallback(question, max_results=15, engine="auto", today_only=True) or []
+        extra = (
+            web_search_fallback(
+                question, max_results=15, engine="auto", today_only=True
+            )
+            or []
+        )
         seen = {(r.get("source") or "") for r in results}
         for e in extra:
             k = e.get("source") or ""
@@ -169,7 +189,9 @@ def _query_realtime_web(
     # allow_missing_date=False 是这套逻辑的关键——没有可确认日期的条目一律丢，
     # 因为"用旧闻冒充今日"比"今天没搜到"严重得多。
     # used_mock 记录"有原始结果但全是假的"这种情况，用于对外如实说明。
-    real = filter_today_results(filter_real_web_results(results), day=day, allow_missing_date=False)
+    real = filter_today_results(
+        filter_real_web_results(results), day=day, allow_missing_date=False
+    )
     used_mock = bool(results) and not real
 
     if not real:
@@ -241,7 +263,9 @@ def _query_realtime_web(
         )
         llm_ans = (gen.get("answer") or "").strip()
         # 若 LLM 答了但未提今日日期，拼接结构化列表更稳
-        if llm_ans and (day_str in llm_ans or "今日" in llm_ans or day_str[:4] in llm_ans):
+        if llm_ans and (
+            day_str in llm_ans or "今日" in llm_ans or day_str[:4] in llm_ans
+        ):
             # 保留 LLM 总览 + 强制附今日条目表
             answer = (
                 llm_ans
@@ -256,7 +280,9 @@ def _query_realtime_web(
             citations = gen.get("citations") or list_cites
         elif llm_ans:
             answer = list_answer
-            notes.append("[v2.9.3] llm answer lacked today marker — use structured list")
+            notes.append(
+                "[v2.9.3] llm answer lacked today marker — use structured list"
+            )
     except Exception as e:
         log.warning("realtime generate failed: %s, use structured list", e)
         notes.append(f"[v2.9.3] generate failed → list: {e}")
@@ -269,7 +295,14 @@ def _query_realtime_web(
     # 误判的后果是答案变保守，可以接受。
     bad_local = any(
         w in (answer or "")
-        for w in ("工作日志", "1500行", "v2.4", "心理计算器", "交叉验证UI", "docs/工作日志")
+        for w in (
+            "工作日志",
+            "1500行",
+            "v2.4",
+            "心理计算器",
+            "交叉验证UI",
+            "docs/工作日志",
+        )
     )
     if bad_local:
         answer, citations = list_answer, list_cites
@@ -287,7 +320,8 @@ def _query_realtime_web(
         "used_web_fallback": True,
         "used_mock_web": False,
         "web_results": real,
-        "history": notes + [f"realtime today docs={len(real)} day={day_str} ({_time.time()-t0:.1f}s)"],
+        "history": notes
+        + [f"realtime today docs={len(real)} day={day_str} ({_time.time()-t0:.1f}s)"],
         "current_step": "done",
         "hallucination_score": 0.15,
         "fact_check_passed": True,
@@ -315,7 +349,7 @@ def _ensure_answer_or_refuse(question: str, result: dict) -> dict:
         2. 已有非空答案 → 原样放行
         3. 答案为空 → 按有无相关文档给不同的拒答理由
     """
-    from src.agents.query_analyzer import make_refuse_answer, is_unanswerable_query
+    from src.agents.query_analyzer import is_unanswerable_query, make_refuse_answer
 
     ans = (result.get("answer") or "").strip()
     rel = int(result.get("relevant_count") or 0)

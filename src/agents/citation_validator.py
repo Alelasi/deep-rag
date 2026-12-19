@@ -6,8 +6,9 @@ Forced Citation 后置验证：
 - 检查引用编号是否有效（对应实际文档）
 - 返回验证结果（有效引用/未引用断言/无效引用/引用率）
 """
-import re
+
 import logging
+import re
 from dataclasses import dataclass, field
 
 log = logging.getLogger("deeprag")
@@ -16,12 +17,13 @@ log = logging.getLogger("deeprag")
 @dataclass
 class CitationValidation:
     """引用验证结果"""
-    valid_citations: list[str] = field(default_factory=list)    # 有效引用编号
-    orphan_claims: list[str] = field(default_factory=list)      # 未引用断言
-    invalid_refs: list[str] = field(default_factory=list)       # 无效引用（编号越界）
-    citation_rate: float = 0.0                                  # 引用率 = 有引用句子/总句子
-    total_sentences: int = 0                                    # 总断言句子数
-    total_cited: int = 0                                        # 有引用的句子数
+
+    valid_citations: list[str] = field(default_factory=list)  # 有效引用编号
+    orphan_claims: list[str] = field(default_factory=list)  # 未引用断言
+    invalid_refs: list[str] = field(default_factory=list)  # 无效引用（编号越界）
+    citation_rate: float = 0.0  # 引用率 = 有引用句子/总句子
+    total_sentences: int = 0  # 总断言句子数
+    total_cited: int = 0  # 有引用的句子数
 
     def to_dict(self) -> dict:
         return {
@@ -46,9 +48,20 @@ class CitationValidator:
 
     # 过渡/总结性句子关键词（不需要引用）
     TRANSITION_WORDS = {
-        "综上", "总之", "因此", "所以", "总结", "总的来说",
-        "需要注意的是", "值得注意", "简而言之", "换言之",
-        "In summary", "Therefore", "Thus", "Hence",
+        "综上",
+        "总之",
+        "因此",
+        "所以",
+        "总结",
+        "总的来说",
+        "需要注意的是",
+        "值得注意",
+        "简而言之",
+        "换言之",
+        "In summary",
+        "Therefore",
+        "Thus",
+        "Hence",
     }
 
     def validate(self, answer: str, num_docs: int) -> CitationValidation:
@@ -65,7 +78,7 @@ class CitationValidator:
             return CitationValidation()
 
         # 1. 按句子分割答案
-        sentences = re.split(r'[。！？\n.]', answer)
+        sentences = re.split(r"[。！？\n.]", answer)
         sentences = [s.strip() for s in sentences if len(s.strip()) > 10]
 
         if not sentences:
@@ -78,7 +91,7 @@ class CitationValidator:
 
         for sent in sentences:
             # 2. 提取每句的引用标记 [N]
-            refs = re.findall(r'\[(\d+)\]', sent)
+            refs = re.findall(r"\[(\d+)\]", sent)
 
             if not refs:
                 # 3. 无引用标记的句子 — 判断是否为过渡句
@@ -86,7 +99,7 @@ class CitationValidator:
                 if not is_transition:
                     # 检查是否为纯事实性断言（包含具体信息）
                     # 排除纯格式化文本（如 "---", "## 标题" 等）
-                    if not sent.startswith('#') and not sent.startswith('---'):
+                    if not sent.startswith("#") and not sent.startswith("---"):
                         orphan_claims.append(sent[:80])
             else:
                 total_cited += 1
@@ -130,6 +143,7 @@ class CitationValidator:
 
 # 全局单例
 _validator_instance: CitationValidator = None
+
 
 def get_validator() -> CitationValidator:
     """获取全局验证器实例"""

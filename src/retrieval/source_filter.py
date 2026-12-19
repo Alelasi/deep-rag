@@ -4,6 +4,7 @@
 - chat_history.json（历史错误答案被再次检索）
 - 构建/缓存/日志类文件
 """
+
 from __future__ import annotations
 
 from typing import Any, List
@@ -78,7 +79,9 @@ def prefer_exact_type_stack(question: str, docs: List[Any]) -> List[Any]:
     for d in docs:
         content = d.get("content") if isinstance(d, dict) else getattr(d, "content", "")
         content = content or ""
-        if pat.search(content) or (code in content and "Ni-Te-Fi-Se" in content and code == "INTJ"):
+        if pat.search(content) or (
+            code in content and "Ni-Te-Fi-Se" in content and code == "INTJ"
+        ):
             hit.append(d)
         else:
             rest.append(d)
@@ -110,7 +113,9 @@ def is_bibliography_chunk(content: str, heading_path: str = "") -> bool:
         return False
     entry_hits = 0
     for ln in lines[:12]:
-        if re.match(_BIB_ENTRY_LINE_RE, ln) and re.search(_BIB_YEAR_OR_DOI_RE, ln, re.I):
+        if re.match(_BIB_ENTRY_LINE_RE, ln) and re.search(
+            _BIB_YEAR_OR_DOI_RE, ln, re.I
+        ):
             entry_hits += 1
     return entry_hits >= 3
 
@@ -132,7 +137,11 @@ def apply_source_diversification(
     ranked: list[tuple[int, float, dict]] = []
     any_bib = False
     for idx, raw in enumerate(docs):
-        doc = dict(raw) if isinstance(raw, dict) else {"content": getattr(raw, "content", ""), "source": source_of(raw)}
+        doc = (
+            dict(raw)
+            if isinstance(raw, dict)
+            else {"content": getattr(raw, "content", ""), "source": source_of(raw)}
+        )
         meta = dict(doc.get("metadata") or {})
         content = str(doc.get("content") or doc.get("text") or "")
         heading_path = str(meta.get("heading_path") or doc.get("heading_path") or "")
@@ -140,7 +149,11 @@ def apply_source_diversification(
         base_score = float(
             meta.get("rrf_score")
             if meta.get("rrf_score") is not None
-            else (doc.get("relevance_score") if doc.get("relevance_score") is not None else (meta.get("vector_score") or doc.get("score") or 0.0))
+            else (
+                doc.get("relevance_score")
+                if doc.get("relevance_score") is not None
+                else (meta.get("vector_score") or doc.get("score") or 0.0)
+            )
         )
         if is_bibliography_chunk(content, heading_path):
             any_bib = True
@@ -148,7 +161,9 @@ def apply_source_diversification(
             meta["bib_penalty"] = bib_penalty
             eff_score = base_score - bib_penalty
             if meta.get("rrf_score") is not None:
-                meta["rrf_score"] = round(max(0.0, float(meta["rrf_score"]) - bib_penalty), 6)
+                meta["rrf_score"] = round(
+                    max(0.0, float(meta["rrf_score"]) - bib_penalty), 6
+                )
         else:
             eff_score = base_score
 
@@ -187,4 +202,3 @@ def apply_source_diversification(
         kept.append(d)
 
     return kept
-

@@ -9,13 +9,13 @@ L1 分四类（知识查询 / 实时查询 / 混合 / 拒答），L2 在一级�
    对外说数字一律以实测为准，不要说 90%。
 """
 
-import re
-import httpx
 import json
-from typing import Dict, List, Tuple, Optional
+import re
 from dataclasses import dataclass
 from enum import Enum
+from typing import Dict, List, Optional, Tuple
 
+import httpx
 
 try:
     from src.logging_config import get_logger
@@ -31,10 +31,13 @@ except Exception:
         """
         return logging.getLogger(n)
 
+
 logger = get_logger(__name__)
+
 
 class IntentL1(Enum):
     """一级意图"""
+
     KNOWLEDGE_QUERY = "知识查询"
     REALTIME_QUERY = "实时查询"
     MIXED_QUERY = "知识查询+实时查询"
@@ -43,6 +46,7 @@ class IntentL1(Enum):
 
 class IntentL2(Enum):
     """二级意图"""
+
     # 知识查询
     CONCEPT = "概念解释"
     API_USAGE = "API用法"
@@ -68,6 +72,7 @@ class IntentL2(Enum):
 @dataclass
 class IntentResult:
     """意图识别结果"""
+
     intent_l1: IntentL1
     intent_l2: IntentL2
     confidence: float
@@ -94,43 +99,89 @@ class IntentClassifier:
         # 规则：一级意图关键词（优化后）
         self.l1_keywords = {
             IntentL1.KNOWLEDGE_QUERY: [
-                "是什么", "怎么用", "如何", "怎样", "区别", "对比",
-                "实现", "设计", "原理", "为什么", "有什么", "怎么做",
-                "怎么", "什么", "哪些", "能不能", "可以", "如何使用",
-                "怎么设置", "怎么配置", "怎么实现"
+                "是什么",
+                "怎么用",
+                "如何",
+                "怎样",
+                "区别",
+                "对比",
+                "实现",
+                "设计",
+                "原理",
+                "为什么",
+                "有什么",
+                "怎么做",
+                "怎么",
+                "什么",
+                "哪些",
+                "能不能",
+                "可以",
+                "如何使用",
+                "怎么设置",
+                "怎么配置",
+                "怎么实现",
             ],
             IntentL1.REALTIME_QUERY: [
-                "最新", "现在", "当前", "最近", "新版本", "版本号",
-                "issue", "#", "修了", "修复了", "更新了", "有没有更新"
+                "最新",
+                "现在",
+                "当前",
+                "最近",
+                "新版本",
+                "版本号",
+                "issue",
+                "#",
+                "修了",
+                "修复了",
+                "更新了",
+                "有没有更新",
             ],
-            IntentL1.REFUSAL: [
-                "训练gpt", "破解", "盗版", "写作业", "代写", "帮我写"
-            ]
+            IntentL1.REFUSAL: ["训练gpt", "破解", "盗版", "写作业", "代写", "帮我写"],
         }
 
         # 规则：二级意图关键词（优化后）
         self.l2_keywords = {
             # 知识查询
-            IntentL2.CONCEPT: ["是什么", "定义", "含义", "解释", "理解", "vs", "和...的区别"],
-            IntentL2.API_USAGE: [
-                "怎么用", "如何使用", "用法", "调用", "接口",
-                "怎么设置", "怎么配置", "怎么做", "如何集成", "如何配置"
+            IntentL2.CONCEPT: [
+                "是什么",
+                "定义",
+                "含义",
+                "解释",
+                "理解",
+                "vs",
+                "和...的区别",
             ],
-            IntentL2.CODE_EXAMPLE: ["示例", "例子", "demo", "完整代码", "sample", "完整示例"],
+            IntentL2.API_USAGE: [
+                "怎么用",
+                "如何使用",
+                "用法",
+                "调用",
+                "接口",
+                "怎么设置",
+                "怎么配置",
+                "怎么做",
+                "如何集成",
+                "如何配置",
+            ],
+            IntentL2.CODE_EXAMPLE: [
+                "示例",
+                "例子",
+                "demo",
+                "完整代码",
+                "sample",
+                "完整示例",
+            ],
             IntentL2.BEST_PRACTICE: ["最佳实践", "生产", "部署", "坑", "注意"],
             IntentL2.ERROR_DEBUG: ["报错", "错误", "失败", "不工作", "bug", "不生效"],
             IntentL2.VERSION_COMPARE: ["对比", "版本", "差异", "0.2", "0.3"],
             IntentL2.ARCHITECTURE: ["设计", "架构", "系统", "流程"],
             IntentL2.PERFORMANCE: ["优化", "提升", "加速", "慢", "性能", "速度"],
-
             # 实时查询
             IntentL2.LATEST_VERSION: ["最新版本", "版本号", "当前版本", "最新"],
             IntentL2.ISSUE_STATUS: ["issue", "#", "修了", "修复"],
             IntentL2.COMMUNITY: ["社区", "讨论", "有人", "大家"],
-
             # 引导/拒答
             IntentL2.OUT_OF_SCOPE: ["训练gpt", "破解", "盗版", "写作业"],
-            IntentL2.AMBIGUOUS: []
+            IntentL2.AMBIGUOUS: [],
         }
 
     def classify(self, query: str) -> IntentResult:
@@ -156,7 +207,7 @@ class IntentClassifier:
                 intent_l2=l2_intent,
                 confidence=confidence,
                 route_decision=route_decision,
-                reason=f"规则匹配: {l1_reason} | {l2_reason}"
+                reason=f"规则匹配: {l1_reason} | {l2_reason}",
             )
 
         # Step 3: 低置信度 → LLM 分类
@@ -168,7 +219,7 @@ class IntentClassifier:
                 intent_l2=llm_l2,
                 confidence=llm_confidence,
                 route_decision=route_decision,
-                reason=f"LLM分类（规则置信度低: {confidence:.2f}）"
+                reason=f"LLM分类（规则置信度低: {confidence:.2f}）",
             )
         except Exception as e:
             # LLM 失败，回退到规则结果
@@ -178,7 +229,7 @@ class IntentClassifier:
                 intent_l2=l2_intent,
                 confidence=confidence,
                 route_decision=route_decision,
-                reason=f"规则兜底（LLM失败: {str(e)}）"
+                reason=f"规则兜底（LLM失败: {str(e)}）",
             )
 
     def _llm_classify(self, query: str) -> Tuple[IntentL1, IntentL2, float]:
@@ -212,8 +263,8 @@ class IntentClassifier:
                     "model": "google/gemma-4-e2b",  # LM Studio加载的模型
                     "messages": [{"role": "user", "content": prompt}],
                     "max_tokens": 100,  # 增加token让模型有足够空间输出JSON
-                    "temperature": 0.1
-                }
+                    "temperature": 0.1,
+                },
             )
 
             if response.status_code != 200:
@@ -248,7 +299,7 @@ class IntentClassifier:
                 "知识查询": IntentL1.KNOWLEDGE_QUERY,
                 "实时查询": IntentL1.REALTIME_QUERY,
                 "知识查询+实时查询": IntentL1.MIXED_QUERY,
-                "引导/拒答": IntentL1.REFUSAL
+                "引导/拒答": IntentL1.REFUSAL,
             }
 
             l2_map = {
@@ -266,7 +317,7 @@ class IntentClassifier:
                 "社区讨论": IntentL2.COMMUNITY,
                 "文档更新": IntentL2.DOC_UPDATE,
                 "超出范围": IntentL2.OUT_OF_SCOPE,
-                "歧义澄清": IntentL2.AMBIGUOUS
+                "歧义澄清": IntentL2.AMBIGUOUS,
             }
 
             l1 = l1_map.get(l1_str, IntentL1.KNOWLEDGE_QUERY)
@@ -287,8 +338,12 @@ class IntentClassifier:
                 return IntentL1.REFUSAL, 0.95, f"包含拒答关键词: {kw}"
 
         # 检查是否同时包含知识查询和实时查询关键词
-        kb_matches = [kw for kw in self.l1_keywords[IntentL1.KNOWLEDGE_QUERY] if kw in query]
-        realtime_matches = [kw for kw in self.l1_keywords[IntentL1.REALTIME_QUERY] if kw in query]
+        kb_matches = [
+            kw for kw in self.l1_keywords[IntentL1.KNOWLEDGE_QUERY] if kw in query
+        ]
+        realtime_matches = [
+            kw for kw in self.l1_keywords[IntentL1.REALTIME_QUERY] if kw in query
+        ]
 
         has_kb = len(kb_matches) > 0
         has_realtime = len(realtime_matches) > 0
@@ -311,7 +366,9 @@ class IntentClassifier:
 
         return IntentL1.KNOWLEDGE_QUERY, 0.5, "默认分类（无明显关键词）"
 
-    def _rule_based_l2(self, query: str, l1_intent: IntentL1) -> Tuple[IntentL2, float, str]:
+    def _rule_based_l2(
+        self, query: str, l1_intent: IntentL1
+    ) -> Tuple[IntentL2, float, str]:
         """规则层：二级意图识别（优化版）"""
         query_lower = query.lower()
 
@@ -333,7 +390,7 @@ class IntentClassifier:
                 IntentL2.ISSUE_STATUS,
                 IntentL2.COMMUNITY,
                 IntentL2.PACKAGE_DEP,
-                IntentL2.DOC_UPDATE
+                IntentL2.DOC_UPDATE,
             ]
         elif l1_intent == IntentL1.REFUSAL:
             candidates_priority = [IntentL2.OUT_OF_SCOPE, IntentL2.AMBIGUOUS]

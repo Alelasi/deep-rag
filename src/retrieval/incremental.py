@@ -11,6 +11,7 @@
 写保护的意义：线上 ``proj_*`` 集合合计 7.3GB，误删/误覆盖不可逆。
 ``ALLOW_WRITE_PROJ=true`` 是唯一开闸方式。
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -46,12 +47,12 @@ _MAX_SCROLL_PAGES = 100_000
 class IndexStats:
     """一次索引运行的统计结果。"""
 
-    added: int = 0      # 新文件产生的块数
-    updated: int = 0    # 内容变化文件重新写入的块数
-    skipped: int = 0    # 因指纹未变而跳过的块数
-    deleted: int = 0    # 清理掉的孤儿块 / 已删文件块数
-    files: int = 0      # 扫描到的文件数
-    errors: int = 0     # 解析或写入失败的文件数
+    added: int = 0  # 新文件产生的块数
+    updated: int = 0  # 内容变化文件重新写入的块数
+    skipped: int = 0  # 因指纹未变而跳过的块数
+    deleted: int = 0  # 清理掉的孤儿块 / 已删文件块数
+    files: int = 0  # 扫描到的文件数
+    errors: int = 0  # 解析或写入失败的文件数
 
     def as_dict(self) -> dict:
         """转普通 dict，便于日志与 API 返回。"""
@@ -130,8 +131,12 @@ def scan_existing(qdrant_client, collection_name: str) -> dict[str, dict]:
                 with_vectors=False,
             )
         except Exception as exc:  # noqa: BLE001 - 集合不存在/网络抖动 → 视为空存量
-            log.warning("扫描集合 %s 失败，按空存量处理 (%s: %s)",
-                        collection_name, type(exc).__name__, exc)
+            log.warning(
+                "扫描集合 %s 失败，按空存量处理 (%s: %s)",
+                collection_name,
+                type(exc).__name__,
+                exc,
+            )
             return result
 
         for point in points or []:
@@ -177,11 +182,16 @@ def scan_existing(qdrant_client, collection_name: str) -> dict[str, dict]:
         if offset is None or not points:
             break
         if pages >= _MAX_SCROLL_PAGES:
-            log.warning("扫描集合 %s 达到分页上限 %s，提前结束",
-                        collection_name, _MAX_SCROLL_PAGES)
+            log.warning(
+                "扫描集合 %s 达到分页上限 %s，提前结束",
+                collection_name,
+                _MAX_SCROLL_PAGES,
+            )
             break
 
-    log.info("扫描集合 %s 完成：%s 个 source，%s 页", collection_name, len(result), pages)
+    log.info(
+        "扫描集合 %s 完成：%s 个 source，%s 页", collection_name, len(result), pages
+    )
     return result
 
 
@@ -196,13 +206,16 @@ def is_write_protected(collection_name: str) -> bool:
         return False
     try:
         from src import config
+
         allow = bool(getattr(config, "ALLOW_WRITE_PROJ", False))
     except Exception:  # noqa: BLE001 - 拿不到配置时保持保护
         allow = False
     return not allow
 
 
-def plan_orphan_deletions(source: str, new_chunk_count: int, existing: dict) -> list[str]:
+def plan_orphan_deletions(
+    source: str, new_chunk_count: int, existing: dict
+) -> list[str]:
     """规划「文件改短」后残留的孤儿块。
 
     文件从 10 块变成 6 块时，chunk_index 6~9 的旧块不会被 upsert 覆盖，

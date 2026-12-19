@@ -7,10 +7,10 @@ DeepRAG 全局检索器缓存（从 god-module src/graph.py 抽出）。
 
 所有模块级缓存只在此处定义一份，并用 threading.Lock 保护，避免并发重建。
 """
-import threading
-from typing import Optional
 
 import logging
+import threading
+from typing import Optional
 
 from src.config import (
     ENABLE_AGENTIC_RAG,
@@ -18,8 +18,8 @@ from src.config import (
     SELF_RAG_MAX_REGENERATE,
     USE_LLM_PIPELINE_NODES,
 )
-from src.retrieval.indexer import Indexer
 from src.retrieval.hybrid import HybridRetriever  # 主 Hybrid：HybridRetriever(indexer)
+from src.retrieval.indexer import Indexer
 
 log = logging.getLogger("deeprag")
 
@@ -29,8 +29,9 @@ from src.config import VECTOR_DB as _VECTOR_DB_CFG
 
 _QDRANT_IMPORT_ERROR = None
 try:
-    from src.retrieval.qdrant_indexer import QdrantIndexer, get_qdrant_indexer
     from src.retrieval.qdrant_hybrid import QdrantHybridRetriever
+    from src.retrieval.qdrant_indexer import QdrantIndexer, get_qdrant_indexer
+
     _QDRANT_IMPORT_OK = True
 except Exception as e:  # noqa: BLE001 — 需要看到真实失败原因
     _QDRANT_IMPORT_OK = False
@@ -107,8 +108,8 @@ def get_agentic_retriever(collection_name: str):
         if collection_name in _agentic_retrievers:
             return _agentic_retrievers[collection_name]
 
+    from src.retrieval.agent_router import AgenticRetriever, LLMRouter, RuleBasedRouter
     from src.retrieval.agentic_tools import create_toolbox
-    from src.retrieval.agent_router import RuleBasedRouter, LLMRouter, AgenticRetriever
 
     indexer = get_indexer(collection_name)
     hybrid = QdrantHybridRetriever(indexer) if USE_QDRANT else HybridRetriever(indexer)
@@ -116,6 +117,7 @@ def get_agentic_retriever(collection_name: str):
 
     # 路由器选择：尝试获取LLM，有则用LLMRouter（智能路由），无则用规则路由
     from src.config import AGENTIC_ROUTER, get_llm_with_fallback
+
     llm = None
     if AGENTIC_ROUTER == "llm":
         llm = get_llm_with_fallback()
@@ -159,7 +161,10 @@ def _peek_cached_bm25(collection_name: str):
         cache_path = _cache._bm25_cache_path(collection_name)
         data = _cache._load_disk_pickle(cache_path)
         if isinstance(data, dict):
-            if _time.time() - data["timestamp"] < _cache._CACHE_TTL * _cache._DISK_TTL_MULTIPLIER:
+            if (
+                _time.time() - data["timestamp"]
+                < _cache._CACHE_TTL * _cache._DISK_TTL_MULTIPLIER
+            ):
                 # 写回内存：11 万块的 BM25 缓存约 230MB，每次请求都从磁盘反序列化
                 # 会让搜索白白多花十几秒
                 with _cache._cache_lock:
@@ -269,8 +274,8 @@ def get_enhanced_retriever(collection_name: str):
             "injected" if _bm25 is not None else "pending(lazy)",
         )
     else:
+        from src.config import DEVICE, EMBEDDING_MODEL
         from src.retrieval.unified_retriever import UnifiedRetriever
-        from src.config import EMBEDDING_MODEL, DEVICE
 
         base_retriever = UnifiedRetriever(
             collection_name=collection_name,
@@ -280,16 +285,18 @@ def get_enhanced_retriever(collection_name: str):
             enable_hallucination_detection=True,
             similarity_threshold=0.5,
         )
-        log.info(f"[Enhanced Retriever] base=Chroma UnifiedRetriever for {collection_name}")
+        log.info(
+            f"[Enhanced Retriever] base=Chroma UnifiedRetriever for {collection_name}"
+        )
 
     # 创建增强检索器
     enhanced = EnhancedKnowledgeRetrieval(
         base_retriever=base_retriever,
-        enable_validation=True,      # 问题拒识
-        enable_multipath=True,       # 多路推理
-        enable_reranking=True,       # 重排序
-        enable_web_fallback=False,   # Web兜底（暂时禁用，使用原有的web_search节点）
-        similarity_threshold=0.5
+        enable_validation=True,  # 问题拒识
+        enable_multipath=True,  # 多路推理
+        enable_reranking=True,  # 重排序
+        enable_web_fallback=False,  # Web兜底（暂时禁用，使用原有的web_search节点）
+        similarity_threshold=0.5,
     )
 
     with _CACHE_LOCK:

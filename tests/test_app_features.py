@@ -27,7 +27,6 @@ def test_1_dedup_queue():
 
     if len(queue) == 2:
         print(f"✅ 通过 (2个唯一问题)")
-        return True
     else:
         print(f"❌ 失败 (期望2个，实际{len(queue)}个)")
         assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -57,8 +56,6 @@ def test_2_queue_select_deselect():
         print(f"❌ 全不选失败 (期望0，实际{n_selected})")
         assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
     print("✅ 通过")
-    return True
-
 def test_3_queue_delete():
     """测试3：队列删除"""
     print("[测试3] 队列删除...", end=" ")
@@ -73,7 +70,6 @@ def test_3_queue_delete():
 
     if len(queue) == 1 and queue[0]["text"] == "问题2":
         print("✅ 通过")
-        return True
     else:
         print(f"❌ 失败 (期望1个，实际{len(queue)}个)")
         assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -89,7 +85,6 @@ def test_4_queue_edit():
 
     if queue[0]["text"] == "修改后的问题":
         print("✅ 通过")
-        return True
     else:
         print(f"❌ 失败")
         assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -102,7 +97,6 @@ def test_5_qdrant_connection():
         count = retriever.count()
         if count > 0:
             print(f"✅ 通过 ({count} 篇文档)")
-            return True
         else:
             print(f"❌ 失败 (0 篇文档)")
             assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -138,7 +132,6 @@ def test_6_embedding_performance():
 
         if avg < 0.1:  # 平均小于100ms
             print(f"✅ 通过 (首次{first_load:.3f}s, 平均{avg:.3f}s)")
-            return True
         else:
             print(f"❌ 失败 (平均{avg:.3f}s > 0.1s)")
             assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -177,7 +170,6 @@ def test_7_llm_performance():
         limit = 40 if "flash" in (LLM_MODEL or "") else 10
         if avg < limit:
             print(f"✅ 通过 (平均{avg:.2f}s, 阈值{limit}s)")
-            return True
         else:
             print(f"❌ 失败 (平均{avg:.2f}s > {limit}s)")
             assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -219,7 +211,6 @@ def test_8_bm25_cache():
 
         if cached < first_build * 0.1:  # 缓存应该快10倍以上
             print(f"✅ 通过 (首次{first_build*1000:.2f}ms, 缓存{cached*1000:.3f}ms)")
-            return True
         else:
             print(f"❌ 失败 (首次{first_build*1000:.2f}ms, 缓存{cached*1000:.3f}ms)")
             assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -253,7 +244,6 @@ def test_9_doc_cache():
 
         if cached < first_fetch * 0.1:
             print(f"✅ 通过 (首次{first_fetch*1000:.2f}ms, 缓存{cached*1000:.3f}ms)")
-            return True
         else:
             # 原写法只打一句"❌ 失败"，看不出是哪个条件不满足、差多少
             print(f"❌ 失败 (缓存未快10倍: 首次{first_fetch*1000:.2f}ms, 缓存{cached*1000:.3f}ms)")
@@ -279,7 +269,6 @@ def test_10_vector_search():
 
         if len(results) == 3:
             print(f"✅ 通过 (返回{len(results)}条)")
-            return True
         else:
             print(f"❌ 失败 (返回{len(results)}条)")
             assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -309,7 +298,6 @@ def test_11_qdrant_restart():
 
         if count_before == count_after and count_after > 0:
             print(f"✅ 通过 (重启前{count_before}, 重启后{count_after})")
-            return True
         else:
             print(f"❌ 失败 (重启前{count_before}, 重启后{count_after})")
             assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -322,14 +310,12 @@ def test_11_qdrant_restart():
 def _safe(fn, name: str) -> bool:
     """跑一个检查并用布尔回报；断言失败不让脚本模式的汇总中断。
 
-    2026-09-24 加。背景：本文件的 11 个检查原本只 `return False`，
-    而 **pytest 丢弃返回值**——于是它们在被收集时"永远通过"，
-    哪怕屏幕上打的是「❌ 失败」。给失败路径补了 `assert False` 之后，
-    pytest 能正确判失败；这里再把断言翻回 False，
-    好让 `main()` 的汇总表照常往下走（脚本跑法行为不变）。
+    2026-09-24 加；2026-12-19 改为按是否抛 AssertionError 判真假，
+    使 pytest 用例无需 return True（避免 PytestReturnNotNoneWarning）。
     """
     try:
-        return bool(fn())
+        res = fn()
+        return True if res is None else bool(res)
     except AssertionError as e:
         print(f"    （{name} 断言失败：{e}）")
         return False

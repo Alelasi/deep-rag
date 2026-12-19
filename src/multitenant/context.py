@@ -31,6 +31,7 @@ with tenant_scope("acme"):
     resolve_collection_name("my_docs")        # -> "acme__my_docs"
 ```
 """
+
 import contextlib
 import logging
 import os
@@ -71,6 +72,7 @@ _MAX_ECHO_LENGTH = 32
 
 # ========== 2. 异常 ==========
 
+
 class InvalidTenantError(ValueError):
     """租户 ID 非法（格式不合规、含危险字符、超长等）时抛出。
 
@@ -80,6 +82,7 @@ class InvalidTenantError(ValueError):
 
 
 # ========== 3. 校验与归一化 ==========
+
 
 def _safe_echo(value: Any) -> str:
     """把任意输入转成可安全写进日志/异常消息的短字符串。
@@ -144,6 +147,7 @@ def validate_tenant_id(tenant_id: Any) -> str:
 
 # ========== 4. 租户上下文对象 ==========
 
+
 @dataclass(frozen=True)
 class TenantContext:
     """不可变的租户上下文。
@@ -153,6 +157,7 @@ class TenantContext:
         display_name: 展示名（可选，仅用于日志/UI，不参与命名映射）
         metadata: 附加元数据（可选，例如配额、地域等）
     """
+
     tenant_id: str
     display_name: Optional[str] = field(default=None)
     metadata: Optional[Mapping[str, Any]] = field(default=None)
@@ -230,6 +235,7 @@ def tenant_scope(tenant: Any) -> Iterator[TenantContext]:
 
 # ========== 6. 多租户开关 ==========
 
+
 def is_multitenant_enabled() -> bool:
     """多租户是否开启（读 MULTITENANT_ENABLED，默认关闭）。
 
@@ -243,6 +249,7 @@ def is_multitenant_enabled() -> bool:
 
 
 # ========== 7. collection 名映射 ==========
+
 
 def resolve_collection_name(base_name: str, tenant_id: Optional[str] = None) -> str:
     """把基础 collection 名解析成实际使用的（可能带租户前缀的）名字。
@@ -322,6 +329,7 @@ def parse_collection_name(name: str) -> Tuple[str, str]:
 
 
 # ========== 8. HTTP 头解析辅助 ==========
+
 
 def tenant_from_header(header_value: Optional[str]) -> TenantContext:
     """从 HTTP 头值解析租户上下文（供 FastAPI 中间件使用）。

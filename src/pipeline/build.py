@@ -10,16 +10,13 @@ DeepRAG 主 Pipeline — LangGraph 状态机节点与图构建（v2.3增强版�
 resolve_conflicts / get_enhanced_retriever / generate_answer）在对应节点内通过
 `from src.graph import X` 解析，以保证对 src.graph 的 patch 仍然生效。
 """
+
 import logging
 import time
 
-from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, StateGraph
 
-# 可观测性模块（v2.3新增）
-from src.observability.tracer import trace_node, performance_monitor
-
-from src.state import RAGState
 from src.config import (
     ENABLE_AGENTIC_RAG,
     ENABLE_SELF_RAG_LOOP,
@@ -27,31 +24,39 @@ from src.config import (
     USE_LLM_PIPELINE_NODES,
 )
 
+# 可观测性模块（v2.3新增）
+from src.observability.tracer import performance_monitor, trace_node
+from src.state import RAGState
+
 # 默认 offline 节点（零 Key 可跑）；USE_LLM_PIPELINE_NODES=true 时切换 LLM 版
 if USE_LLM_PIPELINE_NODES:
-    from src.agents.query_analyzer import analyze_query
+    from src.agents.conflict_resolver import resolve_conflicts
     from src.agents.doc_grader import grade_documents
     from src.agents.fact_checker import check_facts
-    from src.agents.conflict_resolver import resolve_conflicts
+    from src.agents.query_analyzer import analyze_query
+
     _PIPELINE_NODE_MODE = "llm"
 else:
-    from src.agents.query_analyzer import analyze_query_offline as analyze_query
+    from src.agents.conflict_resolver import (
+        resolve_conflicts_offline as resolve_conflicts,
+    )
     from src.agents.doc_grader import grade_documents_offline as grade_documents
     from src.agents.fact_checker import check_facts_offline as check_facts
-    from src.agents.conflict_resolver import resolve_conflicts_offline as resolve_conflicts
+    from src.agents.query_analyzer import analyze_query_offline as analyze_query
+
     _PIPELINE_NODE_MODE = "offline"
 
 from src.agents.doc_grader import check_confidence
-from src.retrieval.indexer import Indexer
-from src.retrieval.hybrid import HybridRetriever  # 主 Hybrid：HybridRetriever(indexer)
-from src.retrieval.web_fallback import web_search_fallback
 from src.pipeline.caches import (
     USE_QDRANT,
     QdrantHybridRetriever,
-    get_indexer,
-    get_agentic_retriever,
     _batch_get_all,
+    get_agentic_retriever,
+    get_indexer,
 )
+from src.retrieval.hybrid import HybridRetriever  # 主 Hybrid：HybridRetriever(indexer)
+from src.retrieval.indexer import Indexer
+from src.retrieval.web_fallback import web_search_fallback
 
 log = logging.getLogger("deeprag")
 
@@ -78,6 +83,7 @@ def _collect_fusion_paths(docs) -> list[str]:
 
 # === 路由函数 ===
 
+
 def route_after_grading(state: RAGState) -> str:
     """Corrective RAG 路由：委托 pipeline_routing（行为与历史一致）"""
     from src.pipeline_routing import route_after_grading as _route
@@ -87,8 +93,8 @@ def route_after_grading(state: RAGState) -> str:
 
 def route_after_fact_check(state: RAGState) -> str:
     """Self-RAG 路由：配置开环 或 校验失败时至少重生 1 次（防错答直接上屏）"""
-    from src.pipeline_routing import route_after_fact_check as _route
     from src.config import ENABLE_SELF_RAG_LOOP, SELF_RAG_MAX_REGENERATE
+    from src.pipeline_routing import route_after_fact_check as _route
 
     nxt = _route(state)
     # 质量兜底：即便默认关环，fact_check 失败也允许 1 次 regenerate
@@ -115,13 +121,16 @@ def route_after_fact_check(state: RAGState) -> str:
 
 # === 节点函数 ===
 
+
 @trace_node("analyze_query")
 def node_analyze_query(state: RAGState) -> dict:
     """1.查询分析+改写（v2.3：添加追踪）"""
     import time
+
     start_time = time.time()
 
-    from src.graph import analyze_query  # 兼容测试 mock.patch('src.graph.analyze_query')
+    # 兼容测试 mock.patch('src.graph.analyze_query')
+    from src.graph import analyze_query
 
     log.info(f"Analyzing query: {state['question'][:50]}")
     result = analyze_query(state["question"])
@@ -135,7 +144,8 @@ def node_analyze_query(state: RAGState) -> dict:
         "rewritten_query": result["rewritten_query"],
         "search_queries": result["search_queries"],
         "current_step": "query_analyzed",
-        "history": state.get("history", []) + [f"Query type: {result['question_type']}"],
+        "history": state.get("history", [])
+        + [f"Query type: {result['question_type']}"],
     }
 
 
@@ -149,25 +159,24 @@ def node_retrieve(state: RAGState) -> dict:
     3. Hybrid模式（v1.0基线）：BM25 + 向量检索
     """
     import time
+
     start_time = time.time()
 
-    from src.graph import get_enhanced_retriever  # 兼容测试 mock.patch('src.graph.get_enhanced_retriever')
+    from src.graph import (
+        get_enhanced_retriever,  # 兼容测试 mock.patch('src.graph.get_enhanced_retriever')
+    )
 
     query = state["rewritten_query"] or state["question"]
     log.info(f"Retrieving for: {query[:50]}")
 
     # 模式选择（从环境变量或配置读取，默认Enhanced）
     from src.config import RETRIEVAL_MODE
-    mode = getattr(RETRIEVAL_MODE, 'value', 'enhanced')  # enhanced / agentic / hybrid
+
+    mode = getattr(RETRIEVAL_MODE, "value", "enhanced")  # enhanced / agentic / hybrid
 
     # v2.9: 检索参数配置化（默认值 == 历史硬编码值，行为零变化）
     try:
-        from src.config import (
-            RETRIEVE_TOP_K,
-            HYDE_TOP_K,
-            RERANK_INPUT_K,
-            RERANK_TOP_K,
-        )
+        from src.config import HYDE_TOP_K, RERANK_INPUT_K, RERANK_TOP_K, RETRIEVE_TOP_K
     except ImportError:  # config 未提供时回落到历史字面量
         RETRIEVE_TOP_K, HYDE_TOP_K, RERANK_INPUT_K, RERANK_TOP_K = 15, 10, 8, 5
 
@@ -176,8 +185,10 @@ def node_retrieve(state: RAGState) -> dict:
         # v2.7: 使用缓存的BM25+文档检索
         try:
             from src.retrieval.bm25_retriever import BM25Retriever
-            from src.retrieval.hybrid_retriever import ParallelHybridRetriever as HybridRetriever
-            from src.retrieval.cache import get_cached_documents, get_cached_bm25
+            from src.retrieval.cache import get_cached_bm25, get_cached_documents
+            from src.retrieval.hybrid_retriever import (
+                ParallelHybridRetriever as HybridRetriever,
+            )
 
             indexer = get_indexer(state["collection_name"])
             col_name = state["collection_name"]
@@ -205,6 +216,7 @@ def node_retrieve(state: RAGState) -> dict:
                 保留是为了避免与调用方的 logger 命名冲突，不影响行为。
                 """
                 import logging as _logging
+
                 _log = _logging.getLogger("deeprag")
                 bm25_docs = []
 
@@ -212,6 +224,7 @@ def node_retrieve(state: RAGState) -> dict:
                     # Qdrant: 从检索器获取所有文档
                     try:
                         from qdrant_client.models import ScrollRequest
+
                         offset = None
                         while True:
                             pts, offset = indexer.retriever.client.scroll(
@@ -223,13 +236,15 @@ def node_retrieve(state: RAGState) -> dict:
                             )
                             for point in pts:
                                 payload = point.payload or {}
-                                bm25_docs.append({
-                                    "doc_id": payload.get("doc_id", str(point.id)),
-                                    "content": payload.get("content", ""),
-                                    "source": payload.get("source", ""),
-                                    "page": payload.get("page", 0),
-                                    "metadata": payload,
-                                })
+                                bm25_docs.append(
+                                    {
+                                        "doc_id": payload.get("doc_id", str(point.id)),
+                                        "content": payload.get("content", ""),
+                                        "source": payload.get("source", ""),
+                                        "page": payload.get("page", 0),
+                                        "metadata": payload,
+                                    }
+                                )
                             if offset is None:
                                 break
                     except Exception as e:
@@ -240,17 +255,29 @@ def node_retrieve(state: RAGState) -> dict:
                     for col in all_collections:
                         try:
                             col_data = _batch_get_all(col)
-                            for i, (doc_text, meta) in enumerate(zip(col_data.get("documents", []),
-                                                                      col_data.get("metadatas", []))):
-                                bm25_docs.append({
-                                    "doc_id": col_data.get("ids", [f"doc_{i}"])[i] if i < len(col_data.get("ids", [])) else f"doc_{i}",
-                                    "content": doc_text,
-                                    "source": meta.get("source", "unknown"),
-                                    "page": meta.get("page", 0),
-                                    "metadata": meta,
-                                })
+                            for i, (doc_text, meta) in enumerate(
+                                zip(
+                                    col_data.get("documents", []),
+                                    col_data.get("metadatas", []),
+                                )
+                            ):
+                                bm25_docs.append(
+                                    {
+                                        "doc_id": (
+                                            col_data.get("ids", [f"doc_{i}"])[i]
+                                            if i < len(col_data.get("ids", []))
+                                            else f"doc_{i}"
+                                        ),
+                                        "content": doc_text,
+                                        "source": meta.get("source", "unknown"),
+                                        "page": meta.get("page", 0),
+                                        "metadata": meta,
+                                    }
+                                )
                         except Exception as e:
-                            _log.warning(f"[Hybrid v2.7] 子集合 {col.name} 读取失败: {e}")
+                            _log.warning(
+                                f"[Hybrid v2.7] 子集合 {col.name} 读取失败: {e}"
+                            )
                 return bm25_docs
 
             bm25_docs = get_cached_documents(col_name, _fetch_docs)
@@ -262,7 +289,9 @@ def node_retrieve(state: RAGState) -> dict:
                     # v2.9 修复断链：查询进程的 indexer 从未跑过 index_directory()，
                     # 其 indexer.get_bm25() 恒为空 —— 不注入 bm25 会让"混合检索"
                     # 静默退化成纯向量单路（日志却仍打 BM25+Vector）。
-                    hybrid = QdrantHybridRetriever(indexer, bm25=bm25, bm25_docs=bm25_docs)
+                    hybrid = QdrantHybridRetriever(
+                        indexer, bm25=bm25, bm25_docs=bm25_docs
+                    )
                 else:
                     hybrid = HybridRetriever(bm25, indexer)
 
@@ -287,13 +316,15 @@ def node_retrieve(state: RAGState) -> dict:
                 if len(_paths) >= 2:
                     log.info(
                         "[Hybrid v2.9] fusion_paths=%s retrieved %d docs (cached)",
-                        _paths, len(docs),
+                        _paths,
+                        len(docs),
                     )
                 elif len(_paths) == 1:
                     log.warning(
                         "[Hybrid v2.9] 融合退化为单路 fusion_paths=%s retrieved %d docs "
                         "(另一路零召回，检索质量下降)",
-                        _paths, len(docs),
+                        _paths,
+                        len(docs),
                     )
                 else:
                     # 零结果，或检索器未上报 fusion_paths（如 Chroma 侧 ParallelHybridRetriever）
@@ -307,25 +338,32 @@ def node_retrieve(state: RAGState) -> dict:
                 result = retriever.retrieve(query, top_k=8, mode="enhanced")
                 docs = [
                     {
-                        "doc_id": doc.get("doc_id", f"{doc.get('source', 'unknown')}_{doc.get('page', 0)}"),
+                        "doc_id": doc.get(
+                            "doc_id",
+                            f"{doc.get('source', 'unknown')}_{doc.get('page', 0)}",
+                        ),
                         "content": doc.get("content", doc.get("text", "")),
                         "source": doc.get("source", "unknown"),
                         "page": doc.get("page", 0),
                         "metadata": doc.get("metadata", {}),
-                        "similarity": doc.get("similarity", 0.0)
+                        "similarity": doc.get("similarity", 0.0),
                     }
-                    for doc in result['results']
+                    for doc in result["results"]
                 ]
 
             # v2.6: Rerank精排（v2.8.2: 尊重 ENABLE_RERANKER 配置, v2.8.3: 减少输入到8篇加速CPU模式）
             if docs:
                 from src.config import ENABLE_RERANKER
+
                 if ENABLE_RERANKER:
                     try:
                         from src.retrieval.reranker import Reranker
+
                         reranker = Reranker()
                         # v2.8.3: 只送 RERANK_INPUT_K 篇给 reranker，避免CPU模式处理15篇太慢
-                        docs = reranker.rerank(query, docs[:RERANK_INPUT_K], top_k=RERANK_TOP_K)
+                        docs = reranker.rerank(
+                            query, docs[:RERANK_INPUT_K], top_k=RERANK_TOP_K
+                        )
                         # v2.9: 打出实际生效的 rerank 模式，降级到 none 时可见
                         _rr_mode = getattr(reranker, "active_mode", None) or "unknown"
                         if _rr_mode == "none":
@@ -335,7 +373,9 @@ def node_retrieve(state: RAGState) -> dict:
                             )
                         else:
                             log.info(
-                                "[Rerank v2.9] mode=%s reranked to %d docs", _rr_mode, len(docs)
+                                "[Rerank v2.9] mode=%s reranked to %d docs",
+                                _rr_mode,
+                                len(docs),
                             )
                     except Exception as e:
                         log.warning(
@@ -344,25 +384,31 @@ def node_retrieve(state: RAGState) -> dict:
                         docs = docs[:RERANK_TOP_K]
                 else:
                     docs = docs[:RERANK_TOP_K]
-                    log.info(f"[Hybrid v2.8.2] Reranker disabled, using top-{RERANK_TOP_K} from RRF")
+                    log.info(
+                        f"[Hybrid v2.8.2] Reranker disabled, using top-{RERANK_TOP_K} from RRF"
+                    )
 
             history_entry = f"Retrieved {len(docs)} docs (Hybrid+Rerank v2.6)"
 
         except ImportError as e:
-            log.warning(f"Hybrid modules not available: {e}, falling back to Enhanced v2.2")
+            log.warning(
+                f"Hybrid modules not available: {e}, falling back to Enhanced v2.2"
+            )
             # 降级到原有Enhanced检索
             retriever = get_enhanced_retriever(state["collection_name"])
             result = retriever.retrieve(query, top_k=8, mode="enhanced")
             docs = [
                 {
-                    "doc_id": doc.get("doc_id", f"{doc.get('source', 'unknown')}_{doc.get('page', 0)}"),
+                    "doc_id": doc.get(
+                        "doc_id", f"{doc.get('source', 'unknown')}_{doc.get('page', 0)}"
+                    ),
                     "content": doc.get("content", doc.get("text", "")),
                     "source": doc.get("source", "unknown"),
                     "page": doc.get("page", 0),
                     "metadata": doc.get("metadata", {}),
-                    "similarity": doc.get("similarity", 0.0)
+                    "similarity": doc.get("similarity", 0.0),
                 }
-                for doc in result['results']
+                for doc in result["results"]
             ]
             history_entry = f"Retrieved {len(docs)} docs (Enhanced v2.2 fallback)"
 
@@ -372,7 +418,9 @@ def node_retrieve(state: RAGState) -> dict:
         decision = retriever.retrieve_with_decision(query, top_k=8)
         docs = decision["documents"]
         chosen_tool = decision["tool"]
-        log.info(f"[Agentic v2.1] Router chose tool='{chosen_tool}', retrieved {len(docs)} docs")
+        log.info(
+            f"[Agentic v2.1] Router chose tool='{chosen_tool}', retrieved {len(docs)} docs"
+        )
         history_entry = f"Retrieved {len(docs)} docs via {chosen_tool} (Agentic v2.1)"
 
     # === 模式3：Hybrid检索（v1.0基线）===
@@ -383,11 +431,13 @@ def node_retrieve(state: RAGState) -> dict:
             # 查询进程的 indexer 从未跑过 index_directory()，indexer.get_bm25() 恒空，
             # 不注入会让"混合检索"静默退化成纯向量（历史 BUG，此处曾是漏网点）。
             from src.pipeline.caches import _peek_cached_bm25
+
             retriever = QdrantHybridRetriever(
                 indexer, bm25=_peek_cached_bm25(state["collection_name"])
             )
         else:
             from src.retrieval.hybrid import HybridRetriever
+
             retriever = HybridRetriever(indexer)
         try:
             from src.config import RETRIEVE_TOP_K as _BASE_TOP_K
@@ -395,7 +445,9 @@ def node_retrieve(state: RAGState) -> dict:
             _BASE_TOP_K = 8
         docs = retriever.retrieve(query, top_k=min(8, _BASE_TOP_K))
         _paths = _collect_fusion_paths(docs)
-        log.info(f"[Hybrid v1.0] Retrieved {len(docs)} documents (fusion_paths={_paths or 'unreported'})")
+        log.info(
+            f"[Hybrid v1.0] Retrieved {len(docs)} documents (fusion_paths={_paths or 'unreported'})"
+        )
         history_entry = f"Retrieved {len(docs)} docs (Hybrid v1.0)"
 
     # 记录性能指标（v2.3新增）
@@ -414,9 +466,12 @@ def node_retrieve(state: RAGState) -> dict:
 def node_grade_docs(state: RAGState) -> dict:
     """3.Corrective RAG文档评分（v2.3：添加追踪 + Human-in-the-Loop置信度判断）"""
     import time
+
     start_time = time.time()
 
-    from src.graph import grade_documents  # 兼容测试 mock.patch('src.graph.grade_documents')
+    from src.graph import (
+        grade_documents,  # 兼容测试 mock.patch('src.graph.grade_documents')
+    )
 
     log.info("Grading document relevance...")
     graded = grade_documents(state["question"], state["retrieved_docs"])
@@ -427,12 +482,16 @@ def node_grade_docs(state: RAGState) -> dict:
 
     relevant = sum(1 for d in graded if d["grade"] == "relevant")
     irrelevant = sum(1 for d in graded if d["grade"] == "irrelevant")
-    log.info(f"Grading: {relevant} relevant, {len(graded)-relevant-irrelevant} ambiguous, {irrelevant} irrelevant")
+    log.info(
+        f"Grading: {relevant} relevant, {len(graded)-relevant-irrelevant} ambiguous, {irrelevant} irrelevant"
+    )
 
     # Human-in-the-Loop: 置信度判断
     need_review = check_confidence(graded)
     if need_review:
-        log.warning(f"Low confidence detected (max_score < 0.5), triggering human review")
+        log.warning(
+            f"Low confidence detected (max_score < 0.5), triggering human review"
+        )
 
     # 决定下一步
     if relevant >= 1:
@@ -449,7 +508,8 @@ def node_grade_docs(state: RAGState) -> dict:
         "retrieval_decision": decision,
         "need_human_review": need_review,
         "current_step": "graded",
-        "history": state.get("history", []) + [f"Graded: {relevant}R/{irrelevant}I, need_review={need_review}"],
+        "history": state.get("history", [])
+        + [f"Graded: {relevant}R/{irrelevant}I, need_review={need_review}"],
     }
 
 
@@ -467,7 +527,8 @@ def node_rewrite_query(state: RAGState) -> dict:
         "rewritten_query": new_query,
         "retry_count": retry,
         "current_step": "query_rewritten",
-        "history": state.get("history", []) + [f"Query rewritten (#{retry}): {new_query[:30]}"],
+        "history": state.get("history", [])
+        + [f"Query rewritten (#{retry}): {new_query[:30]}"],
     }
 
 
@@ -476,7 +537,8 @@ def node_web_search(state: RAGState) -> dict:
     log.info("Knowledge base insufficient, falling back to web search...")
     results = web_search_fallback(state["question"]) or []
     used_mock = bool(results) and all(
-        (r.get("metadata") or {}).get("is_mock") or (r.get("metadata") or {}).get("engine") == "mock"
+        (r.get("metadata") or {}).get("is_mock")
+        or (r.get("metadata") or {}).get("engine") == "mock"
         for r in results
     )
     if used_mock:
@@ -487,16 +549,16 @@ def node_web_search(state: RAGState) -> dict:
         "used_web_fallback": True,
         "used_mock_web": used_mock,
         "current_step": "web_searched",
-        "history": state.get("history", []) + [
-            "Web fallback triggered" + (" [MOCK]" if used_mock else "")
-        ],
+        "history": state.get("history", [])
+        + ["Web fallback triggered" + (" [MOCK]" if used_mock else "")],
     }
 
 
 def _collect_evidence_docs(state: RAGState) -> tuple[list[dict], bool]:
     """合并知识库评分文档、真实 Web 结果与多轮先验事实，供生成与事实校验共用。"""
     source_docs = [
-        d for d in (state.get("graded_docs") or [])
+        d
+        for d in (state.get("graded_docs") or [])
         if d.get("grade") in ("relevant", "ambiguous")
     ]
     from src.pipeline_routing import filter_real_web_results
@@ -507,7 +569,9 @@ def _collect_evidence_docs(state: RAGState) -> tuple[list[dict], bool]:
         bool(web_results) and not real_web
     )
     for wr in real_web:
-        source_docs.append({**wr, "grade": "relevant", "relevance_score": 0.5, "reasoning": "web"})
+        source_docs.append(
+            {**wr, "grade": "relevant", "relevance_score": 0.5, "reasoning": "web"}
+        )
 
     prior_context = (state.get("prior_context") or "").strip()
     if prior_context:
@@ -529,9 +593,12 @@ def _collect_evidence_docs(state: RAGState) -> tuple[list[dict], bool]:
 def node_generate(state: RAGState) -> dict:
     """5.带引用的答案生成（Self-RAG regenerate 时跳过缓存）"""
     import time
+
     start_time = time.time()
 
-    from src.graph import generate_answer  # 兼容测试 mock.patch('src.graph.generate_answer')
+    from src.graph import (
+        generate_answer,  # 兼容测试 mock.patch('src.graph.generate_answer')
+    )
 
     # Self-RAG 回环：从 fact_check 失败再次进入 generate
     is_regenerate = state.get("current_step") == "fact_checked" and not state.get(
@@ -540,7 +607,10 @@ def node_generate(state: RAGState) -> dict:
     regenerate_count = int(state.get("regenerate_count", 0) or 0)
     if is_regenerate:
         regenerate_count += 1
-        log.info("Generating answer (Self-RAG REGENERATE #%s - skipping cache)...", regenerate_count)
+        log.info(
+            "Generating answer (Self-RAG REGENERATE #%s - skipping cache)...",
+            regenerate_count,
+        )
     else:
         log.info("Generating answer with citations...")
 
@@ -550,7 +620,9 @@ def node_generate(state: RAGState) -> dict:
     no_knowledge = len(source_docs) == 0
     history_extra_note = ""
     if no_knowledge:
-        log.warning("No usable evidence (KB empty + no real web); refusing to hallucinate")
+        log.warning(
+            "No usable evidence (KB empty + no real web); refusing to hallucinate"
+        )
         answer = (
             "【直接回答】知识库与外部检索均未找到可靠依据，无法基于证据回答该问题。\n\n"
             "【详细解释】当前没有相关文档片段"
@@ -569,19 +641,23 @@ def node_generate(state: RAGState) -> dict:
         )
         # 与前轮堆栈矛盾时强制重生一次
         try:
-            from src.agents.dialog_context import find_contradiction, extract_stacks
+            from src.agents.dialog_context import extract_stacks, find_contradiction
 
             # 从 prior 文本构造伪 turns 做冲突检测
             fake_turns = []
             stacks = extract_stacks(prior_context)
             if stacks:
-                fake_turns = [{"q": "", "a": " ".join(f"{k}: {v}" for k, v in stacks.items())}]
+                fake_turns = [
+                    {"q": "", "a": " ".join(f"{k}: {v}" for k, v in stacks.items())}
+                ]
             contra = find_contradiction(result.get("answer") or "", fake_turns)
             if contra and not is_regenerate:
                 code, old_s, new_s = contra
                 log.warning(
                     "Dialog stack contradiction %s: prior=%s answer=%s → regenerate",
-                    code, old_s, new_s,
+                    code,
+                    old_s,
+                    new_s,
                 )
                 hard = (
                     f"【一致性硬约束】{code} 功能堆栈必须是 {old_s}，"
@@ -608,9 +684,13 @@ def node_generate(state: RAGState) -> dict:
         citation_validation = None
         try:
             from src.agents.citation_validator import get_validator
+
             validator = get_validator()
             citation_validation = validator.validate(result["answer"], len(source_docs))
-            if citation_validation.orphan_claims and citation_validation.citation_rate < 0.5:
+            if (
+                citation_validation.orphan_claims
+                and citation_validation.citation_rate < 0.5
+            ):
                 warning = validator.format_warning(citation_validation)
                 if warning:
                     result["answer"] = result["answer"] + warning
@@ -654,6 +734,7 @@ def node_generate(state: RAGState) -> dict:
 def node_fact_check(state: RAGState) -> dict:
     """6.Self-RAG事实校验（v2.3：添加追踪）"""
     import time
+
     start_time = time.time()
 
     from src.graph import check_facts  # 兼容测试 mock.patch('src.graph.check_facts')
@@ -686,7 +767,9 @@ def node_fact_check(state: RAGState) -> dict:
 
     elapsed = (time.time() - start_time) * 1000
     performance_monitor.record("node_fact_check", elapsed, "ms")
-    performance_monitor.record("hallucination_score", result["hallucination_score"], "score")
+    performance_monitor.record(
+        "hallucination_score", result["hallucination_score"], "score"
+    )
 
     # Corrective 检索重试计数与 Self-RAG regenerate_count 分离；此处只记录校验结果
     return {
@@ -709,7 +792,9 @@ def node_fact_check(state: RAGState) -> dict:
 
 def node_check_conflicts(state: RAGState) -> dict:
     """7.多源冲突检测"""
-    from src.graph import resolve_conflicts  # 兼容测试 mock.patch('src.graph.resolve_conflicts')
+    from src.graph import (
+        resolve_conflicts,  # 兼容测试 mock.patch('src.graph.resolve_conflicts')
+    )
 
     log.info("Checking for source conflicts...")
     relevant_docs = [d for d in state["graded_docs"] if d["grade"] == "relevant"]
@@ -741,7 +826,8 @@ def node_human_review(state: RAGState) -> dict:
     log.warning("Pipeline paused for human review (low confidence)")
     return {
         "current_step": "human_review",
-        "history": state.get("history", []) + ["Paused for human review (low confidence)"],
+        "history": state.get("history", [])
+        + ["Paused for human review (low confidence)"],
     }
 
 
@@ -759,6 +845,7 @@ def route_after_grading_with_hitl(state: RAGState) -> str:
 
 
 # === 构建图 ===
+
 
 def build_graph() -> StateGraph:
     """构建DeepRAG Pipeline（含Human-in-the-Loop）"""
@@ -783,19 +870,27 @@ def build_graph() -> StateGraph:
     graph.add_edge("retrieve", "grade_docs")
 
     # Corrective RAG分支（含Human-in-the-Loop）
-    graph.add_conditional_edges("grade_docs", route_after_grading_with_hitl, {
-        "human_review": "human_review",
-        "generate": "generate",
-        "rewrite_query": "rewrite_query",
-        "web_search": "web_search",
-    })
+    graph.add_conditional_edges(
+        "grade_docs",
+        route_after_grading_with_hitl,
+        {
+            "human_review": "human_review",
+            "generate": "generate",
+            "rewrite_query": "rewrite_query",
+            "web_search": "web_search",
+        },
+    )
 
     # 人工审核完成后继续正常路由（进入原有的Corrective RAG逻辑）
-    graph.add_conditional_edges("human_review", route_after_grading, {
-        "generate": "generate",
-        "rewrite_query": "rewrite_query",
-        "web_search": "web_search",
-    })
+    graph.add_conditional_edges(
+        "human_review",
+        route_after_grading,
+        {
+            "generate": "generate",
+            "rewrite_query": "rewrite_query",
+            "web_search": "web_search",
+        },
+    )
 
     # 改写后重新检索（循环）
     # 这是 Corrective RAG 的**第一处回环**：grading 判定文档不相关 → 改写查询
@@ -813,10 +908,14 @@ def build_graph() -> StateGraph:
     # 与上面的改写回环是两回事：上面纠的是"输入不对"，这里纠的是"输出不对"。
     # 配置回环由 ENABLE_SELF_RAG_LOOP 控制（默认关）；主图包装器另有质量兜底：
     # 校验失败、非无知识拒答且尚未重生成时，仍允许一次 regenerate。
-    graph.add_conditional_edges("fact_check", route_after_fact_check, {
-        "check_conflicts": "check_conflicts",
-        "regenerate": "generate",  # 重新生成（循环）
-    })
+    graph.add_conditional_edges(
+        "fact_check",
+        route_after_fact_check,
+        {
+            "check_conflicts": "check_conflicts",
+            "regenerate": "generate",  # 重新生成（循环）
+        },
+    )
 
     graph.add_edge("check_conflicts", END)
 

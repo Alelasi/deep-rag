@@ -8,6 +8,7 @@
 v2.8.2问题：GPU模式与7B LLM争抢VRAM导致互相驱逐，单次rerank从ms级飙到14-16s
 v2.8.3修复：API模式走网络，CPU模式走CPU，均不占GPU显存
 """
+
 import json
 import logging
 import os
@@ -21,6 +22,7 @@ def _detect_device(device: str = "auto") -> str:
         return device
     try:
         import torch
+
         if torch.cuda.is_available():
             return "cuda"
     except ImportError:
@@ -35,6 +37,7 @@ import functools
 def _get_cross_encoder(model_name: str, device: str):
     """缓存CrossEncoder模型实例（仅CPU模式使用）"""
     from sentence_transformers import CrossEncoder
+
     return CrossEncoder(model_name, device=device)
 
 
@@ -68,7 +71,9 @@ class Reranker:
                 self.device = _detect_device(device)
                 # v2.8.3: 强制CPU，避免与7B LLM争抢VRAM
                 if self.device == "cuda":
-                    logger.info("[Reranker v2.8.3] 检测到GPU，但强制使用CPU避免VRAM竞争")
+                    logger.info(
+                        "[Reranker v2.8.3] 检测到GPU，但强制使用CPU避免VRAM竞争"
+                    )
                     self.device = "cpu"
                 self.model = _get_cross_encoder(model_name, self.device)
                 self.mode = "cpu"
@@ -76,9 +81,7 @@ class Reranker:
                     "[Reranker v2.8.3] CPU模式: %s (device=%s)", model_name, self.device
                 )
             except Exception as e:
-                logger.warning(
-                    "[Reranker v2.8.3] 模型加载失败，降级跳过rerank: %s", e
-                )
+                logger.warning("[Reranker v2.8.3] 模型加载失败，降级跳过rerank: %s", e)
                 self.mode = "none"
 
     # ------------------------------------------------------------------ #
@@ -152,9 +155,7 @@ class Reranker:
 
         try:
             if self.mode == "api":
-                return self._annotate(
-                    self._rerank_api(query, documents, top_k), "api"
-                )
+                return self._annotate(self._rerank_api(query, documents, top_k), "api")
             elif self.mode == "cpu":
                 return self._annotate(
                     self._rerank_local(query, documents, top_k), "local"
@@ -165,22 +166,22 @@ class Reranker:
         # 走到这里说明重排实际未生效（异常或 mode 未知）→ 标注为 none
         return self._annotate(documents[:top_k], "none")
 
-    def _rerank_api(
-        self, query: str, documents: list[dict], top_k: int
-    ) -> list[dict]:
+    def _rerank_api(self, query: str, documents: list[dict], top_k: int) -> list[dict]:
         """API模式：调用SiliconCloud rerank接口
 
         延迟：~200ms（网络往返），不占本地VRAM
         """
         doc_texts = [self._get_text(doc) for doc in documents]
 
-        payload = json.dumps({
-            "model": "BAAI/bge-reranker-v2-m3",
-            "query": query,
-            "documents": doc_texts,
-            "top_n": top_k,
-            "return_documents": False,
-        }).encode("utf-8")
+        payload = json.dumps(
+            {
+                "model": "BAAI/bge-reranker-v2-m3",
+                "query": query,
+                "documents": doc_texts,
+                "top_n": top_k,
+                "return_documents": False,
+            }
+        ).encode("utf-8")
 
         req = urllib.request.Request(
             self.api_url,
@@ -205,7 +206,8 @@ class Reranker:
 
         logger.info(
             "[Reranker API] 输入%d篇, 输出%d篇, 最高分=%.4f, 耗时~200ms",
-            len(documents), len(results),
+            len(documents),
+            len(results),
             results[0]["rerank_score"] if results else 0.0,
         )
         return results
@@ -234,7 +236,8 @@ class Reranker:
 
         logger.info(
             "[Reranker CPU] 输入%d篇, 输出%d篇, 最高分=%.4f",
-            len(documents), len(results),
+            len(documents),
+            len(results),
             results[0]["rerank_score"] if results else 0.0,
         )
         return results

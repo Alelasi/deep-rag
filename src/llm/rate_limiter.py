@@ -16,21 +16,24 @@ v3.0改进（缓存与限流统一抽象）：
 - 日志统一使用标准库 logging.getLogger(__name__)
 - 补充类型注解
 """
-import time
+
 import logging
 import threading
-from functools import wraps
+import time
 from contextlib import contextmanager
+from functools import wraps
 from typing import Any, Callable, Optional
 
 logger = logging.getLogger(__name__)
 
 # === 全局串行锁（v2.8：一次只允许一个LLM请求）===
 
-_llm_lock = threading.Lock()          # 全局串行锁（LLM请求排队）
-_stats_lock = threading.Lock()        # 保护锁统计信息（_llm_lock_holder / _lock_acquire_count）
+_llm_lock = threading.Lock()  # 全局串行锁（LLM请求排队）
+_stats_lock = (
+    threading.Lock()
+)  # 保护锁统计信息（_llm_lock_holder / _lock_acquire_count）
 _llm_lock_holder: Optional[int] = None  # 当前持有锁的线程标识（调试用）
-_lock_acquire_count: int = 0            # 统计排队次数
+_lock_acquire_count: int = 0  # 统计排队次数
 
 
 @contextmanager
@@ -57,7 +60,9 @@ def llm_serial():
     with _stats_lock:
         _lock_acquire_count += 1
         _llm_lock_holder = thread_id
-    logger.debug(f"[LLM Lock] 线程 {thread_id} 获得锁 (排队序号: {_lock_acquire_count})")
+    logger.debug(
+        f"[LLM Lock] 线程 {thread_id} 获得锁 (排队序号: {_lock_acquire_count})"
+    )
     try:
         yield
     finally:
@@ -81,6 +86,7 @@ def get_lock_stats() -> dict:
 
 # === 指数退避重试（v2.8：集成全局串行锁）===
 
+
 def retry_with_backoff(
     max_retries: int = 3, base_delay: float = 1.0
 ) -> Callable[..., Any]:
@@ -95,6 +101,7 @@ def retry_with_backoff(
         max_retries: 最大重试次数
         base_delay: 基础延迟（秒），实际延迟 = base_delay * 2^attempt
     """
+
     def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
         @wraps(func)
         def wrapper(*args, **kwargs):
@@ -110,23 +117,32 @@ def retry_with_backoff(
 
                     # 判断是否为速率限制错误
                     is_rate_limit = (
-                        "429" in err_str or
-                        "rate limit" in err_str or
-                        "速率限制" in err_str or
-                        "请求频率" in err_str
+                        "429" in err_str
+                        or "rate limit" in err_str
+                        or "速率限制" in err_str
+                        or "请求频率" in err_str
                     )
                     # 瞬时故障（超时/连接断/5xx）同样值得退避重试，
                     # 否则一次网络抖动会把上层判据直接打掉（doc_grader 依赖这里的三次重试）。
-                    is_transient = isinstance(e, (TimeoutError, ConnectionError)) or any(
-                        k in err_str for k in (
-                            "timeout", "timed out", "connection error", "connection reset",
-                            "temporarily unavailable", "502", "503", "504",
+                    is_transient = isinstance(
+                        e, (TimeoutError, ConnectionError)
+                    ) or any(
+                        k in err_str
+                        for k in (
+                            "timeout",
+                            "timed out",
+                            "connection error",
+                            "connection reset",
+                            "temporarily unavailable",
+                            "502",
+                            "503",
+                            "504",
                         )
                     )
                     if not (is_rate_limit or is_transient) or attempt == max_retries:
                         raise
 
-                    delay = base_delay * (2 ** attempt) + 0.5
+                    delay = base_delay * (2**attempt) + 0.5
                     logger.warning(
                         f"LLM transient/rate-limit error, retry {attempt + 1}/{max_retries} "
                         f"after {delay:.1f}s delay... ({str(e)[:80]})"
@@ -136,7 +152,9 @@ def retry_with_backoff(
             if last_error is not None:
                 raise last_error
             return None  # 理论上不可达，仅用于类型完整性
+
         return wrapper
+
     return decorator
 
 

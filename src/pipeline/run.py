@@ -42,23 +42,22 @@ import logging
 from typing import Optional
 
 from src.config import RETRIEVAL_MODE
+from src.pipeline.build import create_app
 from src.pipeline.caches import (
-    get_indexer,
-    get_enhanced_retriever,
     USE_QDRANT,
     QdrantHybridRetriever,
     _batch_get_all,
+    get_enhanced_retriever,
+    get_indexer,
 )
-from src.retrieval.hybrid import HybridRetriever  # 主 Hybrid：HybridRetriever(indexer)
-
-from src.pipeline.build import create_app
-from src.rag.react import create_agentic_app
 from src.rag.guards import (
     _auto_route_collection,
-    _query_realtime_web,
-    _guard_domain_mismatch,
     _ensure_answer_or_refuse,
+    _guard_domain_mismatch,
+    _query_realtime_web,
 )
+from src.rag.react import create_agentic_app
+from src.retrieval.hybrid import HybridRetriever  # 主 Hybrid：HybridRetriever(indexer)
 
 log = logging.getLogger("deeprag")
 
@@ -81,9 +80,14 @@ def _maybe_record_error(question: str, state: dict) -> None:
         log.debug("Auto-record to ErrorBook skipped: %s", exc)
 
 
-def query(question: str, collection_name: str = "default",
-          max_retries: int = 2, mode: str = None,
-          prior_context: str = "", dialog_turns: list = None) -> dict:
+def query(
+    question: str,
+    collection_name: str = "default",
+    max_retries: int = 2,
+    mode: str = None,
+    prior_context: str = "",
+    dialog_turns: list = None,
+) -> dict:
     """执行一次RAG查询，返回完整结果
 
     Args:
@@ -98,10 +102,10 @@ def query(question: str, collection_name: str = "default",
     if not prior_context and dialog_turns:
         try:
             from src.agents.dialog_context import build_prior_context, consistency_hint
-            prior_context = (
-                build_prior_context(question, dialog_turns)
-                + consistency_hint(question, dialog_turns)
-            )
+
+            prior_context = build_prior_context(
+                question, dialog_turns
+            ) + consistency_hint(question, dialog_turns)
         except Exception as e:
             log.debug("build prior_context failed: %s", e)
             prior_context = ""
@@ -113,10 +117,17 @@ def query(question: str, collection_name: str = "default",
     route_notes: list = []
     collection_name, route_notes = _auto_route_collection(question, collection_name)
     if prior_context:
-        route_notes = list(route_notes) + ["[dialog] injected prior_context for multi-turn consistency"]
+        route_notes = list(route_notes) + [
+            "[dialog] injected prior_context for multi-turn consistency"
+        ]
 
     # v2.9.2: 时效/新闻问题 → 强制 Web，禁止本地库（防「今日新闻」命中工作日志）
-    from src.agents.query_analyzer import needs_rag, make_refuse_answer, is_realtime_query
+    from src.agents.query_analyzer import (
+        is_realtime_query,
+        make_refuse_answer,
+        needs_rag,
+    )
+
     is_rt, rt_why = is_realtime_query(question)
     if is_rt:
         return _query_realtime_web(question, collection_name, route_notes, rt_why)
@@ -125,6 +136,7 @@ def query(question: str, collection_name: str = "default",
     rag_needed, skip_reason = needs_rag(question)
     if not rag_needed:
         import time as _time
+
         _start = _time.time()
         # 荒诞/虚构/知识库探测：统一拒答，禁止 LLM 硬编
         if str(skip_reason).startswith("不可答"):
@@ -139,7 +151,8 @@ def query(question: str, collection_name: str = "default",
                 "graded_docs": [],
                 "relevant_count": 0,
                 "no_knowledge": True,
-                "history": route_notes + [f"[v2.9.1] {skip_reason}，拒识 ({_elapsed:.1f}s)"],
+                "history": route_notes
+                + [f"[v2.9.1] {skip_reason}，拒识 ({_elapsed:.1f}s)"],
                 "current_step": "done",
                 "hallucination_score": 0.0,
                 "fact_check_passed": True,
@@ -153,6 +166,7 @@ def query(question: str, collection_name: str = "default",
             }
         log.info(f"[v2.8.3] 跳过RAG（{skip_reason}），直接LLM回答: {question[:50]}")
         from src.agents.generator import generate_direct_answer
+
         answer = generate_direct_answer(question)
         _elapsed = _time.time() - _start
         return {
@@ -163,7 +177,8 @@ def query(question: str, collection_name: str = "default",
             "retrieved_docs": [],
             "graded_docs": [],
             "relevant_count": 0,
-            "history": route_notes + [f"[v2.8.3] {skip_reason}，跳过RAG直接回答 ({_elapsed:.1f}s)"],
+            "history": route_notes
+            + [f"[v2.8.3] {skip_reason}，跳过RAG直接回答 ({_elapsed:.1f}s)"],
             "current_step": "done",
             "hallucination_score": 1.0,
             "fact_check_passed": True,
@@ -178,7 +193,7 @@ def query(question: str, collection_name: str = "default",
 
     # 如果指定了mode，临时覆盖配置：mode 参数 > 配置项 RETRIEVAL_MODE > 兜底 enhanced
     # 注意 RETRIEVAL_MODE 可能是枚举，所以用 getattr 取 .value 而不是直接当字符串用
-    actual_mode = mode or getattr(RETRIEVAL_MODE, 'value', 'enhanced')
+    actual_mode = mode or getattr(RETRIEVAL_MODE, "value", "enhanced")
 
     # === Agentic ReAct 模式（v2.4新增）===
     # 与上面两条（Function Calling / 下面的 Pipeline）的根本差别：
@@ -306,10 +321,17 @@ def query(question: str, collection_name: str = "default",
     return out
 
 
-def stream_query(question: str, collection_name: str = "default",
-                 max_retries: int = 2, mode: str = None,
-                 prior_context: str = "", dialog_turns: list = None,
-                 top_k: int = 8, run_checks: bool = True, allow_web: bool = True):
+def stream_query(
+    question: str,
+    collection_name: str = "default",
+    max_retries: int = 2,
+    mode: str = None,
+    prior_context: str = "",
+    dialog_turns: list = None,
+    top_k: int = 8,
+    run_checks: bool = True,
+    allow_web: bool = True,
+):
     """流式执行RAG查询，生成阶段逐token yield
 
     与同步版 query() 的关系：
@@ -322,8 +344,9 @@ def stream_query(question: str, collection_name: str = "default",
               {"type": "metadata", "state": {...}} — 最终完整状态
         metadata 一定在最后一条，且只发一次；调用方可以据此判断流结束。
     """
-    import time as _t
     import os as _os
+    import time as _t
+
     def _stage(m):
         """把阶段名追加写入 logs/stage_trace.log，用于定位流式请求卡在哪一步。
 
@@ -334,33 +357,43 @@ def stream_query(question: str, collection_name: str = "default",
         try:
             _os.makedirs("logs", exist_ok=True)
             with open("logs/stage_trace.log", "a", encoding="utf-8") as _f:
-                _f.write(f"{_t.strftime('%H:%M:%S')} {m}\n"); _f.flush()
+                _f.write(f"{_t.strftime('%H:%M:%S')} {m}\n")
+                _f.flush()
         except Exception:
             pass
+
     _stage("START")
     _t_start = _t.time()
-    from src.agents.generator import generate_answer_stream, generate_direct_answer_stream
-    from src.agents.query_analyzer import analyze_query_offline as analyze_query, needs_rag
-    from src.agents.doc_grader import grade_documents_offline as grade_documents, check_confidence
+    from src.agents.conflict_resolver import (
+        resolve_conflicts_offline as resolve_conflicts,
+    )
+    from src.agents.doc_grader import check_confidence
+    from src.agents.doc_grader import grade_documents_offline as grade_documents
     from src.agents.fact_checker import check_facts_offline as check_facts
-    from src.agents.conflict_resolver import resolve_conflicts_offline as resolve_conflicts
+    from src.agents.generator import (
+        generate_answer_stream,
+        generate_direct_answer_stream,
+    )
+    from src.agents.query_analyzer import analyze_query_offline as analyze_query
+    from src.agents.query_analyzer import needs_rag
     from src.retrieval.web_fallback import web_search_fallback
 
     if not prior_context and dialog_turns:
         try:
             from src.agents.dialog_context import build_prior_context, consistency_hint
-            prior_context = (
-                build_prior_context(question, dialog_turns)
-                + consistency_hint(question, dialog_turns)
-            )
+
+            prior_context = build_prior_context(
+                question, dialog_turns
+            ) + consistency_hint(question, dialog_turns)
         except Exception:
             prior_context = ""
     prior_context = (prior_context or "").strip()
 
-    actual_mode = mode or getattr(RETRIEVAL_MODE, 'value', 'enhanced')
+    actual_mode = mode or getattr(RETRIEVAL_MODE, "value", "enhanced")
 
     # v2.9.2 时效新闻 + v2.8.3/v2.9.1 闲聊/拒识
-    from src.agents.query_analyzer import make_refuse_answer, is_realtime_query
+    from src.agents.query_analyzer import is_realtime_query, make_refuse_answer
+
     is_rt, rt_why = is_realtime_query(question)
     if is_rt:
         out = _query_realtime_web(question, collection_name, [], rt_why)
@@ -374,6 +407,7 @@ def stream_query(question: str, collection_name: str = "default",
     _stage(f"NEEDS_RAG={rag_needed}")
     if not rag_needed:
         import time as _time
+
         _start = _time.time()
         if str(skip_reason).startswith("不可答"):
             log.info(f"[Stream v2.9.1] 拒识（{skip_reason}）: {question[:50]}")
@@ -404,7 +438,9 @@ def stream_query(question: str, collection_name: str = "default",
                 },
             }
             return
-        log.info(f"[Stream v2.8.3] 跳过RAG（{skip_reason}），直接LLM流式回答: {question[:50]}")
+        log.info(
+            f"[Stream v2.8.3] 跳过RAG（{skip_reason}），直接LLM流式回答: {question[:50]}"
+        )
         answer_parts = []
         for token in generate_direct_answer_stream(question):
             answer_parts.append(token)
@@ -420,7 +456,9 @@ def stream_query(question: str, collection_name: str = "default",
                 "retrieved_docs": [],
                 "graded_docs": [],
                 "relevant_count": 0,
-                "history": [f"[v2.8.3] {skip_reason}，跳过RAG直接回答 ({_elapsed:.1f}s)"],
+                "history": [
+                    f"[v2.8.3] {skip_reason}，跳过RAG直接回答 ({_elapsed:.1f}s)"
+                ],
                 "current_step": "done",
                 "hallucination_score": 1.0,
                 "fact_check_passed": True,
@@ -446,8 +484,12 @@ def stream_query(question: str, collection_name: str = "default",
     _stage("ANALYZE_START")
     analyze_result = analyze_query(question)
     _stage("ANALYZE_DONE")
-    yield {"type": "stage", "name": "analyze", "label": "分析问题",
-           "elapsed_ms": int((_t.time() - _t_start) * 1000)}
+    yield {
+        "type": "stage",
+        "name": "analyze",
+        "label": "分析问题",
+        "elapsed_ms": int((_t.time() - _t_start) * 1000),
+    }
     rewritten_query = analyze_result["rewritten_query"] or question
 
     # 2. 检索
@@ -459,7 +501,9 @@ def stream_query(question: str, collection_name: str = "default",
     _stage("RETRIEVE_START")
     if actual_mode == "enhanced":
         retriever = get_enhanced_retriever(collection_name)
-        retrieve_result = retriever.retrieve(query_to_retrieve, top_k=int(top_k), mode="enhanced")
+        retrieve_result = retriever.retrieve(
+            query_to_retrieve, top_k=int(top_k), mode="enhanced"
+        )
         # 归一化：把各后端的字段名统一成下游（评分/生成/引用）认的这一套。
         # content 与 text 互为兜底，是因为不同后端只管填其中一个。
         docs = [
@@ -472,15 +516,21 @@ def stream_query(question: str, collection_name: str = "default",
                 "content": doc.get("text", doc.get("content", "")),
                 "doc_id": str(i),
             }
-            for i, doc in enumerate(retrieve_result['results'])
+            for i, doc in enumerate(retrieve_result["results"])
         ]
     else:
         indexer = get_indexer(collection_name)
-        retriever_obj = QdrantHybridRetriever(indexer) if USE_QDRANT else HybridRetriever(indexer)
+        retriever_obj = (
+            QdrantHybridRetriever(indexer) if USE_QDRANT else HybridRetriever(indexer)
+        )
         docs = retriever_obj.retrieve(query_to_retrieve, top_k=int(top_k))
     _stage("RETRIEVE_DONE")
-    yield {"type": "stage", "name": "retrieve", "label": f"检索到 {len(docs)} 篇",
-           "elapsed_ms": int((_t.time() - _t_start) * 1000)}
+    yield {
+        "type": "stage",
+        "name": "retrieve",
+        "label": f"检索到 {len(docs)} 篇",
+        "elapsed_ms": int((_t.time() - _t_start) * 1000),
+    }
 
     log.info(f"[Stream] Retrieved {len(docs)} docs")
 
@@ -492,16 +542,23 @@ def stream_query(question: str, collection_name: str = "default",
 
     log.info(f"[Stream] Graded: {relevant_count} relevant")
     _stage("GRADE_DONE")
-    yield {"type": "stage", "name": "grade", "label": f"筛出 {relevant_count} 篇可用",
-           "elapsed_ms": int((_t.time() - _t_start) * 1000)}
+    yield {
+        "type": "stage",
+        "name": "grade",
+        "label": f"筛出 {relevant_count} 篇可用",
+        "elapsed_ms": int((_t.time() - _t_start) * 1000),
+    }
 
     # 4. 如果无相关文档，尝试web兜底
     web_results = []
     if allow_web and relevant_count == 0 and max_retries > 0:
         from src.pipeline_routing import filter_real_web_results
+
         web_results = filter_real_web_results(web_search_fallback(question))
         for wr in web_results:
-            source_docs.append({**wr, "grade": "relevant", "relevance_score": 0.5, "reasoning": "web"})
+            source_docs.append(
+                {**wr, "grade": "relevant", "relevance_score": 0.5, "reasoning": "web"}
+            )
 
     # 5. 流式生成（注入多轮 prior）
     if prior_context:
@@ -518,8 +575,12 @@ def stream_query(question: str, collection_name: str = "default",
         ] + source_docs
     log.info(f"[Stream] Generating answer (streaming)... prior={bool(prior_context)}")
     _stage("GENERATE_START")
-    yield {"type": "stage", "name": "generate", "label": "生成答案",
-           "elapsed_ms": int((_t.time() - _t_start) * 1000)}
+    yield {
+        "type": "stage",
+        "name": "generate",
+        "label": "生成答案",
+        "elapsed_ms": int((_t.time() - _t_start) * 1000),
+    }
     answer_parts = []
     _tok_n = 0
     for token in generate_answer_stream(
@@ -534,6 +595,7 @@ def stream_query(question: str, collection_name: str = "default",
     answer = "".join(answer_parts)
     if not answer.strip():
         from src.agents.generator import generate_answer_offline
+
         offline_res = generate_answer_offline(question, source_docs)
         fallback_text = (offline_res.get("answer") or "").strip() or (
             "【直接回答】当前模型响应超时或未返回正文，已保留上方检索参考片段。\n\n【引用来源】（见参考片段）"
@@ -569,6 +631,7 @@ def stream_query(question: str, collection_name: str = "default",
     #   · source 出现在答案中（模型照抄了来源名），或
     # 8. 统一使用 [n] 编号 + 原文片段定位提取引用（回落文件名与 top-1）
     from src.agents.citation_extractor import extract_citations
+
     citations = extract_citations(answer, source_docs, mode="hybrid")
 
     # 9. 构造完整 state
@@ -606,8 +669,11 @@ def stream_query(question: str, collection_name: str = "default",
             f"Retrieved {len(docs)} docs",
             f"Graded: {relevant_count} relevant",
             f"Generated {len(answer)} chars",
-            ("Fact check: skipped" if fact_result.get("skipped")
-             else f"Fact check: {fact_result['hallucination_score']:.2f}"),
+            (
+                "Fact check: skipped"
+                if fact_result.get("skipped")
+                else f"Fact check: {fact_result['hallucination_score']:.2f}"
+            ),
         ],
         "used_tools": [],
         "agent_reason": "",
@@ -618,9 +684,13 @@ def stream_query(question: str, collection_name: str = "default",
     yield {"type": "metadata", "state": final_state}
 
 
-def batch_query(questions: list[str], collection_name: str = "default",
-                max_retries: int = 2, mode: str = None,
-                max_workers: int = 1) -> list[dict]:
+def batch_query(
+    questions: list[str],
+    collection_name: str = "default",
+    max_retries: int = 2,
+    mode: str = None,
+    max_workers: int = 1,
+) -> list[dict]:
     """串行批量查询 — 逐个处理，避免LLM并发导致429（v2.8更新）
 
     v2.6: 使用ThreadPoolExecutor并行处理（max_workers=4）
@@ -640,37 +710,47 @@ def batch_query(questions: list[str], collection_name: str = "default",
     results = []
 
     for i, question in enumerate(questions):
-        log.info(f"[BatchQuery v2.8] Processing {i+1}/{len(questions)}: {question[:50]}")
+        log.info(
+            f"[BatchQuery v2.8] Processing {i+1}/{len(questions)}: {question[:50]}"
+        )
         try:
-            result = query(question, collection_name=collection_name,
-                          max_retries=max_retries, mode=mode)
+            result = query(
+                question,
+                collection_name=collection_name,
+                max_retries=max_retries,
+                mode=mode,
+            )
             results.append(result)
         except Exception as e:
             # 单题失败不中断整批：塞一条占位结果继续跑，保证返回列表长度与输入等长。
             # 调用方（评测脚本）靠 len(results) == len(questions) 做对位，
             # 所以这里**必须** append 而不是 continue。
             log.error(f"[BatchQuery] Question #{i} failed: {e}")
-            results.append({
-                "question": question,
-                "answer": f"查询失败：{e}",
-                "error": str(e),
-                "current_step": "error",
-            })
+            results.append(
+                {
+                    "question": question,
+                    "answer": f"查询失败：{e}",
+                    "error": str(e),
+                    "current_step": "error",
+                }
+            )
 
     return results
 
 
 # === v2.8.5: 精准模式（双Agent并行+矛盾检测+重新搜索）===
 
-def _precision_re_search(question: str, conflict_points: list[str],
-                         collection_name: str = "default") -> list:
+
+def _precision_re_search(
+    question: str, conflict_points: list[str], collection_name: str = "default"
+) -> list:
     """精准模式重新搜索 — 基于矛盾点构造新查询检索
 
     将矛盾点作为额外关键词加入搜索，检索与矛盾相关的文档。
     """
     from src.retrieval.bm25_retriever import BM25Retriever
+    from src.retrieval.cache import get_cached_bm25, get_cached_documents
     from src.retrieval.hybrid_retriever import ParallelHybridRetriever as NewHybrid
-    from src.retrieval.cache import get_cached_documents, get_cached_bm25
 
     indexer = get_indexer(collection_name)
 
@@ -678,8 +758,10 @@ def _precision_re_search(question: str, conflict_points: list[str],
     conflict_query = f"{question} {' '.join(conflict_points[:3])}"
 
     try:
+
         def _fetch_docs():
             import logging as _logging
+
             _log = _logging.getLogger("deeprag")
             bm25_docs = []
 
@@ -697,13 +779,15 @@ def _precision_re_search(question: str, conflict_points: list[str],
                         )
                         for point in pts:
                             payload = point.payload or {}
-                            bm25_docs.append({
-                                "doc_id": payload.get("doc_id", str(point.id)),
-                                "content": payload.get("content", ""),
-                                "source": payload.get("source", ""),
-                                "page": payload.get("page", 0),
-                                "metadata": payload,
-                            })
+                            bm25_docs.append(
+                                {
+                                    "doc_id": payload.get("doc_id", str(point.id)),
+                                    "content": payload.get("content", ""),
+                                    "source": payload.get("source", ""),
+                                    "page": payload.get("page", 0),
+                                    "metadata": payload,
+                                }
+                            )
                         if offset is None:
                             break
                 except Exception as e:
@@ -714,17 +798,29 @@ def _precision_re_search(question: str, conflict_points: list[str],
                 for col in all_collections:
                     try:
                         col_data = _batch_get_all(col)
-                        for i, (doc_text, meta) in enumerate(zip(col_data.get("documents", []),
-                                                                  col_data.get("metadatas", []))):
-                            bm25_docs.append({
-                                "doc_id": col_data.get("ids", [f"doc_{i}"])[i] if i < len(col_data.get("ids", [])) else f"doc_{i}",
-                                "content": doc_text,
-                                "source": meta.get("source", "unknown"),
-                                "page": meta.get("page", 0),
-                                "metadata": meta,
-                            })
+                        for i, (doc_text, meta) in enumerate(
+                            zip(
+                                col_data.get("documents", []),
+                                col_data.get("metadatas", []),
+                            )
+                        ):
+                            bm25_docs.append(
+                                {
+                                    "doc_id": (
+                                        col_data.get("ids", [f"doc_{i}"])[i]
+                                        if i < len(col_data.get("ids", []))
+                                        else f"doc_{i}"
+                                    ),
+                                    "content": doc_text,
+                                    "source": meta.get("source", "unknown"),
+                                    "page": meta.get("page", 0),
+                                    "metadata": meta,
+                                }
+                            )
                     except Exception as e:
-                        _log.warning(f"[Precision re-search] 子集合 {col.name} 读取失败: {e}")
+                        _log.warning(
+                            f"[Precision re-search] 子集合 {col.name} 读取失败: {e}"
+                        )
             return bm25_docs
 
         bm25_docs = get_cached_documents(collection_name, _fetch_docs)
@@ -740,9 +836,11 @@ def _precision_re_search(question: str, conflict_points: list[str],
             # Rerank
             if docs:
                 from src.config import ENABLE_RERANKER
+
                 if ENABLE_RERANKER:
                     try:
                         from src.retrieval.reranker import Reranker
+
                         reranker = Reranker()
                         docs = reranker.rerank(conflict_query, docs[:8], top_k=5)
                     except Exception:
@@ -758,14 +856,17 @@ def _precision_re_search(question: str, conflict_points: list[str],
     return []
 
 
-def precision_query(question: str, collection_name: str = "default",
-                    max_retries: int = 2,
-                    model_a: str = "THUDM/GLM-Z1-9B-0414",
-                    model_b: str = "glm-4-flash",
-                    compare_model: str = "glm-4-flash",
-                    strategy_a: str = "socratic",
-                    strategy_b: str = "concise",
-                    fast_mode: bool = True) -> dict:
+def precision_query(
+    question: str,
+    collection_name: str = "default",
+    max_retries: int = 2,
+    model_a: str = "THUDM/GLM-Z1-9B-0414",
+    model_b: str = "glm-4-flash",
+    compare_model: str = "glm-4-flash",
+    strategy_a: str = "socratic",
+    strategy_b: str = "concise",
+    fast_mode: bool = True,
+) -> dict:
     """精准模式查询 — 双Agent并行回答+矛盾检测+重新搜索
 
     v2.8.6最优配置（Harness测试验证）:
@@ -782,13 +883,17 @@ def precision_query(question: str, collection_name: str = "default",
     Returns:
         完整结果dict（含双Agent对比元数据）
     """
-    from src.agents.query_analyzer import analyze_query_offline as analyze_query, needs_rag
-    from src.agents.doc_grader import grade_documents_offline as grade_documents
-    from src.agents.fact_checker import check_facts_offline as check_facts
-    from src.agents.conflict_resolver import resolve_conflicts_offline as resolve_conflicts
-    from src.agents.dual_agent import precision_generate
-    from src.retrieval.web_fallback import web_search_fallback
     import time as _time
+
+    from src.agents.conflict_resolver import (
+        resolve_conflicts_offline as resolve_conflicts,
+    )
+    from src.agents.doc_grader import grade_documents_offline as grade_documents
+    from src.agents.dual_agent import precision_generate
+    from src.agents.fact_checker import check_facts_offline as check_facts
+    from src.agents.query_analyzer import analyze_query_offline as analyze_query
+    from src.agents.query_analyzer import needs_rag
+    from src.retrieval.web_fallback import web_search_fallback
 
     log.info(f"[Precision v2.8.5] 开始精准模式查询: {question[:50]}")
     t0 = _time.time()
@@ -798,6 +903,7 @@ def precision_query(question: str, collection_name: str = "default",
     if not rag_needed:
         log.info(f"[Precision] 跳过RAG（{skip_reason}），直接LLM回答")
         from src.agents.generator import generate_direct_answer
+
         answer = generate_direct_answer(question)
         return {
             "question": question,
@@ -833,13 +939,14 @@ def precision_query(question: str, collection_name: str = "default",
     query_to_retrieve = rewritten_query
     try:
         from src.retrieval.bm25_retriever import BM25Retriever
+        from src.retrieval.cache import get_cached_bm25, get_cached_documents
         from src.retrieval.hybrid_retriever import ParallelHybridRetriever as NewHybrid
-        from src.retrieval.cache import get_cached_documents, get_cached_bm25
 
         indexer = get_indexer(collection_name)
 
         def _fetch_docs():
             import logging as _logging
+
             _log = _logging.getLogger("deeprag")
             bm25_docs = []
 
@@ -857,13 +964,15 @@ def precision_query(question: str, collection_name: str = "default",
                         )
                         for point in pts:
                             payload = point.payload or {}
-                            bm25_docs.append({
-                                "doc_id": payload.get("doc_id", str(point.id)),
-                                "content": payload.get("content", ""),
-                                "source": payload.get("source", ""),
-                                "page": payload.get("page", 0),
-                                "metadata": payload,
-                            })
+                            bm25_docs.append(
+                                {
+                                    "doc_id": payload.get("doc_id", str(point.id)),
+                                    "content": payload.get("content", ""),
+                                    "source": payload.get("source", ""),
+                                    "page": payload.get("page", 0),
+                                    "metadata": payload,
+                                }
+                            )
                         if offset is None:
                             break
                 except Exception as e:
@@ -874,15 +983,25 @@ def precision_query(question: str, collection_name: str = "default",
                 for col in all_collections:
                     try:
                         col_data = _batch_get_all(col)
-                        for i, (doc_text, meta) in enumerate(zip(col_data.get("documents", []),
-                                                                  col_data.get("metadatas", []))):
-                            bm25_docs.append({
-                                "doc_id": col_data.get("ids", [f"doc_{i}"])[i] if i < len(col_data.get("ids", [])) else f"doc_{i}",
-                                "content": doc_text,
-                                "source": meta.get("source", "unknown"),
-                                "page": meta.get("page", 0),
-                                "metadata": meta,
-                            })
+                        for i, (doc_text, meta) in enumerate(
+                            zip(
+                                col_data.get("documents", []),
+                                col_data.get("metadatas", []),
+                            )
+                        ):
+                            bm25_docs.append(
+                                {
+                                    "doc_id": (
+                                        col_data.get("ids", [f"doc_{i}"])[i]
+                                        if i < len(col_data.get("ids", []))
+                                        else f"doc_{i}"
+                                    ),
+                                    "content": doc_text,
+                                    "source": meta.get("source", "unknown"),
+                                    "page": meta.get("page", 0),
+                                    "metadata": meta,
+                                }
+                            )
                     except Exception as e:
                         _log.warning(f"[Precision] 子集合 {col.name} 读取失败: {e}")
             return bm25_docs
@@ -899,9 +1018,11 @@ def precision_query(question: str, collection_name: str = "default",
 
             if docs:
                 from src.config import ENABLE_RERANKER
+
                 if ENABLE_RERANKER:
                     try:
                         from src.retrieval.reranker import Reranker
+
                         reranker = Reranker()
                         docs = reranker.rerank(query_to_retrieve, docs[:8], top_k=5)
                     except Exception:
@@ -927,9 +1048,12 @@ def precision_query(question: str, collection_name: str = "default",
     web_results = []
     if relevant_count == 0:
         from src.pipeline_routing import filter_real_web_results
+
         web_results = filter_real_web_results(web_search_fallback(question))
         for wr in web_results:
-            source_docs.append({**wr, "grade": "relevant", "relevance_score": 0.5, "reasoning": "web"})
+            source_docs.append(
+                {**wr, "grade": "relevant", "relevance_score": 0.5, "reasoning": "web"}
+            )
 
     # 5. 双Agent精准生成
     def _re_search_fn(q, conflict_points):
@@ -937,7 +1061,9 @@ def precision_query(question: str, collection_name: str = "default",
 
     # v2.8.6: 使用Harness验证的最优配置
     precision_result = precision_generate(
-        question, source_docs, re_search_fn=_re_search_fn,
+        question,
+        source_docs,
+        re_search_fn=_re_search_fn,
         model_a=model_a,
         model_b=model_b,
         compare_model=compare_model,
@@ -955,8 +1081,10 @@ def precision_query(question: str, collection_name: str = "default",
     conflicts = resolve_conflicts(question, relevant_graded)
 
     elapsed = round(_time.time() - t0, 2)
-    log.info(f"[Precision] 完成: verdict={precision_result['verdict']}, "
-             f"re_searched={precision_result['re_searched']}, {elapsed}s")
+    log.info(
+        f"[Precision] 完成: verdict={precision_result['verdict']}, "
+        f"re_searched={precision_result['re_searched']}, {elapsed}s"
+    )
 
     out = {
         "question": question,
@@ -986,9 +1114,14 @@ def precision_query(question: str, collection_name: str = "default",
             f"Query type: {analyze_result.get('question_type', 'unknown')}",
             f"Retrieved {len(docs)} docs",
             f"Graded: {relevant_count} relevant",
-        ] + precision_result["history"] + [
-            ("Fact check: skipped" if fact_result.get("skipped")
-             else f"Fact check: {fact_result['hallucination_score']:.2f}"),
+        ]
+        + precision_result["history"]
+        + [
+            (
+                "Fact check: skipped"
+                if fact_result.get("skipped")
+                else f"Fact check: {fact_result['hallucination_score']:.2f}"
+            ),
             f"Total: {elapsed}s",
         ],
         # 精准模式专属元数据

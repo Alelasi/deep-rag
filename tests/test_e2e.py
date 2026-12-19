@@ -18,6 +18,8 @@ sys.path.insert(0, str(PROJECT_ROOT))
 COLLECTION = "e2e_pytest_tmp"
 DOCS_DIR = PROJECT_ROOT / "data" / "sample_docs"
 
+pytestmark = pytest.mark.L3
+
 
 @pytest.fixture(scope="module")
 def indexer():

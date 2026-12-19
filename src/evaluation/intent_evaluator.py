@@ -10,16 +10,15 @@
 """
 
 import json
-from typing import Dict, List, Tuple
-from collections import defaultdict
-import sys
 import os
+import sys
+from collections import defaultdict
+from typing import Dict, List, Tuple
 
 # 添加项目根目录到路径
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../..'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../.."))
 
 from src.intent.intent_classifier_v2 import IntentClassifier, IntentL1, IntentL2
-
 
 try:
     from src.logging_config import get_logger
@@ -29,7 +28,9 @@ except Exception:
     def get_logger(n):  # type: ignore
         return logging.getLogger(n)
 
+
 logger = get_logger(__name__)
+
 
 class IntentEvaluator:
     """意图识别评测器"""
@@ -61,7 +62,7 @@ class IntentEvaluator:
             "confusion_matrix_l2": defaultdict(lambda: defaultdict(int)),
             "route_confusion": defaultdict(lambda: defaultdict(int)),
             "low_confidence_cases": [],
-            "error_cases": []
+            "error_cases": [],
         }
 
         for item in eval_dataset:
@@ -94,29 +95,34 @@ class IntentEvaluator:
 
             # 记录低置信度案例
             if pred.confidence < 0.7:
-                results["low_confidence_cases"].append({
-                    "query": query,
-                    "confidence": pred.confidence,
-                    "pred_l1": pred_l1,
-                    "true_l1": true_l1
-                })
+                results["low_confidence_cases"].append(
+                    {
+                        "query": query,
+                        "confidence": pred.confidence,
+                        "pred_l1": pred_l1,
+                        "true_l1": true_l1,
+                    }
+                )
 
             # 记录错误案例
             if pred_l1 != true_l1 or pred_l2 != true_l2:
-                results["error_cases"].append({
-                    "query": query,
-                    "true_l1": true_l1,
-                    "pred_l1": pred_l1,
-                    "true_l2": true_l2,
-                    "pred_l2": pred_l2,
-                    "confidence": pred.confidence,
-                    "reason": pred.reason
-                })
+                results["error_cases"].append(
+                    {
+                        "query": query,
+                        "true_l1": true_l1,
+                        "pred_l1": pred_l1,
+                        "true_l2": true_l2,
+                        "pred_l2": pred_l2,
+                        "confidence": pred.confidence,
+                        "reason": pred.reason,
+                    }
+                )
 
-        # 计算准确率
-        results["l1_accuracy"] = results["l1_correct"] / results["total"]
-        results["l2_accuracy"] = results["l2_correct"] / results["total"]
-        results["route_accuracy"] = results["route_correct"] / results["total"]
+        # 计算准确率（空评估集返回 0.0，避免 ZeroDivisionError）
+        total = results["total"]
+        results["l1_accuracy"] = results["l1_correct"] / total if total else 0.0
+        results["l2_accuracy"] = results["l2_correct"] / total if total else 0.0
+        results["route_accuracy"] = results["route_correct"] / total if total else 0.0
 
         return results
 
@@ -136,30 +142,42 @@ class IntentEvaluator:
 
         logger.info(f"\n📊 总体指标")
         logger.info(f"  - 总数: {results['total']}")
-        logger.info(f"  - 一级意图准确率: {results['l1_accuracy']:.2%} ({results['l1_correct']}/{results['total']})")
-        logger.info(f"  - 二级意图准确率: {results['l2_accuracy']:.2%} ({results['l2_correct']}/{results['total']})")
-        logger.info(f"  - 路由决策准确率: {results['route_accuracy']:.2%} ({results['route_correct']}/{results['total']})")
+        logger.info(
+            f"  - 一级意图准确率: {results['l1_accuracy']:.2%} ({results['l1_correct']}/{results['total']})"
+        )
+        logger.info(
+            f"  - 二级意图准确率: {results['l2_accuracy']:.2%} ({results['l2_correct']}/{results['total']})"
+        )
+        logger.info(
+            f"  - 路由决策准确率: {results['route_accuracy']:.2%} ({results['route_correct']}/{results['total']})"
+        )
 
         # 参考目标（马丁第197行）
         target = 0.90
         logger.info(f"\n🎯 参考目标: ≥{target:.0%}")
-        if results['l1_accuracy'] >= target:
+        if results["l1_accuracy"] >= target:
             logger.info(f"  ✅ 一级意图准确率达标")
         else:
-            logger.error(f"  ❌ 一级意图准确率未达标（差距: {target - results['l1_accuracy']:.2%}）")
+            logger.error(
+                f"  ❌ 一级意图准确率未达标（差距: {target - results['l1_accuracy']:.2%}）"
+            )
 
         # 低置信度案例
-        logger.warning(f"\n⚠️  低置信度案例（<0.7）: {len(results['low_confidence_cases'])} 个")
-        if results['low_confidence_cases']:
+        logger.warning(
+            f"\n⚠️  低置信度案例（<0.7）: {len(results['low_confidence_cases'])} 个"
+        )
+        if results["low_confidence_cases"]:
             logger.info("  前5个案例:")
-            for i, case in enumerate(results['low_confidence_cases'][:5]):
-                logger.info(f"    {i+1}. {case['query'][:50]}... (置信度: {case['confidence']:.2f})")
+            for i, case in enumerate(results["low_confidence_cases"][:5]):
+                logger.info(
+                    f"    {i+1}. {case['query'][:50]}... (置信度: {case['confidence']:.2f})"
+                )
 
         # 错误案例
         logger.error(f"\n❌ 错误案例: {len(results['error_cases'])} 个")
-        if results['error_cases']:
+        if results["error_cases"]:
             logger.info("  前5个案例:")
-            for i, case in enumerate(results['error_cases'][:5]):
+            for i, case in enumerate(results["error_cases"][:5]):
                 logger.info(f"    {i+1}. {case['query'][:50]}...")
                 logger.info(f"       预测: {case['pred_l1']} / {case['pred_l2']}")
                 logger.info(f"       真值: {case['true_l1']} / {case['true_l2']}")
@@ -170,7 +188,7 @@ class IntentEvaluator:
 if __name__ == "__main__":
     # 加载评估集
     eval_file = "data/evaluation/evaluation_dataset_150_v3_real.json"
-    with open(eval_file, 'r', encoding='utf-8') as f:
+    with open(eval_file, "r", encoding="utf-8") as f:
         eval_dataset = json.load(f)
 
     # 创建分类器和评测器
@@ -186,7 +204,7 @@ if __name__ == "__main__":
 
     # 保存结果
     output_file = "data/evaluation/intent_eval_results.json"
-    with open(output_file, 'w', encoding='utf-8') as f:
+    with open(output_file, "w", encoding="utf-8") as f:
         # 转换 defaultdict 为普通 dict
         results_serializable = {
             "total": results["total"],
@@ -200,7 +218,7 @@ if __name__ == "__main__":
             "confusion_matrix_l2": dict(results["confusion_matrix_l2"]),
             "route_confusion": dict(results["route_confusion"]),
             "low_confidence_cases": results["low_confidence_cases"][:10],
-            "error_cases": results["error_cases"][:20]
+            "error_cases": results["error_cases"][:20],
         }
         json.dump(results_serializable, f, ensure_ascii=False, indent=2)
 

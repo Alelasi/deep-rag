@@ -8,11 +8,11 @@
 """
 
 from .a2a_protocol import (
+    A2AProtocol,
     AgentCard,
     AgentSkill,
     Task,
     TaskStatus,
-    A2AProtocol,
     get_a2a_protocol,
 )
 

@@ -15,6 +15,7 @@
         "metadata": dict     # 元数据
     }
 """
+
 import logging
 import pickle
 from typing import Optional
@@ -30,8 +31,7 @@ DEFAULT_STOPWORDS = set(
     "着 没有 看 好 自己 这 那 他 她 它 们 这个 那个 什么 怎么 为什么 "
     "哪里 哪个 可以 可 把 让 被 从 向 给 对 跟 与 及 或 但 如果 因为 "
     "所以 虽然 但是 而且 然后 就是 还是 已经 将要 正在 多少 几 "
-    "这个 那个 这些 那些 的话 的话 是不是 不会 不能 不要 不是 没有"
-    .split()
+    "这个 那个 这些 那些 的话 的话 是不是 不会 不能 不要 不是 没有".split()
 )
 
 
@@ -82,8 +82,7 @@ class BM25Retriever:
         """
         tokens = jieba.cut(text)
         return [
-            t.strip() for t in tokens
-            if t.strip() and t.strip() not in self.stopwords
+            t.strip() for t in tokens if t.strip() and t.strip() not in self.stopwords
         ]
 
     def _build_index(self):
@@ -96,9 +95,7 @@ class BM25Retriever:
         self.bm25 = BM25Okapi(corpus)
 
         # 重建doc_id到列表位置的映射
-        self._doc_id_index = {
-            doc["doc_id"]: i for i, doc in enumerate(self.documents)
-        }
+        self._doc_id_index = {doc["doc_id"]: i for i, doc in enumerate(self.documents)}
 
     # ------------------------------------------------------------------ #
     #  核心方法
@@ -156,9 +153,7 @@ class BM25Retriever:
                     for doc in results:
                         doc["similarity"] = 1.0
 
-            logger.info(
-                "BM25检索完成: query='%s', 召回%d篇", query[:50], len(results)
-            )
+            logger.info("BM25检索完成: query='%s', 召回%d篇", query[:50], len(results))
             return results
 
         except Exception as e:
@@ -181,6 +176,8 @@ class BM25Retriever:
                     idx = self._doc_id_index[doc_id]
                     self.documents[idx] = doc
                 else:
+                    if doc_id:
+                        self._doc_id_index[doc_id] = len(self.documents)
                     self.documents.append(doc)
 
             self._build_index()
@@ -197,8 +194,7 @@ class BM25Retriever:
         try:
             remove_set = set(doc_ids)
             self.documents = [
-                doc for doc in self.documents
-                if doc.get("doc_id") not in remove_set
+                doc for doc in self.documents if doc.get("doc_id") not in remove_set
             ]
             self._build_index()
             logger.info("BM25索引移除完成，当前文档数: %d", len(self.documents))
@@ -217,10 +213,13 @@ class BM25Retriever:
         """
         try:
             with open(filepath, "wb") as f:
-                pickle.dump({
-                    "documents": self.documents,
-                    "stopwords": self.stopwords,
-                }, f)
+                pickle.dump(
+                    {
+                        "documents": self.documents,
+                        "stopwords": self.stopwords,
+                    },
+                    f,
+                )
             logger.info("BM25索引已保存到: %s", filepath)
         except Exception as e:
             logger.error("BM25索引保存失败: %s", e, exc_info=True)

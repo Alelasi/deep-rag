@@ -11,6 +11,7 @@ stdin/stdout 协议（每行一条 JSON）：
 父进程读取 stdout 逐行解析即可获得与 stream_query 等价的产出；
 若子进程异常退出（segfault / os._exit / 超时），父进程按“崩溃”处理并降级。
 """
+
 import argparse
 import io
 import json
@@ -36,6 +37,7 @@ try:
     os.environ["TEMP"] = _clean
     os.environ["TMP"] = _clean
     import tempfile as _tf
+
     _tf.tempdir = None
 except Exception:
     pass
@@ -116,6 +118,7 @@ def main():
     try:
         if stream:
             from src.graph import stream_query
+
             for chunk in stream_query(
                 question,
                 collection_name=collection_name,
@@ -128,7 +131,8 @@ def main():
                 elif chunk.get("type") == "metadata":
                     emit({"type": "metadata", "state": chunk.get("state", {})})
         else:
-            from src.graph import rag_query
+            from src.graph import query as rag_query
+
             result = rag_query(
                 question,
                 collection_name=collection_name,

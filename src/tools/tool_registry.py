@@ -8,16 +8,17 @@ v2.9 改进：
   - execute() 支持 collection_name 上下文传递
 """
 
-from typing import Dict, List, Callable, Any, Optional
+import logging
 from dataclasses import dataclass, field
 from enum import Enum
-import logging
+from typing import Any, Callable, Dict, List, Optional
 
 log = logging.getLogger("deeprag")
 
 
 class ToolCategory(Enum):
     """工具分类"""
+
     SEARCH = "搜索查询"
     RETRIEVAL = "知识检索"
     CALCULATION = "计算分析"
@@ -27,6 +28,7 @@ class ToolCategory(Enum):
 
 class ToolRisk(Enum):
     """风险等级"""
+
     SAFE = "安全"  # 只读操作
     DANGEROUS = "危险"  # 增删改操作
 
@@ -34,6 +36,7 @@ class ToolRisk(Enum):
 @dataclass
 class Tool:
     """工具定义（v2.9: 增加 openai_schema 字段）"""
+
     name: str
     description: str
     category: ToolCategory
@@ -64,7 +67,7 @@ class Tool:
                 "name": self.name,
                 "description": self.description,
                 "parameters": self.parameters,
-            }
+            },
         }
 
 
@@ -82,12 +85,27 @@ class ToolRegistry:
         self._tools: Dict[str, Tool] = {}
         self._blacklist_keywords = [
             # SQL危险关键词
-            "insert", "update", "delete", "drop", "truncate",
-            "alter", "create", "replace", "merge",
+            "insert",
+            "update",
+            "delete",
+            "drop",
+            "truncate",
+            "alter",
+            "create",
+            "replace",
+            "merge",
             # 文件操作危险关键词
-            "write", "remove", "unlink", "rmdir", "chmod",
+            "write",
+            "remove",
+            "unlink",
+            "rmdir",
+            "chmod",
             # 系统操作危险关键词
-            "exec", "eval", "system", "popen", "subprocess"
+            "exec",
+            "eval",
+            "system",
+            "popen",
+            "subprocess",
         ]
 
     def register(self, tool: Tool) -> bool:
@@ -101,17 +119,31 @@ class ToolRegistry:
         """
         # 规则1：只允许SAFE级别
         if tool.risk != ToolRisk.SAFE:
-            raise ValueError(f"❌ 工具 [{tool.name}] 风险等级为 {tool.risk.value}，禁止注册")
+            raise ValueError(
+                f"❌ 工具 [{tool.name}] 风险等级为 {tool.risk.value}，禁止注册"
+            )
 
         # 规则2：检查危险关键词
         tool_name_lower = tool.name.lower()
         for keyword in self._blacklist_keywords:
             if keyword in tool_name_lower:
-                raise ValueError(f"❌ 工具名 [{tool.name}] 包含危险关键词 '{keyword}'，禁止注册")
+                raise ValueError(
+                    f"❌ 工具名 [{tool.name}] 包含危险关键词 '{keyword}'，禁止注册"
+                )
 
         # 规则3：描述必须包含"只读"或"查询"
         desc_lower = tool.description.lower()
-        safe_keywords = ["只读", "查询", "搜索", "检索", "read", "query", "search", "get", "list"]
+        safe_keywords = [
+            "只读",
+            "查询",
+            "搜索",
+            "检索",
+            "read",
+            "query",
+            "search",
+            "get",
+            "list",
+        ]
         if not any(kw in desc_lower for kw in safe_keywords):
             raise ValueError(f"❌ 工具 [{tool.name}] 描述未明确标注为只读操作")
 
@@ -173,12 +205,15 @@ class ToolRegistry:
                 value_lower = value.lower()
                 for keyword in self._blacklist_keywords[:7]:  # 只检查SQL关键词
                     if keyword in value_lower:
-                        raise ValueError(f"❌ 参数 [{key}] 包含危险操作 '{keyword}'，拒绝执行")
+                        raise ValueError(
+                            f"❌ 参数 [{key}] 包含危险操作 '{keyword}'，拒绝执行"
+                        )
 
         # 执行工具
         try:
             # v2.9: 如果工具函数接受 collection_name 参数，则传递
             import inspect
+
             sig = inspect.signature(tool.function)
             if "collection_name" in sig.parameters:
                 kwargs["collection_name"] = collection_name

@@ -6,6 +6,7 @@ cloud：Qdrant Cloud 托管服务
 
 注意：local 模式同一时刻只能有一个进程打开 path（构建时勿同时起检索）。
 """
+
 from __future__ import annotations
 
 import logging

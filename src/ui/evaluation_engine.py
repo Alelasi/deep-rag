@@ -13,9 +13,9 @@
 对"这一次回答好不好"的边际影响确实小。若按等权算，Multi-Agent 这类
 跟单次问答无关的维度会严重稀释真正重要的指标。
 """
+
 import time
 from typing import Dict, List, Optional
-
 
 # 22 指标权重定义（百分比，总计100%）
 METRIC_WEIGHTS = {
@@ -51,21 +51,43 @@ METRIC_WEIGHTS = {
 
 # 分组定义（用于雷达图）
 METRIC_GROUPS = {
-    "生成质量": ["faithfulness", "answer_relevancy", "completeness", "citation_density"],
-    "检索质量": ["precision", "recall", "context_precision", "context_relevancy", "context_recall"],
+    "生成质量": [
+        "faithfulness",
+        "answer_relevancy",
+        "completeness",
+        "citation_density",
+    ],
+    "检索质量": [
+        "precision",
+        "recall",
+        "context_precision",
+        "context_relevancy",
+        "context_recall",
+    ],
     "效率": ["response_time"],
     "可靠性": ["conflict_resolution", "fact_check_passed"],
-    "详细评分": ["accuracy_score", "relevance_score", "conciseness_score", "faithfulness_score", "completeness_score"],
+    "详细评分": [
+        "accuracy_score",
+        "relevance_score",
+        "conciseness_score",
+        "faithfulness_score",
+        "completeness_score",
+    ],
 }
 
 
 class EvaluationEngine:
     """综合评估引擎"""
 
-    def evaluate(self, state: dict, response_time: float = 0.0,
-                 question: str = "", answer: str = "",
-                 contexts: List[str] = None,
-                 agent_trace: List = None) -> dict:
+    def evaluate(
+        self,
+        state: dict,
+        response_time: float = 0.0,
+        question: str = "",
+        answer: str = "",
+        contexts: List[str] = None,
+        agent_trace: List = None,
+    ) -> dict:
         """运行所有评估指标
 
         Args:
@@ -86,7 +108,8 @@ class EvaluationEngine:
 
         # === 1. 基础指标（来自 metrics.py）===
         try:
-            from src.evaluation.metrics import evaluate_retrieval, evaluate_generation
+            from src.evaluation.metrics import evaluate_generation, evaluate_retrieval
+
             retrieval = evaluate_retrieval(
                 state.get("graded_docs", []),
                 state.get("total_relevant_in_kb"),
@@ -97,18 +120,21 @@ class EvaluationEngine:
                 answer,
                 state.get("conflicts", []),
             )
-            metrics["precision"] = retrieval.get("precision", 0)
+            metrics["precision"] = retrieval.get("precision", 0) or 0
             metrics["recall"] = retrieval.get("recall") or 0
-            metrics["faithfulness"] = generation.get("faithfulness", 0)
-            metrics["citation_density"] = generation.get("citation_density", 0)
-            metrics["completeness"] = generation.get("completeness", 0)
-            metrics["conflict_resolution"] = 0.0 if generation.get("has_conflicts") else 1.0
+            metrics["faithfulness"] = generation.get("faithfulness", 0) or 0
+            metrics["citation_density"] = generation.get("citation_density", 0) or 0
+            metrics["completeness"] = generation.get("completeness", 0) or 0
+            metrics["conflict_resolution"] = (
+                0.0 if generation.get("has_conflicts") else 1.0
+            )
         except Exception:
             pass
 
         # === 2. RAGAS 指标（来自 ragas_evaluator.py）===
         try:
             from src.evaluation.ragas_evaluator import RAGASEvaluator
+
             evaluator = RAGASEvaluator()
             ragas_result = evaluator.evaluate(
                 question=question,
@@ -141,7 +167,7 @@ class EvaluationEngine:
         _fc_conf = state.get("fact_check_confidence", None)
         if _fc_conf is not None and float(_fc_conf) <= 0.0:
             metrics["fact_check_passed"] = 0.0
-            metrics["fact_check_note"] = "unchecked"      # 保留"没跑成"与"跑失败"的区别
+            metrics["fact_check_note"] = "unchecked"  # 保留"没跑成"与"跑失败"的区别
         elif state.get("fact_check_passed", False):
             metrics["fact_check_passed"] = 1.0
         else:
@@ -150,9 +176,12 @@ class EvaluationEngine:
         # === 5. Multi-Agent 指标 ===
         try:
             from src.evaluation.multi_agent_metrics import MultiAgentMetrics
+
             ma = MultiAgentMetrics()
             ma_result = ma.evaluate(state.get("history", []))
-            metrics["collaboration_efficiency"] = ma_result.get("collaboration_efficiency", 0)
+            metrics["collaboration_efficiency"] = ma_result.get(
+                "collaboration_efficiency", 0
+            )
             metrics["communication_cost"] = ma_result.get("communication_cost", 0)
             metrics["decision_accuracy"] = ma_result.get("decision_accuracy", 0)
         except Exception:
@@ -161,6 +190,7 @@ class EvaluationEngine:
         # === 6. 意图识别 ===
         try:
             from src.evaluation.intent_evaluator import IntentEvaluator
+
             ie = IntentEvaluator()
             intent_result = ie.evaluate(question, state.get("intent", ""))
             metrics["intent_accuracy"] = intent_result.get("accuracy", 0)
@@ -185,7 +215,7 @@ class EvaluationEngine:
         weighted_sum = 0
         for name, score in metrics.items():
             weight = METRIC_WEIGHTS.get(name, 0)
-            if weight > 0:
+            if weight > 0 and isinstance(score, (int, float)):
                 weighted_sum += score * weight
                 total_weight += weight
         if total_weight == 0:

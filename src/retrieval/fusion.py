@@ -13,6 +13,7 @@
 - qdrant_hybrid 旧式 `weight / (k + rank0 + 1)`，rank0 从 0 起 → 等于本式 rank 从 1 起；
 - hybrid_retriever 旧式 `1.0 / (k + rank1)`，无权重 → 等于本式 weights 全取 1.0。
 """
+
 import logging
 
 # 仅用标准库 logging，不引入项目内 logging_config，保持"零项目内依赖"约束
@@ -90,7 +91,10 @@ def reciprocal_rank_fusion(
             _log.warning(
                 "[RRF] 路径 %r 有 %d/%d 个候选缺少 %r 被跳过（仍占 rank 序号，"
                 "会压低该路实际得分）",
-                path_name, dropped, len(docs), id_key,
+                path_name,
+                dropped,
+                len(docs),
+                id_key,
             )
 
     # sorted 是稳定排序：同分时保持 scores 的插入顺序，

@@ -4,8 +4,9 @@
 - extractive（默认）：jieba分词 + 句子级关键词重叠排序，零成本
 - llm（可选）：用小模型摘要，高质量但有延迟
 """
-import re
+
 import logging
+import re
 from typing import Optional
 
 log = logging.getLogger("deeprag")
@@ -13,12 +14,14 @@ log = logging.getLogger("deeprag")
 # jieba 懒加载
 _jieba = None
 
+
 def _get_jieba():
     """获取jieba分词器（懒加载）"""
     global _jieba
     if _jieba is None:
         try:
             import jieba
+
             _jieba = jieba
         except ImportError:
             log.warning("[PromptCompressor] jieba未安装，降级为简单空格分词")
@@ -32,9 +35,37 @@ def _tokenize(text: str) -> set:
     if jieba:
         words = jieba.cut(text)
         # 过滤单字和常见停用词
-        stop_words = {"的", "是", "了", "在", "和", "与", "或", "也", "都", "但",
-                      "而", "如", "为", "对", "从", "到", "被", "把", "让", "使",
-                      "这", "那", "一", "个", "些", "么", "什么", "如何", "怎么"}
+        stop_words = {
+            "的",
+            "是",
+            "了",
+            "在",
+            "和",
+            "与",
+            "或",
+            "也",
+            "都",
+            "但",
+            "而",
+            "如",
+            "为",
+            "对",
+            "从",
+            "到",
+            "被",
+            "把",
+            "让",
+            "使",
+            "这",
+            "那",
+            "一",
+            "个",
+            "些",
+            "么",
+            "什么",
+            "如何",
+            "怎么",
+        }
         return {w for w in words if len(w) > 1 and w not in stop_words}
     else:
         # 降级：简单空格分词
@@ -110,7 +141,7 @@ class PromptCompressor:
             page = doc.get("page", 0)
 
             # 按句号、换行、问号、感叹号分割
-            doc_sents = re.split(r'[。\n！？.!?\r]', content)
+            doc_sents = re.split(r"[。\n！？.!?\r]", content)
             for sent in doc_sents:
                 sent = sent.strip()
                 if len(sent) < 5:
@@ -169,12 +200,12 @@ class PromptCompressor:
         """
         try:
             from langchain_core.messages import HumanMessage, SystemMessage
+
             from ..config import get_llm, get_temperature
 
             # 拼接文档
             doc_text = "\n\n".join(
-                doc.get("content", doc.get("text", ""))[:1000]
-                for doc in docs[:3]
+                doc.get("content", doc.get("text", ""))[:1000] for doc in docs[:3]
             )
 
             prompt = f"""请将以下文档压缩为不超过{max_tokens}字的摘要，保留与问题"{question}"最相关的信息：
@@ -182,10 +213,14 @@ class PromptCompressor:
 {doc_text}"""
 
             llm = get_llm(temperature=get_temperature("generation"))
-            response = llm.invoke([
-                SystemMessage(content="你是文档摘要专家，只保留关键信息，去除冗余。"),
-                HumanMessage(content=prompt),
-            ])
+            response = llm.invoke(
+                [
+                    SystemMessage(
+                        content="你是文档摘要专家，只保留关键信息，去除冗余。"
+                    ),
+                    HumanMessage(content=prompt),
+                ]
+            )
             return response.content if hasattr(response, "content") else str(response)
 
         except Exception as e:
@@ -211,6 +246,7 @@ class PromptCompressor:
 
 # 全局单例
 _compressor_instance: Optional[PromptCompressor] = None
+
 
 def get_compressor() -> PromptCompressor:
     """获取全局压缩器实例"""

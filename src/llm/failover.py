@@ -14,6 +14,7 @@
 - 线程安全：索引切换用 Lock 保护
 - 错误判定集中 in _is_failover_error()，命中才降级，其余异常照常上抛
 """
+
 from __future__ import annotations
 
 import logging
@@ -161,11 +162,11 @@ class RuntimeFailoverLLM:
         with self._lock:
             if self._idx + 1 >= len(self._chain):
                 return False
+            prev_name = self._chain[self._idx][0]
             self._idx += 1
             name = self._chain[self._idx][0]
         logger.warning(
-            f"[Failover] {self._chain[self._idx - 1][0]} 失败: {str(exc)[:120]}，"
-            f"已降级到 → {name}"
+            f"[Failover] {prev_name} 失败: {str(exc)[:120]}，" f"已降级到 → {name}"
         )
         return True
 

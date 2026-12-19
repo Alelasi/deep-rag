@@ -26,8 +26,9 @@ def evaluate_retrieval(graded_docs: list, total_relevant_in_kb: int = None) -> d
     }
 
 
-def evaluate_generation(hallucination_score: float, citations: list,
-                       answer: str, conflicts: list) -> dict:
+def evaluate_generation(
+    hallucination_score: float, citations: list, answer: str, conflicts: list
+) -> dict:
     """
     生成质量评估
     - faithfulness: 1 - hallucination_score（忠实度）
@@ -85,10 +86,10 @@ def evaluate_pipeline(state: dict) -> dict:
         overall = None
     else:
         overall = (
-            retrieval_eval["precision"] * 30 +
-            generation_eval["faithfulness"] * 40 +
-            generation_eval["citation_density"] * 15 +
-            generation_eval["completeness"] * 15
+            retrieval_eval["precision"] * 30
+            + generation_eval["faithfulness"] * 40
+            + generation_eval["citation_density"] * 15
+            + generation_eval["completeness"] * 15
         )
 
     return {

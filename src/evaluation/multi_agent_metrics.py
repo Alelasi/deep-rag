@@ -9,8 +9,8 @@ Multi-Agent 评测系统 - 协作效率、通信成本、决策准确率
 3. 决策准确率指标（路由准确率、Agent准确率）
 """
 
-from typing import Dict, List, Any
 from datetime import datetime
+from typing import Any, Dict, List
 
 
 class CollaborationMetrics:
@@ -25,7 +25,7 @@ class CollaborationMetrics:
         start_time: float,
         end_time: float,
         success: bool,
-        metadata: Dict = None
+        metadata: Dict = None,
     ):
         """
         记录 Agent 执行日志
@@ -37,14 +37,16 @@ class CollaborationMetrics:
             success: 是否成功
             metadata: 额外元数据
         """
-        self.execution_logs.append({
-            "agent": agent_name,
-            "start_time": start_time,
-            "end_time": end_time,
-            "duration": end_time - start_time,
-            "success": success,
-            "metadata": metadata or {}
-        })
+        self.execution_logs.append(
+            {
+                "agent": agent_name,
+                "start_time": start_time,
+                "end_time": end_time,
+                "duration": end_time - start_time,
+                "success": success,
+                "metadata": metadata or {},
+            }
+        )
 
     def calculate_metrics(self) -> Dict:
         """
@@ -124,11 +126,7 @@ class CommunicationMetrics:
         }
 
     def log_token_usage(
-        self,
-        agent_name: str,
-        model: str,
-        input_tokens: int,
-        output_tokens: int
+        self, agent_name: str, model: str, input_tokens: int, output_tokens: int
     ):
         """
         记录 Token 使用
@@ -139,20 +137,18 @@ class CommunicationMetrics:
             input_tokens: 输入Token数
             output_tokens: 输出Token数
         """
-        self.token_logs.append({
-            "agent": agent_name,
-            "model": model,
-            "input_tokens": input_tokens,
-            "output_tokens": output_tokens,
-            "timestamp": datetime.now().isoformat()
-        })
+        self.token_logs.append(
+            {
+                "agent": agent_name,
+                "model": model,
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "timestamp": datetime.now().isoformat(),
+            }
+        )
 
     def log_api_call(
-        self,
-        agent_name: str,
-        api_name: str,
-        response_time: float,
-        success: bool
+        self, agent_name: str, api_name: str, response_time: float, success: bool
     ):
         """
         记录 API 调用
@@ -163,13 +159,15 @@ class CommunicationMetrics:
             response_time: 响应时间（秒）
             success: 是否成功
         """
-        self.api_call_logs.append({
-            "agent": agent_name,
-            "api": api_name,
-            "response_time": response_time,
-            "success": success,
-            "timestamp": datetime.now().isoformat()
-        })
+        self.api_call_logs.append(
+            {
+                "agent": agent_name,
+                "api": api_name,
+                "response_time": response_time,
+                "success": success,
+                "timestamp": datetime.now().isoformat(),
+            }
+        )
 
     def calculate_metrics(self) -> Dict:
         """
@@ -220,13 +218,19 @@ class CommunicationMetrics:
 
         # 平均响应时间
         if self.api_call_logs:
-            avg_response_time = sum(log["response_time"] for log in self.api_call_logs) / len(self.api_call_logs)
+            avg_response_time = sum(
+                log["response_time"] for log in self.api_call_logs
+            ) / len(self.api_call_logs)
         else:
             avg_response_time = 0.0
 
         # 成本计算（简化版，假设使用 gpt-3.5-turbo）
-        model_pricing = self.pricing.get("gpt-3.5-turbo", {"input": 0.001, "output": 0.002})
-        cost = (total_input / 1000 * model_pricing["input"]) + (total_output / 1000 * model_pricing["output"])
+        model_pricing = self.pricing.get(
+            "gpt-3.5-turbo", {"input": 0.001, "output": 0.002}
+        )
+        cost = (total_input / 1000 * model_pricing["input"]) + (
+            total_output / 1000 * model_pricing["output"]
+        )
 
         return {
             "total_tokens": total_tokens,
@@ -252,7 +256,7 @@ class DecisionMetrics:
         query: str,
         predicted_strategy: str,
         actual_strategy: str = None,
-        confidence: float = None
+        confidence: float = None,
     ):
         """
         记录路由决策
@@ -263,20 +267,20 @@ class DecisionMetrics:
             actual_strategy: 实际应该使用的策略（可选，用于计算准确率）
             confidence: 置信度
         """
-        self.routing_logs.append({
-            "query": query[:50] + "..." if len(query) > 50 else query,
-            "predicted": predicted_strategy,
-            "actual": actual_strategy,
-            "confidence": confidence,
-            "correct": predicted_strategy == actual_strategy if actual_strategy else None
-        })
+        self.routing_logs.append(
+            {
+                "query": query[:50] + "..." if len(query) > 50 else query,
+                "predicted": predicted_strategy,
+                "actual": actual_strategy,
+                "confidence": confidence,
+                "correct": (
+                    predicted_strategy == actual_strategy if actual_strategy else None
+                ),
+            }
+        )
 
     def log_agent_decision(
-        self,
-        agent_name: str,
-        decision: str,
-        correct: bool,
-        confidence: float = None
+        self, agent_name: str, decision: str, correct: bool, confidence: float = None
     ):
         """
         记录 Agent 决策
@@ -287,12 +291,14 @@ class DecisionMetrics:
             correct: 是否正确
             confidence: 置信度
         """
-        self.agent_decision_logs.append({
-            "agent": agent_name,
-            "decision": decision,
-            "correct": correct,
-            "confidence": confidence
-        })
+        self.agent_decision_logs.append(
+            {
+                "agent": agent_name,
+                "decision": decision,
+                "correct": correct,
+                "confidence": confidence,
+            }
+        )
 
     def calculate_metrics(self) -> Dict:
         """
@@ -309,8 +315,12 @@ class DecisionMetrics:
         """
         # 路由准确率
         routing_decisions = len(self.routing_logs)
-        correct_routings = sum(1 for log in self.routing_logs if log.get("correct") is True)
-        routing_accuracy = correct_routings / routing_decisions if routing_decisions > 0 else 0.0
+        correct_routings = sum(
+            1 for log in self.routing_logs if log.get("correct") is True
+        )
+        routing_accuracy = (
+            correct_routings / routing_decisions if routing_decisions > 0 else 0.0
+        )
 
         # Agent 决策准确率
         agent_accuracy = {}
@@ -337,12 +347,16 @@ class DecisionMetrics:
             for log in self.routing_logs + self.agent_decision_logs
             if log.get("confidence") is not None
         ]
-        avg_confidence = sum(all_confidences) / len(all_confidences) if all_confidences else 0.0
+        avg_confidence = (
+            sum(all_confidences) / len(all_confidences) if all_confidences else 0.0
+        )
 
         return {
             "routing_accuracy": round(routing_accuracy, 2),
             "routing_decisions": routing_decisions,
-            "agent_decision_accuracy": {k: round(v, 2) for k, v in agent_accuracy.items()},
+            "agent_decision_accuracy": {
+                k: round(v, 2) for k, v in agent_accuracy.items()
+            },
             "agent_decisions": agent_decisions,
             "avg_confidence": round(avg_confidence, 2),
         }
@@ -396,17 +410,21 @@ class MultiAgentMetrics:
 
         # 决策准确率
         report.append("【决策准确率】")
-        report.append(f"  路由准确率: {decision_metrics['routing_accuracy'] * 100:.0f}% ✅")
+        report.append(
+            f"  路由准确率: {decision_metrics['routing_accuracy'] * 100:.0f}% ✅"
+        )
         report.append(f"  路由决策数: {decision_metrics['routing_decisions']}")
         report.append(f"  平均置信度: {decision_metrics['avg_confidence']}")
         report.append("")
 
         # 各Agent表现
         report.append("【各Agent表现】")
-        for agent, time_spent in collab_metrics['agent_times'].items():
-            tokens = comm_metrics['tokens_by_agent'].get(agent, 0)
-            accuracy = decision_metrics['agent_decision_accuracy'].get(agent, 0.0)
-            report.append(f"  {agent}: {accuracy * 100:.0f}% (耗时 {time_spent}秒, Token {tokens})")
+        for agent, time_spent in collab_metrics["agent_times"].items():
+            tokens = comm_metrics["tokens_by_agent"].get(agent, 0)
+            accuracy = decision_metrics["agent_decision_accuracy"].get(agent, 0.0)
+            report.append(
+                f"  {agent}: {accuracy * 100:.0f}% (耗时 {time_spent}秒, Token {tokens})"
+            )
 
         report.append("")
         report.append("=" * 80)

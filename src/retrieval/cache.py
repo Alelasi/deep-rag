@@ -10,14 +10,15 @@ v3.0改进（缓存与限流统一抽象）：
 - 日志统一使用标准库 logging.getLogger(__name__)
 - 补充类型注解
 """
-import os
-import time
+
 import abc
-import threading
 import gzip
 import hashlib
 import logging
+import os
 import pickle
+import threading
+import time
 
 try:
     import zstandard as _zstd  # type: ignore
@@ -38,6 +39,7 @@ CACHE_DIR.mkdir(parents=True, exist_ok=True)
 # ============================================================
 # 统一缓存抽象：TTL 语义 + 可插拔后端
 # ============================================================
+
 
 class CacheBackend(abc.ABC):
     """缓存后端抽象接口（可插拔）。默认实现见 MemoryBackend。
@@ -113,6 +115,7 @@ class MemoryBackend(CacheBackend):
 @dataclass
 class _Stored:
     """TTLCache 内部存储单元"""
+
     value: Any
     timestamp: float
 
@@ -235,13 +238,21 @@ class TTLCache:
 
 # === LRU缓存（最大容量限制）===
 _MAX_CACHE_SIZE = 128
-_doc_cache: "OrderedDict[str, Tuple[Any, float]]" = OrderedDict()  # collection_name -> (docs, timestamp)
-_bm25_cache: "OrderedDict[str, Tuple[Any, float]]" = OrderedDict()  # collection_name -> (bm25_instance, timestamp)
+_doc_cache: "OrderedDict[str, Tuple[Any, float]]" = (
+    OrderedDict()
+)  # collection_name -> (docs, timestamp)
+_bm25_cache: "OrderedDict[str, Tuple[Any, float]]" = (
+    OrderedDict()
+)  # collection_name -> (bm25_instance, timestamp)
 _cache_lock = threading.Lock()  # 保护上述两个 OrderedDict 的共享可变状态
 
 _CACHE_TTL = 3600  # 1小时过期（内存缓存）
-_DISK_TTL_MULTIPLIER = 24 * 30  # 磁盘缓存默认 30 天有效（避免大集合每日重建 900MB+ BM25）
-_DISK_CACHE_TTL = int(os.getenv("DEEP_RAG_DISK_CACHE_TTL", str(_CACHE_TTL * _DISK_TTL_MULTIPLIER)))
+_DISK_TTL_MULTIPLIER = (
+    24 * 30
+)  # 磁盘缓存默认 30 天有效（避免大集合每日重建 900MB+ BM25）
+_DISK_CACHE_TTL = int(
+    os.getenv("DEEP_RAG_DISK_CACHE_TTL", str(_CACHE_TTL * _DISK_TTL_MULTIPLIER))
+)
 
 
 def _touch(cache: "OrderedDict[str, Tuple[Any, float]]", key: str) -> None:
@@ -258,6 +269,7 @@ def _evict(cache: "OrderedDict[str, Tuple[Any, float]]") -> None:
 
 
 # === 文档列表缓存（内存 + 磁盘持久化）===
+
 
 def _doc_cache_path(collection_name: str) -> Path:
     """文档缓存基础路径（优先匹配 .pkl.zst / .pkl.gz / .pkl）"""
@@ -329,7 +341,9 @@ def get_cached_documents(collection_name: str, fetcher_fn: Callable[[], Any]) ->
             docs, ts = _doc_cache[collection_name]
             if now - ts < _CACHE_TTL:
                 _touch(_doc_cache, collection_name)
-                logger.debug(f"Doc cache HIT (memory): {collection_name} ({len(docs)} docs)")
+                logger.debug(
+                    f"Doc cache HIT (memory): {collection_name} ({len(docs)} docs)"
+                )
                 return docs
             else:
                 del _doc_cache[collection_name]
@@ -348,7 +362,9 @@ def get_cached_documents(collection_name: str, fetcher_fn: Callable[[], Any]) ->
                         # 内存 TTL 从“这次读出来”算起。沿磁盘里的旧 ts 会让内存缓存
                         # 下一次调用就判过期，反复反序列化同一份磁盘文件
                         _doc_cache[collection_name] = (docs, now)
-                    logger.info(f"Doc cache HIT (disk): {collection_name} ({len(docs)} docs)")
+                    logger.info(
+                        f"Doc cache HIT (disk): {collection_name} ({len(docs)} docs)"
+                    )
                     return docs
                 else:
                     logger.debug(f"Doc cache EXPIRED (disk): {collection_name}")
@@ -374,6 +390,7 @@ def get_cached_documents(collection_name: str, fetcher_fn: Callable[[], Any]) ->
 
 
 # === BM25索引缓存（内存 + 磁盘持久化）===
+
 
 def _bm25_cache_path(collection_name: str) -> Path:
     """BM25 缓存文件路径"""
@@ -472,6 +489,7 @@ def make_llm_cache_key(question: str, context: str, model: str = "") -> str:
 
 # === 缓存管理 ===
 
+
 def invalidate_collection(collection_name: str) -> None:
     """失效某个collection的内存与磁盘缓存（文档更新时调用）"""
     with _cache_lock:
@@ -479,7 +497,10 @@ def invalidate_collection(collection_name: str) -> None:
             if collection_name in cache:
                 del cache[collection_name]
                 logger.info(f"Cache invalidated: {collection_name}")
-        for base in (_doc_cache_path(collection_name), _bm25_cache_path(collection_name)):
+        for base in (
+            _doc_cache_path(collection_name),
+            _bm25_cache_path(collection_name),
+        ):
             for p in _candidate_cache_paths(base):
                 try:
                     if p.exists():

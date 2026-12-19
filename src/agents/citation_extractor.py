@@ -20,6 +20,7 @@
 只 import 标准库 + ``src.state`` + ``src.retrieval.chunk_schema``（后两者均 try/except 回落），
 保持零重依赖、可脱离 LLM / 向量库单测。
 """
+
 from __future__ import annotations
 
 import difflib
@@ -34,6 +35,7 @@ except Exception:  # pragma: no cover - 仅在 state 不可导入时触发
 try:
     from src.retrieval.chunk_schema import display_locator, read_meta
 except Exception:  # pragma: no cover - chunk_schema 缺失时的等价降级实现
+
     def read_meta(doc: Any, key: str, default: Any = None) -> Any:  # type: ignore[misc]
         if not isinstance(doc, dict):
             return default
@@ -158,8 +160,14 @@ def locate_best_snippet(
         if len(seg_s) < 4:
             continue
         seg_tokens = set(_SNIPPET_TOKEN_RE.findall(seg_s.lower()))
-        overlap = (len(claim_tokens & seg_tokens) / len(claim_tokens)) if claim_tokens else 0.0
-        seq_ratio = difflib.SequenceMatcher(None, claim_clean[:120], seg_s[:160]).ratio()
+        overlap = (
+            (len(claim_tokens & seg_tokens) / len(claim_tokens))
+            if claim_tokens
+            else 0.0
+        )
+        seq_ratio = difflib.SequenceMatcher(
+            None, claim_clean[:120], seg_s[:160]
+        ).ratio()
         score = 0.65 * overlap + 0.35 * seq_ratio
         if score > best_score:
             best_score = score
@@ -170,14 +178,23 @@ def locate_best_snippet(
         return clip, 0, len(clip), round(max(0.0, best_score), 3)
 
     s_idx, e_idx = best_span
-    snippet = text[s_idx:min(e_idx, s_idx + max_chars)].strip()
-    return snippet or text[:max_chars], s_idx, min(e_idx, s_idx + len(snippet)), round(best_score, 3)
+    snippet = text[s_idx : min(e_idx, s_idx + max_chars)].strip()
+    return (
+        snippet or text[:max_chars],
+        s_idx,
+        min(e_idx, s_idx + len(snippet)),
+        round(best_score, 3),
+    )
 
 
 def _claim_for_marker(answer: str, marker_num: int) -> str:
     """提取答案中包含 ``[marker_num]`` 标记的句子上下文用于定位原文。"""
     pat = re.compile(rf"\[[^\]]*\b{marker_num}\b[^\]]*\]")
-    matched = [seg.strip() for seg in _SENTENCE_SPLIT_RE.split(answer or "") if seg.strip() and pat.search(seg)]
+    matched = [
+        seg.strip()
+        for seg in _SENTENCE_SPLIT_RE.split(answer or "")
+        if seg.strip() and pat.search(seg)
+    ]
     return " ".join(matched) if matched else (answer or "")[:240]
 
 
@@ -195,7 +212,9 @@ def _make_citation(doc: Any, index: int, method: str, claim: str = "") -> "Citat
     page = read_meta(doc, "page", "")
     doc_id = read_meta(doc, "doc_id", "") or read_meta(doc, "id", "") or ""
     raw_content = _doc_content(doc)
-    snippet, char_start, char_end, match_score = locate_best_snippet(claim, raw_content, CITATION_TEXT_CHARS)
+    snippet, char_start, char_end, match_score = locate_best_snippet(
+        claim, raw_content, CITATION_TEXT_CHARS
+    )
     cite: Citation = Citation(  # type: ignore[call-arg]
         text=snippet,
         source=_doc_source(doc) or "未知",
@@ -208,16 +227,24 @@ def _make_citation(doc: Any, index: int, method: str, claim: str = "") -> "Citat
         char_end=char_end,
         match_score=match_score,
     )
-    vec_score = _opt_float(read_meta(doc, "vector_score", None) or read_meta(doc, "_score", None) or read_meta(doc, "similarity", None))
+    vec_score = _opt_float(
+        read_meta(doc, "vector_score", None)
+        or read_meta(doc, "_score", None)
+        or read_meta(doc, "similarity", None)
+    )
     if vec_score is not None:
         cite["vector_score"] = vec_score
-    bm25_score = _opt_float(read_meta(doc, "bm25_score", None) or read_meta(doc, "_bm25_score", None))
+    bm25_score = _opt_float(
+        read_meta(doc, "bm25_score", None) or read_meta(doc, "_bm25_score", None)
+    )
     if bm25_score is not None:
         cite["bm25_score"] = bm25_score
     rrf_score = _opt_float(read_meta(doc, "rrf_score", None))
     if rrf_score is not None:
         cite["rrf_score"] = rrf_score
-    heading = str(read_meta(doc, "heading_path", "") or read_meta(doc, "section", "") or "").strip()
+    heading = str(
+        read_meta(doc, "heading_path", "") or read_meta(doc, "section", "") or ""
+    ).strip()
     if heading:
         cite["heading_path"] = heading
     file_page = read_meta(doc, "file_page", None)
@@ -348,7 +375,9 @@ def _citations_by_marker(answer: str, numbered_docs: list[dict]) -> list["Citati
     for n in extract_markers(answer):
         if 1 <= n <= total:
             claim = _claim_for_marker(answer, n)
-            citations.append(_make_citation(numbered_docs[n - 1], n, "marker", claim=claim))
+            citations.append(
+                _make_citation(numbered_docs[n - 1], n, "marker", claim=claim)
+            )
     return citations
 
 

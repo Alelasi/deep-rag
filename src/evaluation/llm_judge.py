@@ -9,11 +9,12 @@
 
 裁判模型使用 temperature=0 保证确定性评估。
 """
+
 import json
 import logging
 import statistics
-from typing import Optional
 from pathlib import Path
+from typing import Optional
 
 log = logging.getLogger("deeprag")
 
@@ -55,6 +56,7 @@ class LLMJudge:
         """获取裁判LLM实例（temperature=0保证确定性）"""
         if self._llm is None:
             from src.config import get_llm
+
             # 裁判始终用 temperature=0（确定性评估）
             self._llm = get_llm(temperature=0)
         return self._llm
@@ -64,7 +66,9 @@ class LLMJudge:
         from langchain_core.messages import HumanMessage, SystemMessage
 
         messages = [
-            SystemMessage(content="你是严格的评分专家。只输出0-10的数字，不要输出其他内容。"),
+            SystemMessage(
+                content="你是严格的评分专家。只输出0-10的数字，不要输出其他内容。"
+            ),
             HumanMessage(content=prompt),
         ]
 
@@ -78,7 +82,8 @@ class LLMJudge:
 
             # 提取数字
             import re
-            numbers = re.findall(r'\d+\.?\d*', content)
+
+            numbers = re.findall(r"\d+\.?\d*", content)
             if numbers:
                 score = float(numbers[0])
                 return min(10.0, max(0.0, score))
@@ -163,7 +168,8 @@ class LLMJudge:
     def _eval_citations(self, answer: str, context: str) -> float:
         """评估引用准确度：引用标记是否准确对应文档"""
         import re
-        refs = re.findall(r'\[(\d+)\]', answer)
+
+        refs = re.findall(r"\[(\d+)\]", answer)
         if not refs:
             # 无引用标记
             return 3.0 if len(context) > 50 else 7.0
@@ -236,7 +242,9 @@ class LLMJudge:
         results = []
 
         for i, case in enumerate(test_cases, 1):
-            log.info(f"[LLMJudge] 评估 {i}/{len(test_cases)}: {case.get('query', '')[:30]}...")
+            log.info(
+                f"[LLMJudge] 评估 {i}/{len(test_cases)}: {case.get('query', '')[:30]}..."
+            )
 
             result = self.evaluate(
                 question=case.get("query", ""),
@@ -296,7 +304,9 @@ class LLMJudge:
 
 # === 用户反馈记录 ===
 
-FEEDBACK_LOG_PATH = Path(__file__).parent.parent.parent / "evaluation" / "feedback_log.json"
+FEEDBACK_LOG_PATH = (
+    Path(__file__).parent.parent.parent / "evaluation" / "feedback_log.json"
+)
 
 
 def record_feedback(query: str, answer: str, rating: str, mode: str = "enhanced"):

@@ -11,9 +11,8 @@ v2.9 改进：
 
 import json
 import random
-from typing import Dict, Any, Optional
 from pathlib import Path
-
+from typing import Any, Dict, Optional
 
 try:
     from src.logging_config import get_logger
@@ -23,7 +22,9 @@ except Exception:
     def get_logger(n):  # type: ignore
         return logging.getLogger(n)
 
+
 logger = get_logger(__name__)
+
 
 class PromptManager:
     """
@@ -63,7 +64,7 @@ class PromptManager:
         self,
         prompt_name: str,
         version: str = "latest",
-        variables: Optional[Dict[str, str]] = None
+        variables: Optional[Dict[str, str]] = None,
     ) -> str:
         """
         加载指定版本的Prompt
@@ -97,7 +98,7 @@ class PromptManager:
             prompt = self.cache[cache_key]
         else:
             # 读取文件
-            with open(file_path, 'r', encoding='utf-8') as f:
+            with open(file_path, "r", encoding="utf-8") as f:
                 prompt = f.read()
             self.cache[cache_key] = prompt
 
@@ -115,7 +116,7 @@ class PromptManager:
         version: str,
         content: str,
         description: str = "",
-        author: str = ""
+        author: str = "",
     ):
         """
         保存新版本Prompt
@@ -131,7 +132,7 @@ class PromptManager:
         file_name = f"{prompt_name}_{version}.txt"
         file_path = self.prompts_dir / file_name
 
-        with open(file_path, 'w', encoding='utf-8') as f:
+        with open(file_path, "w", encoding="utf-8") as f:
             f.write(content)
 
         # 更新元数据
@@ -143,7 +144,7 @@ class PromptManager:
             "file": file_name,
             "description": description,
             "author": author,
-            "created_at": self._get_timestamp()
+            "created_at": self._get_timestamp(),
         }
 
         self.metadata[prompt_name]["versions"].append(version_info)
@@ -189,10 +190,7 @@ class PromptManager:
         return versions[-1]
 
     def compare_versions(
-        self,
-        prompt_name: str,
-        version1: str,
-        version2: str
+        self, prompt_name: str, version1: str, version2: str
     ) -> Dict[str, str]:
         """
         对比两个版本的差异
@@ -212,15 +210,15 @@ class PromptManager:
         content1 = self.load_prompt(prompt_name, version1)
         content2 = self.load_prompt(prompt_name, version2)
 
-        lines1 = content1.split('\n')
-        lines2 = content2.split('\n')
+        lines1 = content1.split("\n")
+        lines2 = content2.split("\n")
 
         return {
             "version1": content1,
             "version2": content2,
             "lines1": len(lines1),
             "lines2": len(lines2),
-            "diff_lines": len(lines2) - len(lines1)
+            "diff_lines": len(lines2) - len(lines1),
         }
 
     def get_version_info(self, prompt_name: str, version: str) -> Optional[Dict]:
@@ -287,25 +285,27 @@ class PromptManager:
     def _load_metadata(self) -> Dict:
         """加载元数据"""
         if self.metadata_file.exists():
-            with open(self.metadata_file, 'r', encoding='utf-8') as f:
+            with open(self.metadata_file, "r", encoding="utf-8") as f:
                 return json.load(f)
         return {}
 
     def _save_metadata(self):
         """保存元数据"""
-        with open(self.metadata_file, 'w', encoding='utf-8') as f:
+        with open(self.metadata_file, "w", encoding="utf-8") as f:
             json.dump(self.metadata, f, ensure_ascii=False, indent=2)
 
     @staticmethod
     def _get_timestamp() -> str:
         """获取时间戳"""
         from datetime import datetime
+
         return datetime.now().isoformat()
 
 
 # ============================================================================
 # 初始化默认Prompt
 # ============================================================================
+
 
 def init_default_prompts(manager: PromptManager):
     """初始化默认Prompt版本"""
@@ -341,7 +341,7 @@ def init_default_prompts(manager: PromptManager):
         version="v1",
         content=system_prompt_v1,
         description="初始版本，基础ReAct + 安全约束",
-        author="system"
+        author="system",
     )
 
     logger.info("✅ 初始化默认Prompt完成")
@@ -350,6 +350,7 @@ def init_default_prompts(manager: PromptManager):
 # ============================================================================
 # 使用示例
 # ============================================================================
+
 
 def demo_prompt_manager():
     """演示Prompt管理器"""
@@ -365,9 +366,7 @@ def demo_prompt_manager():
 
     # 加载最新版本
     prompt = manager.load_prompt(
-        "system_prompt",
-        version="latest",
-        variables={"tools_desc": "[工具列表...]"}
+        "system_prompt", version="latest", variables={"tools_desc": "[工具列表...]"}
     )
 
     logger.info(f"最新版本: {manager.get_latest_version('system_prompt')}")
@@ -400,8 +399,11 @@ def _get_pm() -> PromptManager:
     global _pm
     if _pm is None:
         from pathlib import Path
+
         # 项目根目录下的 prompts/ 文件夹
-        project_root = Path(__file__).parent.parent.parent  # src/tools/modules/ -> project root
+        project_root = Path(
+            __file__
+        ).parent.parent.parent  # src/tools/modules/ -> project root
         prompts_dir = project_root / "prompts"
         _pm = PromptManager(prompts_dir=str(prompts_dir))
     return _pm

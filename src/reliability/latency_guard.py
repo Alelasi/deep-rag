@@ -3,14 +3,15 @@
 不是熔断（熔断管的是"服务挂了"），这里管的是"服务还活着但越来越慢"。
 判定只看历史耗时，不做预测；恢复也自动，慢请求占比回落即解除。
 """
+
 from __future__ import annotations
 
 import threading
 from collections import deque
 
-_WINDOW = 20          # 观察最近 20 次请求
+_WINDOW = 20  # 观察最近 20 次请求
 _SLOW_SECONDS = 20.0  # 单次超过 20 秒算慢
-_SLOW_RATIO = 0.4     # 四成以上是慢请求就降载
+_SLOW_RATIO = 0.4  # 四成以上是慢请求就降载
 
 _lock = threading.Lock()
 _samples: deque[float] = deque(maxlen=_WINDOW)

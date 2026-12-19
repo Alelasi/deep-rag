@@ -36,18 +36,20 @@ cost_tracker.check_budget(estimated_cost=0.02)   # 超限则抛 BudgetExceededEr
 print(cost_tracker.get_summary())
 ```
 """
-import logging
-import time
-import json
-import threading
-from collections import deque
-from typing import Any, Callable, Deque, Dict, Optional
-from dataclasses import dataclass, field
+
 import functools
+import json
+import logging
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any, Callable, Deque, Dict, Optional
 
 # 可选依赖：tiktoken（精确token计数）
 try:
     import tiktoken
+
     TIKTOKEN_AVAILABLE = True
 except ImportError:
     TIKTOKEN_AVAILABLE = False
@@ -57,6 +59,7 @@ log = logging.getLogger(__name__)
 
 
 # ========== 结构化日志辅助 ==========
+
 
 def _emit(level: int, event: str, **fields: Any) -> None:
     """以 JSON 行输出结构化日志，便于集中采集。"""
@@ -69,17 +72,15 @@ def _emit(level: int, event: str, **fields: Any) -> None:
 
 PRICING = {
     # OpenAI
-    "gpt-4": {"input": 0.03/1000, "output": 0.06/1000},
-    "gpt-4-turbo": {"input": 0.01/1000, "output": 0.03/1000},
-    "gpt-4o": {"input": 0.005/1000, "output": 0.015/1000},
-    "gpt-4o-mini": {"input": 0.00015/1000, "output": 0.0006/1000},
-    "gpt-3.5-turbo": {"input": 0.0015/1000, "output": 0.002/1000},
-
+    "gpt-4": {"input": 0.03 / 1000, "output": 0.06 / 1000},
+    "gpt-4-turbo": {"input": 0.01 / 1000, "output": 0.03 / 1000},
+    "gpt-4o": {"input": 0.005 / 1000, "output": 0.015 / 1000},
+    "gpt-4o-mini": {"input": 0.00015 / 1000, "output": 0.0006 / 1000},
+    "gpt-3.5-turbo": {"input": 0.0015 / 1000, "output": 0.002 / 1000},
     # Anthropic
-    "claude-opus-4": {"input": 0.015/1000, "output": 0.075/1000},
-    "claude-sonnet-4": {"input": 0.003/1000, "output": 0.015/1000},
-    "claude-haiku-4": {"input": 0.0008/1000, "output": 0.004/1000},
-
+    "claude-opus-4": {"input": 0.015 / 1000, "output": 0.075 / 1000},
+    "claude-sonnet-4": {"input": 0.003 / 1000, "output": 0.015 / 1000},
+    "claude-haiku-4": {"input": 0.0008 / 1000, "output": 0.004 / 1000},
     # 本地模型（免费）
     "ollama": {"input": 0.0, "output": 0.0},
     "lmstudio": {"input": 0.0, "output": 0.0},
@@ -135,6 +136,7 @@ def _resolve_tenant(tenant: Optional[str]) -> str:
 @dataclass
 class TokenUsage:
     """Token使用记录"""
+
     input_tokens: int
     output_tokens: int
     total_tokens: int
@@ -154,7 +156,7 @@ class CostTracker:
         self.total_cost: float = 0.0
         self.budget_limit: Optional[float] = None
         self.budget_warning_threshold: float = 0.8  # 80%预算时告警
-        self.budget_enforce: bool = False           # 是否硬拦截（默认仅告警）
+        self.budget_enforce: bool = False  # 是否硬拦截（默认仅告警）
 
         # 聚合计数器：与明细解耦，明细被淘汰也不会导致统计失真
         self._total_tokens: int = 0
@@ -210,10 +212,7 @@ class CostTracker:
             return int(len(text) * 1.3)
 
     def calculate_cost(
-        self,
-        input_tokens: int,
-        output_tokens: int,
-        model: str
+        self, input_tokens: int, output_tokens: int, model: str
     ) -> float:
         """
         计算成本
@@ -247,10 +246,7 @@ class CostTracker:
             log.warning(f"未知模型定价: {model}，按免费处理")
             pricing = {"input": 0.0, "output": 0.0}
 
-        cost = (
-            input_tokens * pricing["input"] +
-            output_tokens * pricing["output"]
-        )
+        cost = input_tokens * pricing["input"] + output_tokens * pricing["output"]
 
         return cost
 
@@ -302,7 +298,7 @@ class CostTracker:
 
         # 加锁保护累计状态与预算检查
         with self._lock:
-            self.usage_records.append(usage)   # deque 满时自动淘汰最旧一条
+            self.usage_records.append(usage)  # deque 满时自动淘汰最旧一条
             self.total_cost += cost
             self._total_tokens += total_tokens
             self._total_calls += 1
@@ -346,19 +342,19 @@ class CostTracker:
         entry = bucket.get(key)
         if entry is None:
             entry = {
-                'calls': 0,
-                'input_tokens': 0,
-                'output_tokens': 0,
-                'total_tokens': 0,
-                'cost_usd': 0.0,
+                "calls": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "total_tokens": 0,
+                "cost_usd": 0.0,
             }
             bucket[key] = entry
 
-        entry['calls'] += 1
-        entry['input_tokens'] += usage.input_tokens
-        entry['output_tokens'] += usage.output_tokens
-        entry['total_tokens'] += usage.total_tokens
-        entry['cost_usd'] += usage.cost_usd
+        entry["calls"] += 1
+        entry["input_tokens"] += usage.input_tokens
+        entry["output_tokens"] += usage.output_tokens
+        entry["total_tokens"] += usage.total_tokens
+        entry["cost_usd"] += usage.cost_usd
 
     def set_budget(
         self,
@@ -417,27 +413,27 @@ class CostTracker:
 
         if limit is None:
             return {
-                'enabled': False,
-                'enforce': enforce,
-                'used_usd': used,
-                'limit_usd': None,
-                'remaining_usd': None,
-                'usage_rate': None,
-                'tripped': False,
+                "enabled": False,
+                "enforce": enforce,
+                "used_usd": used,
+                "limit_usd": None,
+                "remaining_usd": None,
+                "usage_rate": None,
+                "tripped": False,
             }
 
         projected = used + max(estimated_cost, 0.0)
         will_exceed = projected >= limit
 
         status = {
-            'enabled': True,
-            'enforce': enforce,
-            'used_usd': used,
-            'limit_usd': limit,
-            'remaining_usd': limit - used,
-            'usage_rate': used / limit,
-            'projected_usd': projected,
-            'tripped': tripped or will_exceed,
+            "enabled": True,
+            "enforce": enforce,
+            "used_usd": used,
+            "limit_usd": limit,
+            "remaining_usd": limit - used,
+            "usage_rate": used / limit,
+            "projected_usd": projected,
+            "tripped": tripped or will_exceed,
         }
 
         if enforce and (tripped or will_exceed):
@@ -477,7 +473,7 @@ class CostTracker:
         usage_rate = self.total_cost / self.budget_limit
 
         if usage_rate >= 1.0:
-            self._budget_tripped = True   # 置熔断位，后续 check_budget 直接拒绝
+            self._budget_tripped = True  # 置熔断位，后续 check_budget 直接拒绝
             _emit(
                 logging.ERROR,
                 "budget_exceeded",
@@ -523,62 +519,66 @@ class CostTracker:
         budget_info: Optional[Dict[str, Any]] = None
         if budget_limit is not None:
             budget_info = {
-                'limit_usd': budget_limit,
-                'used_usd': total_cost,
-                'remaining_usd': budget_limit - total_cost,
-                'usage_rate': total_cost / budget_limit,
-                'enforce': enforce,
-                'tripped': tripped,
+                "limit_usd": budget_limit,
+                "used_usd": total_cost,
+                "remaining_usd": budget_limit - total_cost,
+                "usage_rate": total_cost / budget_limit,
+                "enforce": enforce,
+                "tripped": tripped,
             }
 
         if total_calls == 0:
             return {
-                'total_cost': 0.0,
-                'total_tokens': 0,
-                'total_calls': 0,
-                'by_model': {},
-                'by_tenant': {},
-                'budget': budget_info
+                "total_cost": 0.0,
+                "total_tokens": 0,
+                "total_calls": 0,
+                "by_model": {},
+                "by_tenant": {},
+                "budget": budget_info,
             }
 
         return {
-            'total_cost': total_cost,
-            'total_tokens': total_tokens,
-            'total_calls': total_calls,
-            'by_model': by_model,
-            'by_tenant': by_tenant,
-            'budget': budget_info
+            "total_cost": total_cost,
+            "total_tokens": total_tokens,
+            "total_calls": total_calls,
+            "by_model": by_model,
+            "by_tenant": by_tenant,
+            "budget": budget_info,
         }
 
     def print_summary(self) -> None:
         """打印统计摘要"""
         summary = self.get_summary()
 
-        print("\n" + "="*60)
+        print("\n" + "=" * 60)
         print("成本统计摘要")
-        print("="*60)
+        print("=" * 60)
 
         print(f"\n总调用次数: {summary['total_calls']}")
         print(f"总Tokens: {summary['total_tokens']:,}")
         print(f"总成本: ${summary['total_cost']:.6f}")
 
-        if summary['budget']:
-            budget = summary['budget']
+        if summary["budget"]:
+            budget = summary["budget"]
             print(f"\n预算:")
             print(f"  限额: ${budget['limit_usd']:.2f}")
-            print(f"  已用: ${budget['used_usd']:.6f} ({budget['usage_rate']*100:.1f}%)")
+            print(
+                f"  已用: ${budget['used_usd']:.6f} ({budget['usage_rate']*100:.1f}%)"
+            )
             print(f"  剩余: ${budget['remaining_usd']:.6f}")
 
-        if summary['by_model']:
+        if summary["by_model"]:
             print(f"\n按模型统计:")
-            for model, stats in summary['by_model'].items():
+            for model, stats in summary["by_model"].items():
                 print(f"  {model}:")
                 print(f"    调用: {stats['calls']}次")
-                print(f"    Tokens: {stats['total_tokens']:,} "
-                      f"(输入:{stats['input_tokens']:,}, 输出:{stats['output_tokens']:,})")
+                print(
+                    f"    Tokens: {stats['total_tokens']:,} "
+                    f"(输入:{stats['input_tokens']:,}, 输出:{stats['output_tokens']:,})"
+                )
                 print(f"    成本: ${stats['cost_usd']:.6f}")
 
-        print("="*60)
+        print("=" * 60)
 
 
 # ========== 2. 全局实例 ==========
@@ -587,6 +587,7 @@ cost_tracker = CostTracker()
 
 
 # ========== 3. 装饰器 ==========
+
 
 def track_cost(model: str = "gpt-4") -> Callable:
     """
@@ -600,6 +601,7 @@ def track_cost(model: str = "gpt-4") -> Callable:
         return response.content
     ```
     """
+
     def decorator(func: Callable) -> Callable:
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -608,7 +610,7 @@ def track_cost(model: str = "gpt-4") -> Callable:
 
             # 尝试提取输入输出
             # （需要函数返回包含input/output的对象）
-            if hasattr(result, 'content'):
+            if hasattr(result, "content"):
                 # LangChain AIMessage
                 input_text = args[0] if args else ""
                 output_text = result.content
@@ -617,6 +619,7 @@ def track_cost(model: str = "gpt-4") -> Callable:
             return result
 
         return wrapper
+
     return decorator
 
 
@@ -632,7 +635,7 @@ if __name__ == "__main__":
         tracker.track(
             input_text="如何配置LangChain的API Key？",
             output_text="配置 LangChain 的 API Key 步骤：1. 创建.env文件..." * 20,
-            model="gpt-4"
+            model="gpt-4",
         )
 
     tracker.print_summary()
@@ -647,6 +650,6 @@ if __name__ == "__main__":
         cost = tracker.calculate_cost(
             tracker.count_tokens(input_text, model),
             tracker.count_tokens(output_text, model),
-            model
+            model,
         )
         print(f"  {model:20s}: ${cost:.6f}")

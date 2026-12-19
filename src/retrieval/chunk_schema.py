@@ -13,6 +13,7 @@ payload 写入格式形如::
 
 本模块**零项目内依赖**（只依赖标准库），避免与 retrieval 包形成 import 环。
 """
+
 from __future__ import annotations
 
 import time
@@ -61,13 +62,13 @@ def build_metadata(
     """
     return {
         "source": source,
-        "page": page,                 # 语义 = chunk 序号，勿改
-        "chunk_index": chunk_index,   # 0-based 副本
+        "page": page,  # 语义 = chunk 序号，勿改
+        "chunk_index": chunk_index,  # 0-based 副本
         "project": project,
         "content_hash": content_hash,
         "mtime": mtime,
         "heading_path": heading_path,
-        "file_page": file_page,       # 物理页 / sheet / slide，纯文本为 None
+        "file_page": file_page,  # 物理页 / sheet / slide，纯文本为 None
         "ext": ext,
         "indexed_at": time.time(),
         "schema_v": PAYLOAD_SCHEMA_VERSION,

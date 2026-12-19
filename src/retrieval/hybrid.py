@@ -6,8 +6,11 @@
 并行版见 hybrid_retriever.ParallelHybridRetriever(bm25, vector)，
 构造签名不同，勿与本类混用同名导入。
 """
+
 import logging
+
 import jieba
+
 from src.retrieval.fusion import DEFAULT_RRF_K, reciprocal_rank_fusion
 from src.retrieval.indexer import Indexer
 from src.state import Document
@@ -22,8 +25,13 @@ class HybridRetriever:
         """绑定一个 Indexer 作为两路检索的共同数据源。"""
         self.indexer = indexer
 
-    def retrieve(self, query: str, top_k: int = 8,
-                 bm25_weight: float = 0.4, vector_weight: float = 0.6) -> list[Document]:
+    def retrieve(
+        self,
+        query: str,
+        top_k: int = 8,
+        bm25_weight: float = 0.4,
+        vector_weight: float = 0.6,
+    ) -> list[Document]:
         """混合检索：统一复用 fusion.reciprocal_rank_fusion 合并两路排序结果。"""
         bm25_results = self._bm25_search(query, top_k=top_k * 2)
         vector_results = self._vector_search(query, top_k=top_k * 2)
@@ -44,13 +52,15 @@ class HybridRetriever:
         for did, rrf_score, _hits in fused[:top_k]:
             if did in all_docs:
                 doc = all_docs[did]
-                results.append(Document(
-                    doc_id=did,
-                    content=doc["content"],
-                    source=doc.get("source", ""),
-                    page=doc.get("page", 0),
-                    metadata={"rrf_score": round(rrf_score, 6)},
-                ))
+                results.append(
+                    Document(
+                        doc_id=did,
+                        content=doc["content"],
+                        source=doc.get("source", ""),
+                        page=doc.get("page", 0),
+                        metadata={"rrf_score": round(rrf_score, 6)},
+                    )
+                )
 
         return results
 
@@ -99,16 +109,24 @@ class HybridRetriever:
                 )
                 if results and results["ids"] and results["ids"][0]:
                     for i, doc_id in enumerate(results["ids"][0]):
-                        meta = results["metadatas"][0][i] if results["metadatas"] else {}
-                        content = results["documents"][0][i] if results["documents"] else ""
-                        distance = results["distances"][0][i] if results["distances"] else 1.0
-                        all_docs.append({
-                            "doc_id": doc_id,
-                            "content": content,
-                            "source": meta.get("source", ""),
-                            "page": meta.get("page", 0),
-                            "_vector_distance": float(distance),
-                        })
+                        meta = (
+                            results["metadatas"][0][i] if results["metadatas"] else {}
+                        )
+                        content = (
+                            results["documents"][0][i] if results["documents"] else ""
+                        )
+                        distance = (
+                            results["distances"][0][i] if results["distances"] else 1.0
+                        )
+                        all_docs.append(
+                            {
+                                "doc_id": doc_id,
+                                "content": content,
+                                "source": meta.get("source", ""),
+                                "page": meta.get("page", 0),
+                                "_vector_distance": float(distance),
+                            }
+                        )
             except Exception as e:
                 log.warning(f"子集合 {col.name} 查询失败: {e}")
                 continue

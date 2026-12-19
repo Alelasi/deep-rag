@@ -12,14 +12,15 @@
 存储格式：JSON 文件，每条记录包含：
   id, timestamp, question, answer, error_type, metrics, corrected, correction
 """
-import json
+
 import hashlib
+import json
 import logging
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from src.config import DATA_DIR, EMBEDDING_MODEL, DEVICE
+from src.config import DATA_DIR, DEVICE, EMBEDDING_MODEL
 
 log = logging.getLogger("deeprag.error_book")
 
@@ -61,7 +62,11 @@ class ErrorBook:
             if self.storage_path.exists():
                 with open(self.storage_path, "r", encoding="utf-8") as f:
                     self.records = json.load(f)
-                log.info("错题集加载成功: %d 条记录 (%s)", len(self.records), self.storage_path)
+                log.info(
+                    "错题集加载成功: %d 条记录 (%s)",
+                    len(self.records),
+                    self.storage_path,
+                )
             else:
                 self.records = []
                 log.info("错题集文件不存在，初始化空记录: %s", self.storage_path)
@@ -75,7 +80,9 @@ class ErrorBook:
             self.storage_path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.storage_path, "w", encoding="utf-8") as f:
                 json.dump(self.records, f, ensure_ascii=False, indent=2)
-            log.info("错题集保存成功: %d 条记录 (%s)", len(self.records), self.storage_path)
+            log.info(
+                "错题集保存成功: %d 条记录 (%s)", len(self.records), self.storage_path
+            )
         except OSError as e:
             log.error("错题集保存失败: %s", e)
 
@@ -120,7 +127,9 @@ class ErrorBook:
         }
 
         # 同一问题重复触发时原位更新，保留人工已订正状态而不堆砌重复条目
-        existing_idx = next((i for i, r in enumerate(self.records) if r.get("id") == rec_id), None)
+        existing_idx = next(
+            (i for i, r in enumerate(self.records) if r.get("id") == rec_id), None
+        )
         if existing_idx is not None:
             prev = self.records[existing_idx]
             if prev.get("corrected"):
@@ -132,7 +141,9 @@ class ErrorBook:
         self.save()
         log.warning(
             "记录错题 [id=%s, type=%s]: %s",
-            record["id"], error_type, question[:80],
+            record["id"],
+            error_type,
+            question[:80],
         )
         return record
 
@@ -188,6 +199,7 @@ class ErrorBook:
         """延迟加载 SentenceTransformer 嵌入模型（与 Indexer 共享缓存）"""
         if self._embedder is None:
             from src.ui.model_cache import get_embedding_model
+
             self._embedder = get_embedding_model(EMBEDDING_MODEL, DEVICE)
         return self._embedder
 
@@ -217,6 +229,7 @@ class ErrorBook:
 
             # 计算余弦相似度
             import numpy as np
+
             query_vec = np.array(query_emb)
             history_vecs = np.array(history_embs)
             # 余弦相似度 = dot(a,b) / (||a|| * ||b||)
@@ -234,7 +247,9 @@ class ErrorBook:
                     record.pop("_embedding", None)  # 返回时移除内部缓存字段
                     results.append(record)
 
-            log.info("相似错题检索: query='%s...' → %d 条匹配", question[:40], len(results))
+            log.info(
+                "相似错题检索: query='%s...' → %d 条匹配", question[:40], len(results)
+            )
             return results
 
         except Exception as e:

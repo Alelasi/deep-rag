@@ -8,6 +8,7 @@ v2.9 架构要点：
 3. **融合解耦**：RRF 逻辑抽到 src/retrieval/fusion.py（纯函数，可单测）。
 4. **配置集中化**：k 与权重参数统一从 src.config 读取。
 """
+
 import logging
 
 import jieba
@@ -28,6 +29,7 @@ def _cfg(name: str, fallback):
     """从 src.config 读取配置项，不可用时回落字面量默认值。"""
     try:
         from src import config
+
         return getattr(config, name, fallback)
     except Exception:
         return fallback
@@ -56,15 +58,23 @@ class QdrantHybridRetriever:
         # 只在首次拿不到 BM25 时 debug 一次，避免每查询刷屏
         self._bm25_missing_logged = False
 
-    def search(self, query: str, top_k: int = 8,
-               bm25_weight: float | None = None,
-               vector_weight: float | None = None) -> list[Document]:
+    def search(
+        self,
+        query: str,
+        top_k: int = 8,
+        bm25_weight: float | None = None,
+        vector_weight: float | None = None,
+    ) -> list[Document]:
         """混合检索（兼容旧接口）"""
         return self.retrieve(query, top_k, bm25_weight, vector_weight)
 
-    def retrieve(self, query: str, top_k: int = 8,
-                 bm25_weight: float | None = None,
-                 vector_weight: float | None = None) -> list[Document]:
+    def retrieve(
+        self,
+        query: str,
+        top_k: int = 8,
+        bm25_weight: float | None = None,
+        vector_weight: float | None = None,
+    ) -> list[Document]:
         """混合检索：BM25 + Qdrant 向量 + RRF 融合"""
         # 默认值在调用期解析（而非 import 期），保证改 config 立即生效、也便于测试
         if bm25_weight is None:
@@ -85,7 +95,9 @@ class QdrantHybridRetriever:
         if len(fusion_paths) < 2:
             log.info(
                 "混合检索仅命中 %s 路: bm25=%d篇, vector=%d篇",
-                fusion_paths or ["无"], len(bm25_results), len(vector_results),
+                fusion_paths or ["无"],
+                len(bm25_results),
+                len(vector_results),
             )
 
         # RRF 合并（纯函数，见 src/retrieval/fusion.py）
@@ -126,21 +138,26 @@ class QdrantHybridRetriever:
                 if doc.get("_vector_distance") is not None:
                     metadata["vector_distance"] = doc["_vector_distance"]
 
-                results.append(Document(
-                    doc_id=did,
-                    content=doc["content"],
-                    source=doc.get("source", ""),
-                    page=doc.get("page", 0),
-                    metadata=metadata,
-                ))
+                results.append(
+                    Document(
+                        doc_id=did,
+                        content=doc["content"],
+                        source=doc.get("source", ""),
+                        page=doc.get("page", 0),
+                        metadata=metadata,
+                    )
+                )
         try:
             from src.retrieval.source_filter import (
                 apply_source_diversification,
                 filter_docs,
                 prefer_exact_type_stack,
             )
+
             results = filter_docs(results)
-            results = apply_source_diversification(results, max_per_source=2, bib_penalty=0.08)
+            results = apply_source_diversification(
+                results, max_per_source=2, bib_penalty=0.08
+            )
             # query 从调用方传入：在 retrieve() 内可用
             results = prefer_exact_type_stack(query, results)[:top_k]
         except Exception:
@@ -248,7 +265,8 @@ class QdrantHybridRetriever:
                 log.debug(
                     "BM25 全部得分非正（语料 %d 篇，查询词覆盖过广导致 IDF<=0），"
                     "按相对名次回落 %d 条，避免退化为单路",
-                    len(docs), len(results),
+                    len(docs),
+                    len(results),
                 )
         return results
 

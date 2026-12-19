@@ -31,12 +31,13 @@ v3.0改进（缓存与限流统一抽象）：
     # 获取缓存统计
     stats = manager.get_stats()
 """
-import time
+
+import hashlib
 import logging
 import threading
-import hashlib
-from typing import Optional, List, Dict, Any
+import time
 from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
 
 from src.retrieval.cache import CacheBackend, MemoryBackend
 
@@ -46,6 +47,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class CacheStats:
     """缓存统计"""
+
     total_requests: int = 0
     cache_hits: int = 0
     cache_misses: int = 0
@@ -90,7 +92,9 @@ class PromptCacheManager:
     """
 
     def __init__(self, backend: Optional[CacheBackend] = None):
-        self._backend: CacheBackend = backend if backend is not None else MemoryBackend()
+        self._backend: CacheBackend = (
+            backend if backend is not None else MemoryBackend()
+        )
         self._stats = CacheStats()
         self._last_system_prompt_hash: Optional[str] = None
         self._system_prompt_cache_count: int = 0
@@ -221,6 +225,7 @@ class PromptCacheManager:
     def get_cache_config(self) -> Dict[str, Any]:
         """获取当前缓存配置建议"""
         import os
+
         return {
             "backend": type(self._backend).__name__,
             "ollama_kv_cache_type": os.getenv("OLLAMA_KV_CACHE_TYPE", "未配置"),
@@ -238,6 +243,7 @@ class PromptCacheManager:
 # ============================================================
 # 缓存友好的Prompt模板
 # ============================================================
+
 
 class CacheFriendlyPrompts:
     """缓存友好的Prompt模板
@@ -288,11 +294,11 @@ JSON: {"verified": true/false, "confidence": 0-100, "evidence": [...]}"""
         return [
             {
                 "user": "什么是向量检索？",
-                "assistant": "向量检索是将文本转换为向量表示，通过计算向量相似度来搜索相关文档的技术。[来源: 检索技术文档]"
+                "assistant": "向量检索是将文本转换为向量表示，通过计算向量相似度来搜索相关文档的技术。[来源: 检索技术文档]",
             },
             {
                 "user": "RAG系统的核心组件有哪些？",
-                "assistant": "RAG系统的核心组件包括：1) 文档索引模块 2) 向量检索模块 3) 上下文组装模块 4) LLM生成模块。[来源: RAG架构文档]"
+                "assistant": "RAG系统的核心组件包括：1) 文档索引模块 2) 向量检索模块 3) 上下文组装模块 4) LLM生成模块。[来源: RAG架构文档]",
             },
         ]
 

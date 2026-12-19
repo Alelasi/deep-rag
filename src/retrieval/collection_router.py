@@ -5,6 +5,7 @@
 2. 返回推荐 collection 列表（按优先级）
 3. 可选：检测用户所选库是否与问题域冲突
 """
+
 from __future__ import annotations
 
 import re
@@ -13,29 +14,112 @@ from typing import List, Optional, Tuple
 # 域 → 关键词（小写匹配前会 lower；中文保持原样）
 DOMAIN_KEYWORDS = {
     "psychology": [
-        "mbti", "intj", "intp", "entj", "entp", "infj", "infp", "enfj", "enfp",
-        "istj", "isfj", "estj", "esfj", "istp", "isfp", "estp", "esfp",
-        "九型", "人格", "认知功能", "主导功能", "功能堆栈", "依恋", "荣格",
-        "外倾", "内倾", "ni", "ne", "si", "se", "ti", "te", "fi", "fe",
-        "心理", "投射", "阴影", "防御机制", "依恋类型", "安全型", "焦虑型",
-        "四个维度", "八个认知", "维度", "外向", "内向", "感觉", "直觉",
-        "判断", "知觉", "功能排序", "类型学",
+        "mbti",
+        "intj",
+        "intp",
+        "entj",
+        "entp",
+        "infj",
+        "infp",
+        "enfj",
+        "enfp",
+        "istj",
+        "isfj",
+        "estj",
+        "esfj",
+        "istp",
+        "isfp",
+        "estp",
+        "esfp",
+        "九型",
+        "人格",
+        "认知功能",
+        "主导功能",
+        "功能堆栈",
+        "依恋",
+        "荣格",
+        "外倾",
+        "内倾",
+        "ni",
+        "ne",
+        "si",
+        "se",
+        "ti",
+        "te",
+        "fi",
+        "fe",
+        "心理",
+        "投射",
+        "阴影",
+        "防御机制",
+        "依恋类型",
+        "安全型",
+        "焦虑型",
+        "四个维度",
+        "八个认知",
+        "维度",
+        "外向",
+        "内向",
+        "感觉",
+        "直觉",
+        "判断",
+        "知觉",
+        "功能排序",
+        "类型学",
     ],
     "thesis": [
-        "论文", "实验", "准确率", "数据集", "基线", "消融", "损失函数",
-        "过拟合", "类别不平衡", "召回率", "f1", "深度学习", "神经网络",
-        "训练", "验证集", "混淆矩阵", "采样", "真正例", "假正例", "假负例",
-        "tp", "fp", "fn", "tn", "分类", "评估",
+        "论文",
+        "实验",
+        "准确率",
+        "数据集",
+        "基线",
+        "消融",
+        "损失函数",
+        "过拟合",
+        "类别不平衡",
+        "召回率",
+        "f1",
+        "深度学习",
+        "神经网络",
+        "训练",
+        "验证集",
+        "混淆矩阵",
+        "采样",
+        "真正例",
+        "假正例",
+        "假负例",
+        "tp",
+        "fp",
+        "fn",
+        "tn",
+        "分类",
+        "评估",
     ],
     "work": [
-        "deeprag", "rag", "langchain", "langgraph", "文档", "架构", "评测",
-        "agent", "向量库", "chroma", "qdrant", "ollama",
+        "deeprag",
+        "rag",
+        "langchain",
+        "langgraph",
+        "文档",
+        "架构",
+        "评测",
+        "agent",
+        "向量库",
+        "chroma",
+        "qdrant",
+        "ollama",
     ],
     "social": [
-        "社会", "制度", "政治", "经济史", "社会学",
+        "社会",
+        "制度",
+        "政治",
+        "经济史",
+        "社会学",
     ],
     "ideas": [
-        "奇思", "脑洞", "科幻设定",
+        "奇思",
+        "脑洞",
+        "科幻设定",
     ],
 }
 
@@ -99,7 +183,9 @@ def detect_domains(question: str) -> List[str]:
     return [d for d, _ in sorted(scores.items(), key=lambda x: -x[1])]
 
 
-def recommend_collections(question: str, available: Optional[List[str]] = None) -> List[str]:
+def recommend_collections(
+    question: str, available: Optional[List[str]] = None
+) -> List[str]:
     """推荐 collection 顺序；无域命中则返回 available 原序或默认 work。"""
     domains = detect_domains(question)
     ordered: List[str] = []
@@ -195,8 +281,7 @@ def docs_match_query_domain(question: str, docs: list, min_hits: int = 1) -> boo
     if not docs:
         return False
     blob = " ".join(
-        (d.get("content") if isinstance(d, dict) else getattr(d, "content", ""))
-        or ""
+        (d.get("content") if isinstance(d, dict) else getattr(d, "content", "")) or ""
         for d in docs[:8]
     )
     blob_l = blob.lower()

@@ -9,10 +9,11 @@
 
 Agent可以根据问题动态选择使用哪些工具
 """
-from typing import List, Dict, Any, Optional
-from src.state import Document
-from abc import ABC, abstractmethod
 
+from abc import ABC, abstractmethod
+from typing import Any, Dict, List, Optional
+
+from src.state import Document
 
 try:
     from src.logging_config import get_logger
@@ -22,7 +23,9 @@ except Exception:
     def get_logger(n):  # type: ignore
         return logging.getLogger(n)
 
+
 logger = get_logger(__name__)
+
 
 class RetrievalTool(ABC):
     """检索工具基类"""
@@ -54,32 +57,38 @@ class ExactMatchTool(RetrievalTool):
             db_path: SQLite数据库路径，默认使用项目data目录
         """
         import sqlite3
+
         if db_path is None:
             from src.config import DATA_DIR
+
             db_path = str(DATA_DIR / "knowledge.db")
         self.db_path = db_path
         # 建表（首次运行时自动创建）
         with sqlite3.connect(db_path) as conn:
-            conn.execute("""
+            conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS documents (
                     id TEXT PRIMARY KEY,
                     content TEXT,
                     source TEXT,
                     metadata TEXT
                 )
-            """)
+            """
+            )
             conn.commit()
 
-    def search(self, query: str, filters: Optional[Dict[str, Any]] = None, **kwargs) -> List[Document]:
+    def search(
+        self, query: str, filters: Optional[Dict[str, Any]] = None, **kwargs
+    ) -> List[Document]:
         """精确匹配检索
 
         Args:
             query: 查询文本（从中提取ID/编号）
             filters: 精确过滤条件
         """
+        import json
         import re
         import sqlite3
-        import json
 
         results = []
 
@@ -101,15 +110,17 @@ class ExactMatchTool(RetrievalTool):
             for doc_id in doc_ids:
                 row = conn.execute(
                     "SELECT content, source, metadata FROM documents WHERE id = ?",
-                    (doc_id,)
+                    (doc_id,),
                 ).fetchone()
                 if row:
-                    results.append(Document(
-                        content=row[0],
-                        source=row[1] or "sqlite",
-                        page=0,
-                        metadata=json.loads(row[2]) if row[2] else {},
-                    ))
+                    results.append(
+                        Document(
+                            content=row[0],
+                            source=row[1] or "sqlite",
+                            page=0,
+                            metadata=json.loads(row[2]) if row[2] else {},
+                        )
+                    )
 
         return results
 
@@ -167,8 +178,10 @@ class GraphSearchTool(RetrievalTool):
             graph_path: 图谱pickle文件路径，默认使用项目data目录
         """
         import pickle
+
         if graph_path is None:
             from src.config import DATA_DIR
+
             graph_path = str(DATA_DIR / "knowledge_graph.pkl")
         self.graph_path = graph_path
 
@@ -177,17 +190,20 @@ class GraphSearchTool(RetrievalTool):
                 self.graph = pickle.load(f)
         except (FileNotFoundError, EOFError):
             import networkx as nx
+
             self.graph = nx.DiGraph()
             self._save()
 
     def _save(self):
         """持久化图谱到文件"""
         import pickle
+
         with open(self.graph_path, "wb") as f:
             pickle.dump(self.graph, f)
 
-    def search(self, query: str, relation: Optional[str] = None,
-               max_depth: int = 2, **kwargs) -> List[Document]:
+    def search(
+        self, query: str, relation: Optional[str] = None, max_depth: int = 2, **kwargs
+    ) -> List[Document]:
         """图检索
 
         Args:
@@ -196,6 +212,7 @@ class GraphSearchTool(RetrievalTool):
             max_depth: 最大搜索深度
         """
         import re
+
         import networkx as nx
 
         results = []
@@ -226,12 +243,19 @@ class GraphSearchTool(RetrievalTool):
                 rel = edge_data.get("relation", "关联")
                 if relation and rel != relation:
                     continue
-                results.append(Document(
-                    content=f"{entity} --{rel}--> {neighbor}",
-                    source="knowledge_graph",
-                    page=0,
-                    metadata={"entity": entity, "relation": rel, "target": neighbor, "direction": "out"},
-                ))
+                results.append(
+                    Document(
+                        content=f"{entity} --{rel}--> {neighbor}",
+                        source="knowledge_graph",
+                        page=0,
+                        metadata={
+                            "entity": entity,
+                            "relation": rel,
+                            "target": neighbor,
+                            "direction": "out",
+                        },
+                    )
+                )
             # 检查入边：neighbor → entity
             for neighbor in self.graph.predecessors(entity):
                 edge_data = self.graph.get_edge_data(neighbor, entity)
@@ -240,12 +264,19 @@ class GraphSearchTool(RetrievalTool):
                 rel = edge_data.get("relation", "关联")
                 if relation and rel != relation:
                     continue
-                results.append(Document(
-                    content=f"{neighbor} --{rel}--> {entity}",
-                    source="knowledge_graph",
-                    page=0,
-                    metadata={"entity": neighbor, "relation": rel, "target": entity, "direction": "in"},
-                ))
+                results.append(
+                    Document(
+                        content=f"{neighbor} --{rel}--> {entity}",
+                        source="knowledge_graph",
+                        page=0,
+                        metadata={
+                            "entity": neighbor,
+                            "relation": rel,
+                            "target": entity,
+                            "direction": "in",
+                        },
+                    )
+                )
         except Exception:
             pass
 
@@ -288,14 +319,20 @@ class WebSearchTool(RetrievalTool):
         if self.search_api == "duckduckgo":
             try:
                 from duckduckgo_search import DDGS
+
                 with DDGS() as ddgs:
                     for r in ddgs.text(query, max_results=max_results):
-                        results.append(Document(
-                            content=r.get("body", ""),
-                            source=r.get("href", "web"),
-                            page=0,
-                            metadata={"title": r.get("title", ""), "engine": "duckduckgo"},
-                        ))
+                        results.append(
+                            Document(
+                                content=r.get("body", ""),
+                                source=r.get("href", "web"),
+                                page=0,
+                                metadata={
+                                    "title": r.get("title", ""),
+                                    "engine": "duckduckgo",
+                                },
+                            )
+                        )
             except ImportError:
                 logger.warning(
                     "duckduckgo-search not installed. Run: pip install duckduckgo-search"
@@ -315,11 +352,13 @@ class KBStatsTool(RetrievalTool):
 
     def _collect_stats(self) -> str:
         import os
+
         sections = []
 
         # 1. ChromaDB 知识库
         try:
             from src.config import get_chroma_client
+
             client = get_chroma_client()
             collections = client.list_collections()
             col_details = []
@@ -331,20 +370,27 @@ class KBStatsTool(RetrievalTool):
                     col_details.append(f"  - {col.name}: {count} 篇")
                 except Exception:
                     col_details.append(f"  - {col.name}: 读取失败")
-            sections.append(f"【知识库 ChromaDB】\n  集合数: {len(collections)}\n  总文档数: {total}\n" + "\n".join(col_details))
+            sections.append(
+                f"【知识库 ChromaDB】\n  集合数: {len(collections)}\n  总文档数: {total}\n"
+                + "\n".join(col_details)
+            )
         except Exception as e:
             sections.append(f"【知识库 ChromaDB】连接失败: {e}")
 
         # 2. Embedding 模型
         try:
-            from src.config import EMBEDDING_MODEL, DEVICE, EMBEDDING_MODE
-            sections.append(f"【Embedding 模型】\n  模型: {EMBEDDING_MODEL}\n  模式: {EMBEDDING_MODE}\n  设备: {DEVICE}")
+            from src.config import DEVICE, EMBEDDING_MODE, EMBEDDING_MODEL
+
+            sections.append(
+                f"【Embedding 模型】\n  模型: {EMBEDDING_MODEL}\n  模式: {EMBEDDING_MODE}\n  设备: {DEVICE}"
+            )
         except Exception:
             sections.append("【Embedding 模型】未配置")
 
         # 3. LLM 模型
         try:
             from src.config import LLM_BACKEND, LLM_MODEL
+
             sections.append(f"【LLM 模型】\n  后端: {LLM_BACKEND}\n  模型: {LLM_MODEL}")
         except Exception:
             sections.append("【LLM 模型】未配置")
@@ -352,30 +398,43 @@ class KBStatsTool(RetrievalTool):
         # 4. GPU 信息
         try:
             import torch
+
             if torch.cuda.is_available():
                 gpu_name = torch.cuda.get_device_name(0)
                 vram_total = torch.cuda.get_device_properties(0).total_memory / 1024**3
                 vram_used = torch.cuda.memory_allocated(0) / 1024**3
-                sections.append(f"【GPU】\n  设备: {gpu_name}\n  显存: {vram_used:.1f}/{vram_total:.1f} GB\n  PyTorch: {torch.__version__}")
+                sections.append(
+                    f"【GPU】\n  设备: {gpu_name}\n  显存: {vram_used:.1f}/{vram_total:.1f} GB\n  PyTorch: {torch.__version__}"
+                )
             else:
-                sections.append(f"【GPU】不可用 (CPU模式)\n  PyTorch: {torch.__version__}")
+                sections.append(
+                    f"【GPU】不可用 (CPU模式)\n  PyTorch: {torch.__version__}"
+                )
         except Exception:
             sections.append("【GPU】PyTorch 未安装")
 
         # 5. 文档目录
         try:
+            from pathlib import Path
+
             from src.config import DOCS_DIR
+
             if DOCS_DIR and os.path.isdir(DOCS_DIR):
-                file_count = sum(1 for f in os.rglob(DOCS_DIR) if f.is_file())
-                sections.append(f"【文档目录】\n  路径: {DOCS_DIR}\n  文件数: {file_count}")
+                file_count = sum(1 for f in Path(DOCS_DIR).rglob("*") if f.is_file())
+                sections.append(
+                    f"【文档目录】\n  路径: {DOCS_DIR}\n  文件数: {file_count}"
+                )
         except Exception:
             pass
 
         # 6. BM25 / 缓存状态
         try:
             from src.retrieval.cache import get_cache_stats
+
             stats = get_cache_stats()
-            sections.append(f"【缓存】\n  文档缓存: {stats['doc_cache_size']} 项\n  BM25缓存: {stats['bm25_cache_size']} 项\n  LLM缓存: {stats['llm_cache_size']} 项\n  TTL: {stats['ttl_seconds']}秒")
+            sections.append(
+                f"【缓存】\n  文档缓存: {stats['doc_cache_size']} 项\n  BM25缓存: {stats['bm25_cache_size']} 项\n  LLM缓存: {stats['llm_cache_size']} 项\n  TTL: {stats['ttl_seconds']}秒"
+            )
         except Exception:
             pass
 
@@ -383,7 +442,12 @@ class KBStatsTool(RetrievalTool):
 
     def search(self, query: str, **kwargs) -> List[Document]:
         summary = self._collect_stats()
-        return [Document(page_content=summary, metadata={"source": "系统元数据", "is_stats": True})]
+        return [
+            Document(
+                page_content=summary,
+                metadata={"source": "系统元数据", "is_stats": True},
+            )
+        ]
 
     def get_description(self) -> str:
         return """系统全量统计工具：查询知识库数据量、Embedding模型、LLM模型、GPU显存、文档目录、缓存状态等系统元数据。
@@ -411,10 +475,7 @@ class AgenticRAGToolbox:
     def list_tools(self) -> List[Dict[str, str]]:
         """列出所有工具（供Agent选择）"""
         return [
-            {
-                "name": name,
-                "description": tool.get_description()
-            }
+            {"name": name, "description": tool.get_description()}
             for name, tool in self.tools.items()
         ]
 

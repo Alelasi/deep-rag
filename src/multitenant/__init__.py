@@ -11,8 +11,8 @@
 向后兼容说明：开关默认关闭，关闭时 resolve_collection_name 原样返回传入名字，
 现有单租户调用行为零变更。
 """
-from src.multitenant.context import (
-    # 常量
+
+from src.multitenant.context import (  # 常量; 异常; 数据结构; 校验; 上下文存取; 开关; collection 名映射; HTTP 头
     DEFAULT_TENANT,
     DEFAULT_TENANT_ID,
     MAX_COLLECTION_NAME_LENGTH,
@@ -20,24 +20,17 @@ from src.multitenant.context import (
     TENANT_HEADER,
     TENANT_ID_PATTERN,
     TENANT_SEPARATOR,
-    # 异常
     InvalidTenantError,
-    # 数据结构
     TenantContext,
-    # 校验
-    validate_tenant_id,
-    # 上下文存取
     get_current_tenant,
-    set_current_tenant,
-    reset_current_tenant,
-    tenant_scope,
-    # 开关
     is_multitenant_enabled,
-    # collection 名映射
-    resolve_collection_name,
     parse_collection_name,
-    # HTTP 头
+    reset_current_tenant,
+    resolve_collection_name,
+    set_current_tenant,
     tenant_from_header,
+    tenant_scope,
+    validate_tenant_id,
 )
 
 __all__ = [

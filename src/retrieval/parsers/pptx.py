@@ -3,6 +3,7 @@
 **每张幻灯片一个 block**：``file_page`` = 幻灯片序号（1-based），
 ``section`` = 标题占位符文本（没有标题时回落 "第N页幻灯片"）。
 """
+
 from __future__ import annotations
 
 import logging
@@ -56,20 +57,27 @@ def parse(path: Path) -> list[ParsedBlock]:
                 if text:
                     parts.append(text)
         except Exception as exc:  # noqa: BLE001 - 坏页不拖垮整个文件
-            log.warning("pptx 第 %s 张幻灯片解析失败，跳过: %s (%s: %s)",
-                        idx + 1, p, type(exc).__name__, exc)
+            log.warning(
+                "pptx 第 %s 张幻灯片解析失败，跳过: %s (%s: %s)",
+                idx + 1,
+                p,
+                type(exc).__name__,
+                exc,
+            )
             continue
 
         if not parts:
             continue  # 纯图片 / 空白页
 
         title = _slide_title(slide) or f"第{idx + 1}页幻灯片"
-        blocks.append({
-            "text": "\n".join(parts),
-            "file_page": idx + 1,
-            "section": title,
-            "ext": ".pptx",
-        })
+        blocks.append(
+            {
+                "text": "\n".join(parts),
+                "file_page": idx + 1,
+                "section": title,
+                "ext": ".pptx",
+            }
+        )
 
     return blocks
 

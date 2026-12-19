@@ -8,6 +8,7 @@
 
 零第三方依赖，永远注册成功。
 """
+
 from __future__ import annotations
 
 import re
@@ -24,6 +25,7 @@ _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 # 标题路径分隔符（与 chunk_schema.heading_path 展示约定一致）
 SECTION_SEP = " > "
+
 
 def _section_path(stack: list[str]) -> str:
     """标题栈 -> 展示用路径串。"""
@@ -42,20 +44,22 @@ def parse(path: Path) -> list[ParsedBlock]:
     cur_section = ""
     buf: list[str] = []
 
-    fence_char = ""   # 当前围栏字符（"`" 或 "~"），空串表示不在围栏内
-    fence_len = 0     # 开启围栏的标记长度，闭合需 >= 该长度
+    fence_char = ""  # 当前围栏字符（"`" 或 "~"），空串表示不在围栏内
+    fence_len = 0  # 开启围栏的标记长度，闭合需 >= 该长度
 
     def flush() -> None:
         """把缓冲区落成一个 block（空白内容丢弃）。"""
         text = "\n".join(buf).strip()
         buf.clear()
         if text:
-            blocks.append({
-                "text": text,
-                "file_page": None,
-                "section": cur_section,
-                "ext": ".md",
-            })
+            blocks.append(
+                {
+                    "text": text,
+                    "file_page": None,
+                    "section": cur_section,
+                    "ext": ".md",
+                }
+            )
 
     for line in lines:
         fence_m = _FENCE_RE.match(line)

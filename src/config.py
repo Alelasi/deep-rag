@@ -1,11 +1,14 @@
 """配置"""
+
 import logging as _logging
 import os
+
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"  # 修复 OpenMP 冲突
 os.environ["no_proxy"] = "localhost,127.0.0.1"  # 绕过代理，防止 ChromaDB 连接被拦截
 os.environ["NO_PROXY"] = "localhost,127.0.0.1"
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
+
 from dotenv import load_dotenv
 
 # override=True: 强制以 .env 的 HTTPS_PROXY/LLM 配置为准，
@@ -28,6 +31,7 @@ DATA_DIR = PROJECT_ROOT / "data"
 # GPU 自动检测
 try:
     import torch
+
     DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 except ImportError:
     DEVICE = "cpu"
@@ -60,7 +64,12 @@ def assert_gpu_ready(label: str = "service") -> str:
         log.info("[startup:%s] GPU 自检通过：%s，DEVICE=%s", label, name, DEVICE)
         return "cuda"
 
-    allow_cpu = os.getenv("DEEP_RAG_ALLOW_CPU", "").strip().lower() in ("1", "true", "yes", "on")
+    allow_cpu = os.getenv("DEEP_RAG_ALLOW_CPU", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
     if gpu_policy() == "require" and not allow_cpu:
         raise RuntimeError(
             f"[startup:{label}] GPU 自检失败：{why}。"
@@ -69,7 +78,9 @@ def assert_gpu_ready(label: str = "service") -> str:
         )
 
     log.warning(
-        "[startup:%s] 未检测到 CUDA（%s），按 GPU 策略 prefer 退回 CPU；嵌入会慢约一个数量级", label, why
+        "[startup:%s] 未检测到 CUDA（%s），按 GPU 策略 prefer 退回 CPU；嵌入会慢约一个数量级",
+        label,
+        why,
     )
     return "cpu"
 
@@ -88,6 +99,7 @@ CHROMA_SERVER_PORT = int(os.getenv("CHROMA_SERVER_PORT", "8000"))
 
 _chroma_client = None
 
+
 def get_chroma_client() -> Any:
     """获取 ChromaDB 客户端 — 使用 HttpClient 连接服务器模式
 
@@ -99,22 +111,26 @@ def get_chroma_client() -> Any:
     global _chroma_client
     if _chroma_client is None:
         import chromadb
+
         _chroma_client = chromadb.HttpClient(
             host=CHROMA_SERVER_HOST,
             port=CHROMA_SERVER_PORT,
         )
     return _chroma_client
 
+
 # API Keys
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-ZHIPU_API_KEY = os.getenv("ZHIPU_API_KEY", "")           # 智谱AI（永久免费GLM-4-Flash）
+ZHIPU_API_KEY = os.getenv("ZHIPU_API_KEY", "")  # 智谱AI（永久免费GLM-4-Flash）
 SILICONFLOW_API_KEY = os.getenv("SILICONFLOW_API_KEY", "")  # 硅基流动（免费降级）
 
 # 免费低延迟 API（v3.0新增，2026-07-13实测）
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")              # Groq：LPU芯片，延迟300-800ms
-CEREBRAS_API_KEY = os.getenv("CEREBRAS_API_KEY", "")       # Cerebras：超快推理，延迟500-600ms
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")   # OpenRouter：免费模型聚合
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")  # Groq：LPU芯片，延迟300-800ms
+CEREBRAS_API_KEY = os.getenv(
+    "CEREBRAS_API_KEY", ""
+)  # Cerebras：超快推理，延迟500-600ms
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")  # OpenRouter：免费模型聚合
 
 # LLM后端切换：anthropic / zhipu / openai / ollama / none（规则模式）
 LLM_BACKEND = os.getenv("LLM_BACKEND", "auto")
@@ -127,13 +143,13 @@ LLM_TEMPERATURE = 0.3  # 向后兼容默认值，新代码应使用 get_temperat
 # 来源：v2.9 动态温度策略设计（事实校验需确定性、答案生成需适度创造性、改写需多样性），
 # 经 2026-07 多后端实测确定各任务类型的合适 temperature。
 TEMPERATURE_STRATEGY: Dict[str, float] = {
-    "fact_check": 0.0,      # 事实校验: 确定性
-    "doc_grading": 0.0,     # 文档评分: 确定性
-    "generation": 0.3,      # 答案生成: 适度创造性
-    "query_rewrite": 0.5,   # 查询改写: 多样性
-    "creative": 0.7,        # 创意场景: 高创造性
-    "comparison": 0.2,      # 答案对比: 低随机性
-    "arbitration": 0.2,     # 仲裁: 低随机性
+    "fact_check": 0.0,  # 事实校验: 确定性
+    "doc_grading": 0.0,  # 文档评分: 确定性
+    "generation": 0.3,  # 答案生成: 适度创造性
+    "query_rewrite": 0.5,  # 查询改写: 多样性
+    "creative": 0.7,  # 创意场景: 高创造性
+    "comparison": 0.2,  # 答案对比: 低随机性
+    "arbitration": 0.2,  # 仲裁: 低随机性
 }
 
 
@@ -147,6 +163,7 @@ def get_temperature(task_type: str) -> float:
         对应的 temperature 值，未知类型返回默认值 0.3
     """
     return TEMPERATURE_STRATEGY.get(task_type, 0.3)
+
 
 # 向量数据库：默认 qdrant（避免 Chroma HNSW 损坏）
 VECTOR_DB = os.getenv("VECTOR_DB", "qdrant")  # qdrant / chromadb / lancedb / pgvector
@@ -169,7 +186,7 @@ PGVECTOR_TABLE = os.getenv("PGVECTOR_TABLE", "documents")
 # Embedding 模型配置（双模式切换）
 EMBEDDING_MODE = os.getenv("EMBEDDING_MODE", "precise")  # "fast" | "precise"
 _EMBEDDING_MODELS = {
-    "fast": "BAAI/bge-small-zh-v1.5",    # 512维, 33M参数, 速度快
+    "fast": "BAAI/bge-small-zh-v1.5",  # 512维, 33M参数, 速度快
     "precise": "BAAI/bge-base-zh-v1.5",  # 768维, 110M参数, 精度高
 }
 # 如果 .env 显式设置了 EMBEDDING_MODEL，优先使用；否则按模式切换
@@ -177,7 +194,9 @@ _env_model = os.getenv("EMBEDDING_MODEL")
 if _env_model:
     EMBEDDING_MODEL = _env_model
 else:
-    EMBEDDING_MODEL = _EMBEDDING_MODELS.get(EMBEDDING_MODE, _EMBEDDING_MODELS["precise"])
+    EMBEDDING_MODEL = _EMBEDDING_MODELS.get(
+        EMBEDDING_MODE, _EMBEDDING_MODELS["precise"]
+    )
 # Embedding 维度映射表（添加新模型时在此扩展）
 # 来源：sentence-transformers / HuggingFace 官方模型卡片公布的输出维度
 # （BAAI/bge 系列、all-MiniLM-L6-v2）。
@@ -198,6 +217,7 @@ def get_embedding_dim(model_name: Optional[str] = None) -> int:
     # 自动检测：加载模型获取维度
     try:
         from sentence_transformers import SentenceTransformer
+
         m = SentenceTransformer(name)
         return m.get_sentence_embedding_dimension()
     except Exception:
@@ -247,7 +267,9 @@ KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "未配置")
 
 # Agentic RAG配置（快速路由器）
 ENABLE_AGENTIC_RAG = os.getenv("ENABLE_AGENTIC_RAG", "false").lower() == "true"
-AGENTIC_ROUTER = os.getenv("AGENTIC_ROUTER", "llm")  # rule（零延迟）/ llm（智能，需LLM）
+AGENTIC_ROUTER = os.getenv(
+    "AGENTIC_ROUTER", "llm"
+)  # rule（零延迟）/ llm（智能，需LLM）
 ENABLE_WEB_FALLBACK = os.getenv("ENABLE_WEB_FALLBACK", "true").lower() == "true"
 ENABLE_GRAPH_SEARCH = os.getenv("ENABLE_GRAPH_SEARCH", "false").lower() == "true"
 
@@ -266,7 +288,9 @@ PACKAGE_VERSION = "0.2.9"
 # agentic: Agent动态路由（v2.1，RuleBasedRouter/LLMRouter选择工具）
 # hybrid: 混合检索（BM25+向量，v1.0基线）
 # agentic_react: ReAct Agent循环（v2.4，LLM自主决策多轮检索）
-RETRIEVAL_MODE = os.getenv("RETRIEVAL_MODE", "enhanced")  # enhanced / agentic / hybrid / agentic_react
+RETRIEVAL_MODE = os.getenv(
+    "RETRIEVAL_MODE", "enhanced"
+)  # enhanced / agentic / hybrid / agentic_react
 
 # GPU 加速配置
 ENABLE_GPU_SEARCH = os.getenv("ENABLE_GPU_SEARCH", "false").lower() == "true"
@@ -353,13 +377,19 @@ def _build_ollama(temp: float) -> Any:
 def _build_lmstudio(temp: float) -> Any:
     model = LLM_MODEL or "google/gemma-3-4b"
     # LM Studio 不需要真实 key
-    return _build_openai_compatible("lmstudio", temp, model, "lm-studio", "http://localhost:11434/v1")
+    return _build_openai_compatible(
+        "lmstudio", temp, model, "lm-studio", "http://localhost:11434/v1"
+    )
 
 
 def _build_siliconcloud(temp: float) -> Any:
     model = LLM_MODEL or "THUDM/GLM-Z1-9B-0414"
     return _build_openai_compatible(
-        "siliconcloud", temp, model, SILICONFLOW_API_KEY, "https://api.siliconflow.cn/v1"
+        "siliconcloud",
+        temp,
+        model,
+        SILICONFLOW_API_KEY,
+        "https://api.siliconflow.cn/v1",
     )
 
 
@@ -469,8 +499,11 @@ def _build_runtime_failover(temp: float, primary_llm: Any) -> Any:
             (
                 "zhipu",
                 lambda: _build_openai_compatible(
-                    "zhipu", temp, "glm-4-flash",
-                    ZHIPU_API_KEY, "https://open.bigmodel.cn/api/paas/v4",
+                    "zhipu",
+                    temp,
+                    "glm-4-flash",
+                    ZHIPU_API_KEY,
+                    "https://open.bigmodel.cn/api/paas/v4",
                 ),
             )
         )
@@ -479,9 +512,11 @@ def _build_runtime_failover(temp: float, primary_llm: Any) -> Any:
             (
                 "openrouter",
                 lambda: _build_openai_compatible(
-                    "openrouter", temp,
+                    "openrouter",
+                    temp,
                     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-                    OPENROUTER_API_KEY, "https://openrouter.ai/api/v1",
+                    OPENROUTER_API_KEY,
+                    "https://openrouter.ai/api/v1",
                 ),
             )
         )
@@ -526,7 +561,9 @@ def llm_fallback_chain() -> list:
     if LLM_BACKEND != "zhipu":
         return [LLM_MODEL or LLM_BACKEND]
     model = LLM_MODEL or "glm-4.5-flash"
-    return [model] + [m for m in ("glm-4.7-flash", "glm-4.5-flash", "glm-4-flash") if m != model]
+    return [model] + [
+        m for m in ("glm-4.7-flash", "glm-4.5-flash", "glm-4-flash") if m != model
+    ]
 
 
 def set_runtime_llm(backend: str, model: str = "") -> tuple:
@@ -592,8 +629,9 @@ def get_llm(temperature: float = None) -> Optional[Any]:
         model = LLM_MODEL or "glm-4.5-flash"
         # 顺序固定：谁当主就排第一，其余按 4.7 → 4.5 → 4 兜底。
         # 4.7 免费但常撞"访问量过大"，放它在主位会让每次问答先吃一次 429。
-        preference = [model] + [m for m in ("glm-4.7-flash", "glm-4.5-flash", "glm-4-flash")
-                                if m != model]
+        preference = [model] + [
+            m for m in ("glm-4.7-flash", "glm-4.5-flash", "glm-4-flash") if m != model
+        ]
         chain: list = [(model, lambda: llm)]
         for fallback in preference[1:]:
             if not ZHIPU_API_KEY:
@@ -602,8 +640,11 @@ def get_llm(temperature: float = None) -> Optional[Any]:
                 (
                     fallback,
                     lambda m=fallback: _build_openai_compatible(
-                        "zhipu", temp, m,
-                        ZHIPU_API_KEY, "https://open.bigmodel.cn/api/paas/v4",
+                        "zhipu",
+                        temp,
+                        m,
+                        ZHIPU_API_KEY,
+                        "https://open.bigmodel.cn/api/paas/v4",
                     ),
                 )
             )
@@ -672,6 +713,7 @@ def get_llm_with_fallback(temperature: float = None):
 
     try:
         from langchain_ollama import ChatOllama
+
         return ChatOllama(model="qwen2.5:7b", temperature=temp)
     except Exception:
         pass
@@ -698,7 +740,9 @@ def _env_int(name: str, default: int) -> int:
     try:
         return int(raw.strip())
     except (TypeError, ValueError):
-        _cfg_log.warning("环境变量 %s=%r 不是合法整数，回落默认值 %s", name, raw, default)
+        _cfg_log.warning(
+            "环境变量 %s=%r 不是合法整数，回落默认值 %s", name, raw, default
+        )
         return default
 
 
@@ -710,7 +754,9 @@ def _env_float(name: str, default: float) -> float:
     try:
         return float(raw.strip())
     except (TypeError, ValueError):
-        _cfg_log.warning("环境变量 %s=%r 不是合法浮点数，回落默认值 %s", name, raw, default)
+        _cfg_log.warning(
+            "环境变量 %s=%r 不是合法浮点数，回落默认值 %s", name, raw, default
+        )
         return default
 
 

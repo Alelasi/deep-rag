@@ -3,6 +3,7 @@
 替代 Chroma 作为主向量后端（重启不烂 HNSW）。
 集合名请用 ``project_collections.resolve_collection``。
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -81,7 +82,9 @@ class QdrantRetriever:
                         "source": meta.get("source", ""),
                         "page": meta.get("page", 0),
                         "doc_id": doc_id,
-                        **{k: v for k, v in meta.items() if k not in ("source", "page")},
+                        **{
+                            k: v for k, v in meta.items() if k not in ("source", "page")
+                        },
                     },
                 )
             )
@@ -123,6 +126,7 @@ class QdrantRetriever:
             )
         try:
             from src.retrieval.source_filter import filter_docs
+
             docs = filter_docs(docs)
         except Exception:
             pass

@@ -33,7 +33,7 @@ AGENT_BROWSER_JS = Path(
 )
 
 
-pytestmark = [pytest.mark.ui, pytest.mark.slow]
+pytestmark = [pytest.mark.L3, pytest.mark.ui, pytest.mark.slow]
 
 
 def _agent_browser_available() -> bool:

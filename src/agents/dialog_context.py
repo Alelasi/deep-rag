@@ -3,6 +3,7 @@
 场景：Q1「INTJ 主导功能」答对 Ni-Te-Fi-Se 后，
      Q2「INTJ 功能排序」不得再编出 Si-Fe。
 """
+
 from __future__ import annotations
 
 import re
@@ -60,7 +61,9 @@ def is_related(question: str, prev_q: str, prev_a: str) -> bool:
     p_hit = sum(1 for k in keys if k in prev_q)
     if q_hit >= 1 and p_hit >= 1 and (tq & tp or not tq):
         # 短问题追问更可能相关
-        if len(question) < 40 or any(k in question for k in ("排序", "功能", "呢", "那")):
+        if len(question) < 40 or any(
+            k in question for k in ("排序", "功能", "呢", "那")
+        ):
             return True
     return False
 
@@ -78,8 +81,12 @@ def build_prior_context(question: str, turns: List[dict], max_turns: int = 3) ->
         stacks = extract_stacks(pa)
         stack_note = ""
         if stacks:
-            stack_note = "；已确认堆栈：" + "，".join(f"{k}={v}" for k, v in stacks.items())
-        lines.append(f"- 用户曾问：{pq[:80]}\n  系统曾答：{(pa or '')[:200]}{stack_note}")
+            stack_note = "；已确认堆栈：" + "，".join(
+                f"{k}={v}" for k, v in stacks.items()
+            )
+        lines.append(
+            f"- 用户曾问：{pq[:80]}\n  系统曾答：{(pa or '')[:200]}{stack_note}"
+        )
     if not lines:
         return ""
     return (
@@ -102,11 +109,15 @@ def consistency_hint(question: str, turns: List[dict]) -> str:
     relevant = {k: v for k, v in known.items() if not q_types or k in q_types}
     if not relevant:
         relevant = known
-    rules = "；".join(f"{k} 功能堆栈必须是 {v}（不得改成其他顺序）" for k, v in relevant.items())
+    rules = "；".join(
+        f"{k} 功能堆栈必须是 {v}（不得改成其他顺序）" for k, v in relevant.items()
+    )
     return f"【一致性硬约束】{rules}。若与检索文档冲突，优先采用前轮已确认且文档中出现的明确堆栈行。\n"
 
 
-def find_contradiction(answer: str, turns: List[dict]) -> Optional[Tuple[str, str, str]]:
+def find_contradiction(
+    answer: str, turns: List[dict]
+) -> Optional[Tuple[str, str, str]]:
     """若新答案堆栈与前轮冲突，返回 (type, old_stack, new_stack)。"""
     if not answer or not turns:
         return None

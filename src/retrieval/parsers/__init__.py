@@ -11,6 +11,7 @@
 
 本模块**零项目内依赖**（只依赖标准库），避免与 retrieval 包形成 import 环。
 """
+
 from __future__ import annotations
 
 import importlib
@@ -34,10 +35,12 @@ __all__ = [
 class ParsedBlock(TypedDict, total=False):
     """解析产出的最小单元。除 text 外均为可选。"""
 
-    text: str              # 必填：块正文
-    file_page: int | None  # 物理定位：PDF 页码 / xlsx sheet 序号 / pptx 幻灯片号；纯文本为 None
-    section: str           # 标题层级路径，如 "安装 > 依赖"
-    ext: str               # 来源扩展名
+    text: str  # 必填：块正文
+    file_page: (
+        int | None
+    )  # 物理定位：PDF 页码 / xlsx sheet 序号 / pptx 幻灯片号；纯文本为 None
+    section: str  # 标题层级路径，如 "安装 > 依赖"
+    ext: str  # 来源扩展名
 
 
 Parser = Callable[[Path], list[ParsedBlock]]

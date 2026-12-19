@@ -3,6 +3,7 @@
 与 ``scripts/build_all_projects_qdrant.py`` 的 PROJECTS 保持一致。
 构建完成后，UI / API / 检索 用本表选库，避免写死字符串。
 """
+
 from __future__ import annotations
 
 import os

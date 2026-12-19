@@ -19,6 +19,7 @@
   ``index_directory`` 签名与 int 返回值保持不变（app.py、scripts/api.py 依赖）。
 - ``proj_*`` 生产集合默认写保护，需 ``ALLOW_WRITE_PROJ=true`` 才放行。
 """
+
 import hashlib
 import logging
 import os
@@ -35,8 +36,11 @@ try:
     from src.logging_config import get_logger
 except Exception:
     import logging
+
     def get_logger(n):  # type: ignore
         return logging.getLogger(n)
+
+
 logger = get_logger(__name__)
 
 from . import chunk_schema
@@ -72,9 +76,11 @@ CHUNK_SIZE = _cfg("CHUNK_SIZE", 500)
 CHUNK_OVERLAP = _cfg("CHUNK_OVERLAP", 50)
 
 # 索引构建加固默认值
-DEFAULT_BATCH_SIZE = _cfg("INDEX_BATCH_SIZE", 100)   # 单批写入条数（减少网络往返）
-DEFAULT_MAX_WORKERS = _cfg("INDEX_MAX_WORKERS", 4)   # 文件读取/分块的最大并发线程数（有界）
-_MAX_RETRIES = 3                                     # 单批写入失败重试上限
+DEFAULT_BATCH_SIZE = _cfg("INDEX_BATCH_SIZE", 100)  # 单批写入条数（减少网络往返）
+DEFAULT_MAX_WORKERS = _cfg(
+    "INDEX_MAX_WORKERS", 4
+)  # 文件读取/分块的最大并发线程数（有界）
+_MAX_RETRIES = 3  # 单批写入失败重试上限
 
 # 短于该长度的文件不索引（保持原 `len(content) < 20` 行为）
 _MIN_CONTENT_LEN = 20
@@ -87,10 +93,11 @@ def _token_length(text: str) -> int:
     """Token 长度估算"""
     try:
         import tiktoken
+
         encoder = tiktoken.get_encoding("cl100k_base")
         return len(encoder.encode(text))
     except ImportError:
-        cjk_count = sum(1 for c in text if '\u4e00' <= c <= '\u9fff')
+        cjk_count = sum(1 for c in text if "\u4e00" <= c <= "\u9fff")
         ascii_count = len(text) - cjk_count
         return int(cjk_count * 1.5 + ascii_count * 0.25)
 
@@ -102,6 +109,7 @@ def _active_exts() -> Set[str]:
     """
     try:
         from src.retrieval import parsers
+
         return BASE_EXTS | parsers.supported_exts()
     except Exception:
         return BASE_EXTS
@@ -183,8 +191,9 @@ class QdrantIndexer:
     def _get_embedder(self):
         """获取 SentenceTransformer"""
         if self._embedder is None:
+            from src.config import DEVICE, EMBEDDING_MODEL
             from src.ui.model_cache import get_embedding_model
-            from src.config import EMBEDDING_MODEL, DEVICE
+
             self._embedder = get_embedding_model(EMBEDDING_MODEL, DEVICE)
         return self._embedder
 
@@ -223,9 +232,12 @@ class QdrantIndexer:
         blocks: List[dict] = []
         try:
             from src.retrieval import parsers
+
             blocks = [dict(b) for b in parsers.parse_file(filepath)]
         except Exception as e:  # noqa: BLE001 - parsers 不可用不应中断索引
-            logger.debug(f"[QdrantIndexer] parsers 不可用，回落纯文本读取 {filepath}: {e}")
+            logger.debug(
+                f"[QdrantIndexer] parsers 不可用，回落纯文本读取 {filepath}: {e}"
+            )
 
         if blocks:
             return blocks
@@ -240,7 +252,9 @@ class QdrantIndexer:
             return []
         return [{"text": content, "file_page": None, "section": "", "ext": ext}]
 
-    def _read_file_chunks_ex(self, filepath: Path, base_path: Path) -> Tuple[List[dict], bool]:
+    def _read_file_chunks_ex(
+        self, filepath: Path, base_path: Path
+    ) -> Tuple[List[dict], bool]:
         """读取 + 解析 + 分块，返回 ``(chunks, ok)``。
 
         ``ok=False`` 表示该文件解析失败（供统计 errors 用）。
@@ -272,18 +286,20 @@ class QdrantIndexer:
                     continue
                 for chunk in self._splitter.split_text(text):
                     doc_id = hashlib.md5(f"{filepath}:{i}".encode()).hexdigest()[:12]
-                    result.append({
-                        "doc_id": doc_id,
-                        "content": chunk,
-                        "source": source,
-                        "page": i + 1,                 # 语义 = chunk 序号，勿改
-                        "chunk_index": i,
-                        "file_page": block.get("file_page"),
-                        "section": block.get("section") or "",
-                        "ext": block.get("ext") or ext,
-                        "content_hash": content_hash,
-                        "mtime": mtime,
-                    })
+                    result.append(
+                        {
+                            "doc_id": doc_id,
+                            "content": chunk,
+                            "source": source,
+                            "page": i + 1,  # 语义 = chunk 序号，勿改
+                            "chunk_index": i,
+                            "file_page": block.get("file_page"),
+                            "section": block.get("section") or "",
+                            "ext": block.get("ext") or ext,
+                            "content_hash": content_hash,
+                            "mtime": mtime,
+                        }
+                    )
                     i += 1
             return result, True
         except Exception as e:
@@ -299,11 +315,14 @@ class QdrantIndexer:
         """列出目录下所有可索引文件（隐藏文件跳过）。"""
         exts = _active_exts()
         return [
-            fp for fp in sorted(path.rglob("*"))
+            fp
+            for fp in sorted(path.rglob("*"))
             if fp.is_file()
             and fp.suffix.lower() in exts
             and not fp.name.startswith(".")
-            and not fp.name.startswith("~$")  # Word/Excel 打开时生成的临时锁文件，解析必失败
+            and not fp.name.startswith(
+                "~$"
+            )  # Word/Excel 打开时生成的临时锁文件，解析必失败
         ]
 
     def _collect_chunks_ex(
@@ -314,7 +333,9 @@ class QdrantIndexer:
         errors = 0
         if max_workers and max_workers > 1:
             with ThreadPoolExecutor(max_workers=max_workers) as ex:
-                results = ex.map(lambda fp: self._read_file_chunks_ex(fp, base_path), files)
+                results = ex.map(
+                    lambda fp: self._read_file_chunks_ex(fp, base_path), files
+                )
                 for chunks, ok in results:
                     all_chunks.extend(chunks)
                     if not ok:
@@ -329,7 +350,9 @@ class QdrantIndexer:
 
     def _collect_chunks(self, path: Path, max_workers: int) -> List[dict]:
         """遍历目录收集所有分块；max_workers>1 时有界并发读取文件。"""
-        chunks, _errors = self._collect_chunks_ex(self._list_files(path), path, max_workers)
+        chunks, _errors = self._collect_chunks_ex(
+            self._list_files(path), path, max_workers
+        )
         return chunks
 
     # ------------------------------------------------------------------
@@ -354,16 +377,22 @@ class QdrantIndexer:
         if scrub:
             from src.observability.pii import redact_text as _redact
         for i in range(0, total, batch_size):
-            batch = chunks[i:i + batch_size]
+            batch = chunks[i : i + batch_size]
             texts = [
-                (_redact(str(c.get("content") or "")) if _redact else str(c.get("content") or ""))
+                (
+                    _redact(str(c.get("content") or ""))
+                    if _redact
+                    else str(c.get("content") or "")
+                )
                 or "（空片段）"
                 for c in batch
             ]
             try:
                 embeddings = embedder.encode(texts).tolist()
             except Exception as e:
-                logger.error(f"[QdrantIndexer] 批次嵌入失败（跳过 {len(batch)} 块）: {e}")
+                logger.error(
+                    f"[QdrantIndexer] 批次嵌入失败（跳过 {len(batch)} 块）: {e}"
+                )
                 raise
             metadatas = [
                 chunk_schema.build_metadata(
@@ -391,11 +420,17 @@ class QdrantIndexer:
                     break
                 except Exception as e:
                     if attempt >= _MAX_RETRIES:
-                        logger.error(f"[QdrantIndexer] 批次写入失败，重试耗尽，已写 {added}/{total}: {e}")
+                        logger.error(
+                            f"[QdrantIndexer] 批次写入失败，重试耗尽，已写 {added}/{total}: {e}"
+                        )
                         raise
-                    logger.warning(f"[QdrantIndexer] 批次写入失败，第 {attempt} 次重试: {e}")
-                    time.sleep(min(2 ** attempt, 10))
-            logger.info(f"[QdrantIndexer] 已提交 {min(i + batch_size, total)}/{total} 块")
+                    logger.warning(
+                        f"[QdrantIndexer] 批次写入失败，第 {attempt} 次重试: {e}"
+                    )
+                    time.sleep(min(2**attempt, 10))
+            logger.info(
+                f"[QdrantIndexer] 已提交 {min(i + batch_size, total)}/{total} 块"
+            )
 
             # 自适应限速：DEEPRAG_THROTTLE=auto 时按键鼠空闲、CPU、GPU 温度决定歇多久
             try:
@@ -421,10 +456,11 @@ class QdrantIndexer:
         collection = self._target_collection()
         deleted = 0
         for i in range(0, len(ids), 100):
-            batch = ids[i:i + 100]
+            batch = ids[i : i + 100]
             try:
                 try:
                     from qdrant_client.models import PointIdsList
+
                     selector = PointIdsList(points=batch)
                 except Exception:  # noqa: BLE001 - 老版本客户端直接收 list
                     selector = batch
@@ -526,7 +562,12 @@ class QdrantIndexer:
         return stats
 
     def _run_full(
-        self, path: Path, stats: IndexStats, batch_size: int, max_workers: int, mode: str
+        self,
+        path: Path,
+        stats: IndexStats,
+        batch_size: int,
+        max_workers: int,
+        mode: str,
     ) -> IndexStats:
         """全量解析 + 写入（skip 首次索引 / force 覆盖共用）。"""
         logger.info(
@@ -591,7 +632,11 @@ class QdrantIndexer:
                 continue
 
             entry = existing.get(source)
-            if entry and entry.get("content_hash") and entry["content_hash"] == content_hash:
+            if (
+                entry
+                and entry.get("content_hash")
+                and entry["content_hash"] == content_hash
+            ):
                 stats.skipped += len(entry.get("doc_ids") or ())
                 continue
 
@@ -605,7 +650,9 @@ class QdrantIndexer:
             )
             return stats
 
-        logger.info(f"[QdrantIndexer] 增量索引：{len(changed)}/{stats.files} 个文件需要重建")
+        logger.info(
+            f"[QdrantIndexer] 增量索引：{len(changed)}/{stats.files} 个文件需要重建"
+        )
         all_chunks, errors = self._collect_chunks_ex(changed, path, max_workers)
         stats.errors += errors
 
@@ -671,10 +718,14 @@ class QdrantIndexer:
         """清理磁盘上已删除文件的残留向量（三重开关全满足才执行）。"""
         collection = self._target_collection()
         if not bool(_cfg("INDEX_PRUNE_DELETED", False)):
-            logger.info("[QdrantIndexer] prune 已请求，但 config.INDEX_PRUNE_DELETED=False，跳过")
+            logger.info(
+                "[QdrantIndexer] prune 已请求，但 config.INDEX_PRUNE_DELETED=False，跳过"
+            )
             return stats
         if is_write_protected(collection):
-            logger.warning(f"[QdrantIndexer] prune 已请求，但集合 {collection} 写保护，跳过")
+            logger.warning(
+                f"[QdrantIndexer] prune 已请求，但集合 {collection} 写保护，跳过"
+            )
             return stats
 
         # 磁盘现存文件（无状态重算，避免跨次运行的脏状态）
@@ -727,18 +778,20 @@ class QdrantIndexer:
             ext = meta.get("ext") or ".txt"
             for j, chunk in enumerate(self._splitter.split_text(content)):
                 doc_id = hashlib.md5(f"{source}:{idx}:{j}".encode()).hexdigest()[:12]
-                chunks.append({
-                    "doc_id": doc_id,
-                    "content": chunk,
-                    "source": source,
-                    "page": j + 1,
-                    "chunk_index": j,
-                    "file_page": None,
-                    "section": "",
-                    "ext": ext,
-                    "content_hash": "",
-                    "mtime": 0.0,
-                })
+                chunks.append(
+                    {
+                        "doc_id": doc_id,
+                        "content": chunk,
+                        "source": source,
+                        "page": j + 1,
+                        "chunk_index": j,
+                        "file_page": None,
+                        "section": "",
+                        "ext": ext,
+                        "content_hash": "",
+                        "mtime": 0.0,
+                    }
+                )
         if not chunks:
             return 0
         return self._add_chunks(chunks, batch_size)
@@ -781,11 +834,12 @@ class QdrantIndexer:
 
     def get_bm25(self):
         """返回 BM25 索引（需要先调用 index_directory）"""
-        return getattr(self, '_bm25', None), getattr(self, '_bm25_docs', [])
+        return getattr(self, "_bm25", None), getattr(self, "_bm25_docs", [])
 
     def _build_bm25(self, chunks: List[dict]) -> None:
         """构建 BM25 索引"""
         from rank_bm25 import BM25Okapi
+
         self._bm25_docs = chunks
         corpus = [list(jieba.cut(c["content"])) for c in chunks]
         self._bm25 = BM25Okapi(corpus)

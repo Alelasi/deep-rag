@@ -4,8 +4,10 @@
 
 默认优先 Qdrant（VECTOR_DB=qdrant），仅在 chromadb 模式才连 Chroma HttpClient。
 """
-from typing import List, Dict, Tuple
-from ..config import EMBEDDING_MODEL, DEVICE, VECTOR_DB
+
+from typing import Dict, List, Tuple
+
+from ..config import DEVICE, EMBEDDING_MODEL, VECTOR_DB
 
 
 class HallucinationAwareRetriever:
@@ -16,7 +18,7 @@ class HallucinationAwareRetriever:
         collection_name: str = "full_docs",
         model_name: str = None,
         device: str = None,
-        similarity_threshold: float = 0.5
+        similarity_threshold: float = 0.5,
     ):
         """初始化检索器并选定后端（Qdrant 优先，Chroma 兜底）。
 
@@ -36,6 +38,7 @@ class HallucinationAwareRetriever:
         """
         name = model_name or EMBEDDING_MODEL
         from src.ui.model_cache import get_embedding_model
+
         self.model = get_embedding_model(name, device or DEVICE)
         self.collection_name = collection_name
         self.similarity_threshold = similarity_threshold
@@ -46,12 +49,14 @@ class HallucinationAwareRetriever:
         if self.backend == "qdrant":
             try:
                 from src.retrieval.qdrant_retriever import get_qdrant_retriever
+
                 self._qdrant = get_qdrant_retriever(collection_name)
             except Exception:
                 self._qdrant = None
         else:
             try:
                 from ..config import get_chroma_client
+
                 client = get_chroma_client()
                 try:
                     self.collection = client.get_collection(collection_name)
@@ -61,10 +66,7 @@ class HallucinationAwareRetriever:
                 self.collection = None
 
     def retrieve(
-        self,
-        query: str,
-        top_k: int = 5,
-        return_confidence: bool = True
+        self, query: str, top_k: int = 5, return_confidence: bool = True
     ) -> Tuple[List[Dict], str]:
         """
         检索并检测幻觉
@@ -81,7 +83,10 @@ class HallucinationAwareRetriever:
         if self._qdrant is not None:
             try:
                 emb = self.model.encode([query])[0]
-                hits = self._qdrant.search(emb.tolist() if hasattr(emb, "tolist") else list(emb), top_k=top_k * 2)
+                hits = self._qdrant.search(
+                    emb.tolist() if hasattr(emb, "tolist") else list(emb),
+                    top_k=top_k * 2,
+                )
             except Exception:
                 hits = []
             if not hits:
@@ -90,22 +95,25 @@ class HallucinationAwareRetriever:
             for h in hits:
                 # Qdrant 分数多为 cosine 相似度或 distance，统一成 similarity
                 score = float(
-                    h.get("score")
-                    or h.get("_score")
-                    or h.get("similarity")
-                    or 0.0
+                    h.get("score") or h.get("_score") or h.get("similarity") or 0.0
                 )
                 if score > 1.0:
                     score = 1.0 / (1.0 + score)
                 payload = h.get("payload") or h
-                formatted.append({
-                    "content": payload.get("content") or h.get("content") or "",
-                    "source": payload.get("source") or h.get("source") or "unknown",
-                    "page": payload.get("page") or h.get("page") or 1,
-                    "similarity": score if score > 0 else 0.6,
-                    "confidence": self._classify_confidence(score if score > 0 else 0.6),
-                })
-            filtered = [r for r in formatted if r["similarity"] >= self.similarity_threshold]
+                formatted.append(
+                    {
+                        "content": payload.get("content") or h.get("content") or "",
+                        "source": payload.get("source") or h.get("source") or "unknown",
+                        "page": payload.get("page") or h.get("page") or 1,
+                        "similarity": score if score > 0 else 0.6,
+                        "confidence": self._classify_confidence(
+                            score if score > 0 else 0.6
+                        ),
+                    }
+                )
+            filtered = [
+                r for r in formatted if r["similarity"] >= self.similarity_threshold
+            ]
             if not filtered and formatted:
                 filtered = formatted[:top_k]
             if not filtered:
@@ -124,36 +132,38 @@ class HallucinationAwareRetriever:
         # 检索
         results = self.collection.query(
             query_embeddings=[query_embedding.tolist()],
-            n_results=top_k * 2  # 多取一些，过滤后返回top_k
+            n_results=top_k * 2,  # 多取一些，过滤后返回top_k
         )
 
-        if not results['documents'][0]:
+        if not results["documents"][0]:
             return [], "no_results"
 
         # 格式化结果
         formatted = []
         for doc, metadata, distance in zip(
-            results['documents'][0],
-            results['metadatas'][0],
-            results['distances'][0]
+            results["documents"][0], results["metadatas"][0], results["distances"][0]
         ):
             similarity = 1 - distance
-            formatted.append({
-                'content': doc,
-                'source': metadata.get('source', 'unknown'),
-                'page': metadata.get('page', 1),
-                'similarity': similarity,
-                'confidence': self._classify_confidence(similarity),
-            })
+            formatted.append(
+                {
+                    "content": doc,
+                    "source": metadata.get("source", "unknown"),
+                    "page": metadata.get("page", 1),
+                    "similarity": similarity,
+                    "confidence": self._classify_confidence(similarity),
+                }
+            )
 
         # 幻觉检测（过滤低相似度）
-        filtered = [r for r in formatted if r['similarity'] >= self.similarity_threshold]
+        filtered = [
+            r for r in formatted if r["similarity"] >= self.similarity_threshold
+        ]
 
         if not filtered:
             return [], "low_confidence"
 
         # 排序并返回top_k
-        filtered.sort(key=lambda x: x['similarity'], reverse=True)
+        filtered.sort(key=lambda x: x["similarity"], reverse=True)
         final_results = filtered[:top_k]
 
         # 计算整体置信度
@@ -179,7 +189,7 @@ class HallucinationAwareRetriever:
         if not results:
             return "no_results"
 
-        avg_similarity = sum(r['similarity'] for r in results) / len(results)
+        avg_similarity = sum(r["similarity"] for r in results) / len(results)
 
         if avg_similarity >= 0.7:
             return "high"
@@ -197,18 +207,15 @@ class HallucinationAwareRetriever:
         explanation = self._generate_explanation(query, results, confidence)
 
         return {
-            'query': query,
-            'results': results,
-            'confidence': confidence,
-            'explanation': explanation,
-            'should_trust': confidence in ['high', 'medium'],
+            "query": query,
+            "results": results,
+            "confidence": confidence,
+            "explanation": explanation,
+            "should_trust": confidence in ["high", "medium"],
         }
 
     def _generate_explanation(
-        self,
-        query: str,
-        results: List[Dict],
-        confidence: str
+        self, query: str, results: List[Dict], confidence: str
     ) -> str:
         """生成解释"""
         if confidence == "no_data":
@@ -234,11 +241,7 @@ class HallucinationAwareRetriever:
 
         return "未知"
 
-    def batch_retrieve(
-        self,
-        queries: List[str],
-        top_k: int = 3
-    ) -> List[Dict]:
+    def batch_retrieve(self, queries: List[str], top_k: int = 3) -> List[Dict]:
         """批量检索"""
         results = []
         for query in queries:

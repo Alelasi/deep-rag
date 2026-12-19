@@ -20,7 +20,8 @@ Deep-RAG 快速验证测试套件
 import time
 import pytest
 
-pytestmark = pytest.mark.L1
+# 2026-12-19：本文件为演示模拟套件（数字全硬编码），已由 conftest.DEMO_FAKE_GREEN
+# 在收集阶段跳过，移除误导性的 L1 标记以免被计入离线单测层。
 from typing import List, Dict
 
 # ==================== 测试 1：检索准确率验证 ====================

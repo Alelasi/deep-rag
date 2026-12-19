@@ -34,13 +34,14 @@
     # 4. 查询任务状态
     status = protocol.get_task_status(task.task_id)
 """
-import time
-import uuid
+
 import logging
 import threading
-from enum import Enum
-from typing import Optional, Dict, List, Any, Callable
+import time
+import uuid
 from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Callable, Dict, List, Optional
 
 log = logging.getLogger("deeprag")
 
@@ -49,23 +50,26 @@ log = logging.getLogger("deeprag")
 # 1. Task状态机
 # ============================================================
 
+
 class TaskStatus(str, Enum):
     """Task生命周期状态
 
     submitted → working → completed / failed
     """
-    SUBMITTED = "submitted"    # 已提交，等待处理
-    WORKING = "working"        # 执行中
-    COMPLETED = "completed"    # 已完成
-    FAILED = "failed"          # 已失败
-    CANCELLED = "cancelled"    # 已取消
+
+    SUBMITTED = "submitted"  # 已提交，等待处理
+    WORKING = "working"  # 执行中
+    COMPLETED = "completed"  # 已完成
+    FAILED = "failed"  # 已失败
+    CANCELLED = "cancelled"  # 已取消
 
 
 @dataclass
 class TaskArtifact:
     """任务产出物"""
-    name: str                  # 产出物名称
-    content: Any               # 产出物内容
+
+    name: str  # 产出物名称
+    content: Any  # 产出物内容
     mime_type: str = "text/plain"  # MIME类型
     metadata: Dict[str, Any] = field(default_factory=dict)
 
@@ -76,14 +80,15 @@ class Task:
 
     支持完整的生命周期管理：submitted → working → completed/failed
     """
-    task_id: str                          # 唯一ID
-    from_agent: str                       # 委托方Agent
-    to_agent: str                         # 执行方Agent
-    task_type: str                        # 任务类型（对应Skill名）
-    payload: Dict[str, Any]               # 任务参数
+
+    task_id: str  # 唯一ID
+    from_agent: str  # 委托方Agent
+    to_agent: str  # 执行方Agent
+    task_type: str  # 任务类型（对应Skill名）
+    payload: Dict[str, Any]  # 任务参数
     status: TaskStatus = TaskStatus.SUBMITTED
     artifacts: List[TaskArtifact] = field(default_factory=list)
-    error: Optional[str] = None           # 失败原因
+    error: Optional[str] = None  # 失败原因
     created_at: float = field(default_factory=time.time)
     started_at: Optional[float] = None
     completed_at: Optional[float] = None
@@ -116,12 +121,14 @@ class Task:
 # 2. Agent Card
 # ============================================================
 
+
 @dataclass
 class AgentSkill:
     """Agent技能声明"""
-    name: str                  # 技能名称
-    description: str           # 技能描述
-    input_schema: Optional[Dict] = None   # 输入参数Schema
+
+    name: str  # 技能名称
+    description: str  # 技能描述
+    input_schema: Optional[Dict] = None  # 输入参数Schema
     output_schema: Optional[Dict] = None  # 输出Schema
     examples: List[Dict] = field(default_factory=list)  # 示例输入
 
@@ -141,6 +148,7 @@ class AgentCard:
         supports_streaming: 是否支持流式返回
         supports_push: 是否支持异步回调
     """
+
     name: str
     description: str
     skills: List[AgentSkill] = field(default_factory=list)
@@ -205,6 +213,7 @@ class AgentCard:
 # ============================================================
 # 3. A2A Protocol
 # ============================================================
+
 
 class A2AProtocol:
     """A2A协议管理器
@@ -345,7 +354,9 @@ class A2AProtocol:
         with self._lock:
             self._tasks[task.task_id] = task
 
-        log.info(f"[A2A] 任务委托: {from_agent} → {to_agent}/{task_type} (ID: {task.task_id})")
+        log.info(
+            f"[A2A] 任务委托: {from_agent} → {to_agent}/{task_type} (ID: {task.task_id})"
+        )
         return task
 
     def execute_task(self, task: Task) -> Any:
@@ -391,10 +402,7 @@ class A2AProtocol:
             )
             task.artifacts.append(artifact)
 
-        log.info(
-            f"[A2A] 任务完成: {task.task_id}, "
-            f"耗时: {task.elapsed_seconds}s"
-        )
+        log.info(f"[A2A] 任务完成: {task.task_id}, " f"耗时: {task.elapsed_seconds}s")
         return result
 
     def delegate_and_execute(
@@ -441,7 +449,8 @@ class A2AProtocol:
 
         if agent_name:
             tasks = [
-                t for t in tasks
+                t
+                for t in tasks
                 if t.from_agent == agent_name or t.to_agent == agent_name
             ]
 
@@ -498,6 +507,7 @@ class A2AProtocol:
 # 4. 预定义Agent Cards
 # ============================================================
 
+
 def create_research_agent_card() -> AgentCard:
     """创建研究Agent的能力声明"""
     return AgentCard(
@@ -511,8 +521,14 @@ def create_research_agent_card() -> AgentCard:
                     "type": "object",
                     "properties": {
                         "query": {"type": "string", "description": "检索问题"},
-                        "collection_name": {"type": "string", "description": "知识库集合名"},
-                        "max_rounds": {"type": "integer", "description": "最大检索轮数"},
+                        "collection_name": {
+                            "type": "string",
+                            "description": "知识库集合名",
+                        },
+                        "max_rounds": {
+                            "type": "integer",
+                            "description": "最大检索轮数",
+                        },
                     },
                     "required": ["query"],
                 },

@@ -8,11 +8,12 @@
   1. RuleBasedRouter：基于关键词/正则的规则路由（无LLM依赖，零延迟）
   2. LLMRouter：基于LLM推理的智能路由（精度更高，成本/延迟略增）
 """
+
 import re
 from typing import List, Optional
+
 from src.retrieval.agentic_tools import AgenticRAGToolbox
 from src.state import Document
-
 
 try:
     from src.logging_config import get_logger
@@ -22,7 +23,9 @@ except Exception:
     def get_logger(n):  # type: ignore
         return logging.getLogger(n)
 
+
 logger = get_logger(__name__)
+
 
 class BaseRouter:
     """路由器基类"""
@@ -48,23 +51,38 @@ class RuleBasedRouter(BaseRouter):
 
     # 精确匹配触发词
     EXACT_PATTERNS = [
-        re.compile(r"用户ID[\s:：]?\w+"),
-        re.compile(r"订单号[\s:：]?\w+"),
-        re.compile(r"版本[\s:：]?[vV]?\d+"),
+        re.compile(r"用户ID[\s:：]+\w+|用户ID\w+"),
+        re.compile(r"订单号[\s:：]+\w+|订单号\w+"),
+        re.compile(r"版本[\s:：]+[vV]?\d+|版本[vV]?\d+"),
         re.compile(r"ID为\s*\w+"),
-        re.compile(r"编号[\s:：]?\w+"),
+        re.compile(r"编号[\s:：]+\w+|编号\w+"),
     ]
 
     # 关系查询关键词
     GRAPH_KEYWORDS = [
-        "之间的关系", "和.*的关系", "依赖", "继承自", "调用关系",
-        "关联", "上下游", "调用链", "依赖图",
+        "之间的关系",
+        "和.*的关系",
+        "依赖",
+        "继承自",
+        "调用关系",
+        "关联",
+        "上下游",
+        "调用链",
+        "依赖图",
     ]
 
     # 时效查询关键词
     WEB_KEYWORDS = [
-        "最新", "近期", "今年", "刚刚", "目前", "现在的",
-        "2026", "2025年下半年", "this week", "latest",
+        "最新",
+        "近期",
+        "今年",
+        "刚刚",
+        "目前",
+        "现在的",
+        "2026",
+        "2025年下半年",
+        "this week",
+        "latest",
     ]
 
     def __init__(self, default_tool: str = "vector_search") -> None:
@@ -106,8 +124,9 @@ class LLMRouter(BaseRouter):
 
 请只输出工具名（如：vector_search），不要输出其他内容。"""
 
-    def __init__(self, llm, toolbox: AgenticRAGToolbox,
-                 fallback_tool: str = "vector_search") -> None:
+    def __init__(
+        self, llm, toolbox: AgenticRAGToolbox, fallback_tool: str = "vector_search"
+    ) -> None:
         """
         Args:
             llm: LLM实例（需有invoke方法或可调用）
@@ -137,7 +156,9 @@ class LLMRouter(BaseRouter):
             if hasattr(self.llm, "invoke"):
                 response = self.llm.invoke(prompt)
                 # 提取文本：langchain返回的是AIMessage
-                text = response.content if hasattr(response, "content") else str(response)
+                text = (
+                    response.content if hasattr(response, "content") else str(response)
+                )
             else:
                 text = self.llm(prompt)
         except Exception as e:
@@ -170,9 +191,13 @@ class AgenticRetriever:
         self.toolbox = toolbox
         self.router = router
 
-    def retrieve(self, question: str, top_k: int = 5,
-                 force_tool: Optional[str] = None,
-                 **tool_kwargs) -> List[Document]:
+    def retrieve(
+        self,
+        question: str,
+        top_k: int = 5,
+        force_tool: Optional[str] = None,
+        **tool_kwargs,
+    ) -> List[Document]:
         """根据Router决策选择工具并检索
 
         Args:

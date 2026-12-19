@@ -1,10 +1,13 @@
 """Corrective RAG文档评分Agent — 批量评估相关性（v2.8：合并LLM调用, v2.9.2: Constrained Decoding增强）"""
-from src.config import get_llm, get_temperature
-from langchain_core.messages import HumanMessage, SystemMessage
+
 import json
 import logging
-from src.state import Document, GradedDocument
+
+from langchain_core.messages import HumanMessage, SystemMessage
+
+from src.config import get_llm, get_temperature
 from src.llm.rate_limiter import retry_with_backoff
+from src.state import Document, GradedDocument
 
 log = logging.getLogger("deeprag.grader")
 
@@ -21,6 +24,7 @@ def _get_doc_field(doc: dict, field: str, default=None):
         if key in doc:
             return doc[key]
     return default
+
 
 SYSTEM_PROMPT = """你是一个文档相关性评估专家。判断检索到的文档片段是否与用户问题相关。
 
@@ -59,13 +63,17 @@ def grade_documents(question: str, documents: list[Document]) -> list[GradedDocu
     # v2.8: 预提取所有文档信息
     doc_infos = []
     for i, doc in enumerate(documents):
-        doc_infos.append({
-            "index": i + 1,
-            "content": _get_doc_field(doc, "content", "")[:400],  # v2.8.1: 减少到400字
-            "source": _get_doc_field(doc, "source", "unknown"),
-            "page": _get_doc_field(doc, "page", 0),
-            "doc_id": _get_doc_field(doc, "doc_id", f"doc_{i}"),
-        })
+        doc_infos.append(
+            {
+                "index": i + 1,
+                "content": _get_doc_field(doc, "content", "")[
+                    :400
+                ],  # v2.8.1: 减少到400字
+                "source": _get_doc_field(doc, "source", "unknown"),
+                "page": _get_doc_field(doc, "page", 0),
+                "doc_id": _get_doc_field(doc, "doc_id", f"doc_{i}"),
+            }
+        )
 
     # v2.8: 构造批量评分prompt
     doc_sections = []
@@ -104,15 +112,20 @@ def grade_documents(question: str, documents: list[Document]) -> list[GradedDocu
         入参格式与其他 SDK 不同。
         """
         from src.config import LLM_BACKEND, LLM_MODEL
+
         if LLM_BACKEND == "ollama":
             from src.llm.ollama_helper import ollama_chat
+
             ollama_messages = [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": prompt},
             ]
             content, _ = ollama_chat(
-                ollama_messages, LLM_MODEL,
-                temperature=get_temperature("doc_grading"), num_predict=400, think=False,  # 评分始终禁用思考
+                ollama_messages,
+                LLM_MODEL,
+                temperature=get_temperature("doc_grading"),
+                num_predict=400,
+                think=False,  # 评分始终禁用思考
             )
             return content
         else:
@@ -123,6 +136,7 @@ def grade_documents(question: str, documents: list[Document]) -> list[GradedDocu
         content = _invoke_batch()
         # v2.9.1: 使用safe_parse_json替代手动split解析
         from src.llm.constrained_decoder import safe_parse_json
+
         grades_data = safe_parse_json(content)
 
         if grades_data is None:
@@ -158,25 +172,58 @@ def grade_documents(question: str, documents: list[Document]) -> list[GradedDocu
                 item = {}
 
         src_doc = documents[i] if i < len(documents) else {}
-        src_meta = dict(src_doc.get("metadata") or {}) if isinstance(src_doc, dict) else {}
-        graded.append(GradedDocument(
-            doc_id=info["doc_id"],
-            content=_get_doc_field(src_doc, "content", "") if i < len(documents) else info["content"],
-            source=info["source"],
-            page=info["page"],
-            grade=item.get("grade", "ambiguous"),
-            relevance_score=float(item.get("relevance_score", 0.5)),
-            reasoning=item.get("reasoning", ""),
-            metadata=src_meta,
-        ))
+        src_meta = (
+            dict(src_doc.get("metadata") or {}) if isinstance(src_doc, dict) else {}
+        )
+        graded.append(
+            GradedDocument(
+                doc_id=info["doc_id"],
+                content=(
+                    _get_doc_field(src_doc, "content", "")
+                    if i < len(documents)
+                    else info["content"]
+                ),
+                source=info["source"],
+                page=info["page"],
+                grade=item.get("grade", "ambiguous"),
+                relevance_score=float(item.get("relevance_score", 0.5)),
+                reasoning=item.get("reasoning", ""),
+                metadata=src_meta,
+            )
+        )
 
     return graded
 
 
 _OFFLINE_NOISE_TOKENS = {
-    "的", "了", "是", "在", "和", "与", "或", "吗", "呢", "吧", "啊",
-    "年", "月", "日", "什么", "哪些", "多少", "如何", "怎么", "为什么",
-    "请问", "一下", "可以", "有没有", "是否", "这", "那", "一个",
+    "的",
+    "了",
+    "是",
+    "在",
+    "和",
+    "与",
+    "或",
+    "吗",
+    "呢",
+    "吧",
+    "啊",
+    "年",
+    "月",
+    "日",
+    "什么",
+    "哪些",
+    "多少",
+    "如何",
+    "怎么",
+    "为什么",
+    "请问",
+    "一下",
+    "可以",
+    "有没有",
+    "是否",
+    "这",
+    "那",
+    "一个",
 }
 
 
@@ -197,7 +244,9 @@ def _filter_year_tokens(tokens: set[str]) -> set[str]:
     return cleaned if cleaned else tokens
 
 
-def grade_documents_offline(question: str, documents: list[Document]) -> list[GradedDocument]:
+def grade_documents_offline(
+    question: str, documents: list[Document]
+) -> list[GradedDocument]:
     """离线版文档评分（关键词匹配+简单规则，不调LLM）
 
     返回：GradedDocument列表，每个文档包含评分和置信度判断
@@ -229,16 +278,18 @@ def grade_documents_offline(question: str, documents: list[Document]) -> list[Gr
             grade = "irrelevant"
             score = coverage
 
-        graded.append(GradedDocument(
-            doc_id=doc_id,
-            content=doc_content,
-            source=doc_source,
-            page=doc_page,
-            grade=grade,
-            relevance_score=round(score, 3),
-            reasoning=f"keyword overlap: {len(overlap)}/{len(question_tokens)} tokens",
-            metadata=src_meta,
-        ))
+        graded.append(
+            GradedDocument(
+                doc_id=doc_id,
+                content=doc_content,
+                source=doc_source,
+                page=doc_page,
+                grade=grade,
+                relevance_score=round(score, 3),
+                reasoning=f"keyword overlap: {len(overlap)}/{len(question_tokens)} tokens",
+                metadata=src_meta,
+            )
+        )
 
     return graded
 

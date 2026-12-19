@@ -1,4 +1,5 @@
 """模型缓存 — 全局缓存 SentenceTransformer 和 LLM 实例，避免重复加载"""
+
 import functools
 
 
@@ -14,6 +15,7 @@ def get_embedding_model(model_name: str, device: str):
         SentenceTransformer 实例
     """
     from sentence_transformers import SentenceTransformer
+
     return SentenceTransformer(model_name, device=device)
 
 
@@ -30,6 +32,7 @@ def get_llm_cached(backend: str, model: str, temperature: float):
         LLM 实例
     """
     from src.config import get_llm
+
     return get_llm(temperature)
 
 

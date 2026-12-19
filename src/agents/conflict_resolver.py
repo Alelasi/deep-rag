@@ -1,8 +1,11 @@
 """多源冲突解决Agent — 检测和标注文档间的矛盾"""
-from src.config import get_llm
-from langchain_core.messages import HumanMessage, SystemMessage
+
 import json
-from src.state import GradedDocument, ConflictInfo
+
+from langchain_core.messages import HumanMessage, SystemMessage
+
+from src.config import get_llm
+from src.state import ConflictInfo, GradedDocument
 
 SYSTEM_PROMPT = """你是一个信息冲突分析专家。检查多个文档之间是否存在事实矛盾。
 
@@ -90,15 +93,19 @@ def resolve_conflicts(question: str, docs: list[GradedDocument]) -> list[Conflic
 
     conflicts = []
     for c in data.get("conflicts", []):
-        conflicts.append(ConflictInfo(
-            topic=c.get("topic", ""),
-            positions=c.get("positions", []),
-            resolution=c.get("resolution", ""),
-        ))
+        conflicts.append(
+            ConflictInfo(
+                topic=c.get("topic", ""),
+                positions=c.get("positions", []),
+                resolution=c.get("resolution", ""),
+            )
+        )
     return conflicts
 
 
-def resolve_conflicts_offline(question: str, docs: list[GradedDocument]) -> list[ConflictInfo]:
+def resolve_conflicts_offline(
+    question: str, docs: list[GradedDocument]
+) -> list[ConflictInfo]:
     """离线版冲突检测（无 LLM，纯正则启发式）。
 
     思路：**只盯着数值断言**。文档间真正有杀伤力的矛盾，绝大多数是
@@ -115,20 +122,23 @@ def resolve_conflicts_offline(question: str, docs: list[GradedDocument]) -> list
         return []
 
     import re
+
     # 提取每个文档中的数值断言（如 "准确率95%"）
     # 正则 [一-鿿] 是 CJK 统一汉字区间，\d+\.?\d* 覆盖整数与小数，
     # 末尾 % 可选（"95%" 和 "95 分" 两种写法都能吃到）
     number_claims = {}  # {source: [(keyword, value)]}
     for doc in docs:
-        numbers = re.findall(r'([一-鿿]+)\s*[:：]?\s*(\d+\.?\d*)\s*%?', doc["content"])
+        numbers = re.findall(r"([一-鿿]+)\s*[:：]?\s*(\d+\.?\d*)\s*%?", doc["content"])
         for keyword, value in numbers:
             if keyword not in number_claims:
                 number_claims[keyword] = []
-            number_claims[keyword].append({
-                "source": doc["source"],
-                "value": value,
-                "context": doc["content"][:100],
-            })
+            number_claims[keyword].append(
+                {
+                    "source": doc["source"],
+                    "value": value,
+                    "context": doc["content"][:100],
+                }
+            )
 
     # 找有冲突的（同一关键词不同数值）
     # 两个条件缺一不可：数值要不止一种（否则没有分歧），来源也要不止一个
@@ -139,14 +149,20 @@ def resolve_conflicts_offline(question: str, docs: list[GradedDocument]) -> list
         sources = set(c["source"] for c in claims)
         if len(values) > 1 and len(sources) > 1:
             positions = [
-                {"source": c["source"], "claim": f"{keyword}: {c['value']}",
-                 "evidence": c["context"], "confidence": 0.5}
+                {
+                    "source": c["source"],
+                    "claim": f"{keyword}: {c['value']}",
+                    "evidence": c["context"],
+                    "confidence": 0.5,
+                }
                 for c in claims
             ]
-            conflicts.append(ConflictInfo(
-                topic=keyword,
-                positions=positions,
-                resolution=f"多个来源对'{keyword}'给出不同数值，需人工确认",
-            ))
+            conflicts.append(
+                ConflictInfo(
+                    topic=keyword,
+                    positions=positions,
+                    resolution=f"多个来源对'{keyword}'给出不同数值，需人工确认",
+                )
+            )
 
     return conflicts[:3]

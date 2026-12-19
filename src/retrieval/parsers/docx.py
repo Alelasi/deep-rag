@@ -7,6 +7,7 @@
 
 docx 无稳定物理页概念（分页由渲染器决定），故 ``file_page=None``。
 """
+
 from __future__ import annotations
 
 import logging
@@ -61,12 +62,14 @@ def _parse_paragraphs(doc) -> list[ParsedBlock]:  # noqa: ANN001 - 鸭子类型
         text = "\n".join(buf).strip()
         buf.clear()
         if text:
-            blocks.append({
-                "text": text,
-                "file_page": None,
-                "section": section,
-                "ext": ".docx",
-            })
+            blocks.append(
+                {
+                    "text": text,
+                    "file_page": None,
+                    "section": section,
+                    "ext": ".docx",
+                }
+            )
 
     for para in doc.paragraphs:
         try:
@@ -113,18 +116,21 @@ def _parse_tables(doc) -> list[ParsedBlock]:  # noqa: ANN001 - 鸭子类型
                 lines.append("| " + " | ".join(cells) + " |")
                 row_budget -= 1
         except Exception as exc:  # noqa: BLE001 - 单张表坏了不影响其他表
-            log.warning("docx 第 %s 张表解析失败，跳过 (%s: %s)",
-                        t_idx, type(exc).__name__, exc)
+            log.warning(
+                "docx 第 %s 张表解析失败，跳过 (%s: %s)", t_idx, type(exc).__name__, exc
+            )
             continue
 
         if not lines:
             continue
-        blocks.append({
-            "text": "\n".join(lines),
-            "file_page": None,
-            "section": f"表格{t_idx}",
-            "ext": ".docx",
-        })
+        blocks.append(
+            {
+                "text": "\n".join(lines),
+                "file_page": None,
+                "section": f"表格{t_idx}",
+                "ext": ".docx",
+            }
+        )
 
     return blocks
 

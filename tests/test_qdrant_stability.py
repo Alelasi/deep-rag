@@ -61,6 +61,7 @@ def cleanup():
     except Exception:
         pass
 
+# 避免脚本模式下 `assert False` 提前终止汇总，统一保留 _safe
 def test_1_basic_rw():
     """测试1：基础读写"""
     print("\n[测试1] 基础读写...", end=" ")
@@ -96,8 +97,6 @@ def test_1_basic_rw():
     assert len(results.points) == 3, f"Expected 3 results, got {len(results.points)}"
 
     print("✅ 通过")
-    return True
-
 def test_2_restart_persistence():
     """测试2：重启持久化（ChromaDB 损坏的主因）"""
     print("\n[测试2] 重启持久化...", end=" ")
@@ -135,7 +134,6 @@ def test_2_restart_persistence():
         )
         if len(results.points) == 3:
             print(f"✅ 通过 (重启后 {count_after} 条, 查询正常)")
-            return True
         else:
             print(f"❌ 失败 (查询返回 {len(results.points)} 条)")
             assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -171,7 +169,6 @@ def test_3_large_batch():
 
     if count >= total:
         print(f"✅ 通过 ({count} 条, {elapsed:.1f}s)")
-        return True
     else:
         print(f"❌ 失败 (期望 {total}, 实际 {count})")
         assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -214,7 +211,6 @@ def test_4_concurrent_write():
 
     if not errors:
         print(f"✅ 通过 ({len(results)} 个线程完成)")
-        return True
     else:
         print(f"❌ 失败 ({len(errors)} 个错误: {errors[:2]})")
         assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -280,7 +276,6 @@ for i in range(100):
 
     if query_ok and count_after >= count_before:
         print(f"✅ 通过 (杀进程前 {count_before}, 杀进程后 {count_after}, 查询正常)")
-        return True
     else:
         print(f"❌ 失败 (杀进程前 {count_before}, 杀进程后 {count_after}, 查询 {query_ok})")
         assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -311,7 +306,6 @@ def test_6_delete_recreate():
     info = client.get_collection(TEST_COLLECTION)
     if info.points_count == 50:
         print(f"✅ 通过 (重建后 {info.points_count} 条)")
-        return True
     else:
         print(f"❌ 失败 (期望 50, 实际 {info.points_count})")
         assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -366,7 +360,6 @@ def test_7_query_during_write():
 
     if not errors:
         print("✅ 通过 (并发读写无错误)")
-        return True
     else:
         print(f"❌ 失败 ({len(errors)} 个错误: {errors[:2]})")
         assert False, "见上方 ❌ 失败 行（返回值在 pytest 下会被丢弃，故改为断言）"
@@ -374,14 +367,11 @@ def test_7_query_during_write():
 def _safe(fn, name: str) -> bool:
     """跑一个检查并用布尔回报；断言失败不让脚本模式的汇总中断。
 
-    2026-09-24 加。背景：本文件的检查原本只 `return False`，
-    而 **pytest 丢弃返回值**——于是它们在被收集时"永远通过"，
-    哪怕屏幕上打的是「❌ 失败」。给失败路径补了 `assert False` 之后，
-    pytest 能正确判失败；这里再把断言翻回 False，
-    好让 `main()` 的汇总表照常往下走（脚本跑法行为不变）。
+    2026-09-24 加；2026-12-19 兼容返回 None 的 pytest 用例。
     """
     try:
-        return bool(fn())
+        res = fn()
+        return True if res is None else bool(res)
     except AssertionError as e:
         print(f"    （{name} 断言失败：{e}）")
         return False

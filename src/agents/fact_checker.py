@@ -1,7 +1,10 @@
 """Self-RAG事实校验Agent — 检测生成内容中的幻觉（v2.9: Prompt模板化, v2.9.1: Constrained Decoding）"""
-from src.config import get_llm, get_temperature
-from langchain_core.messages import HumanMessage, SystemMessage
+
 import json
+
+from langchain_core.messages import HumanMessage, SystemMessage
+
+from src.config import get_llm, get_temperature
 from src.state import GradedDocument
 
 # v2.9: 从PromptManager加载，失败时降级到硬编码
@@ -26,13 +29,16 @@ hallucination_score评分标准：
 passed标准：hallucination_score < 0.3
 """
 
+
 def _get_system_prompt() -> str:
     """获取SYSTEM_PROMPT（v2.9: 优先从PromptManager加载）"""
     try:
         from src.tools.modules.prompt_manager import get_pipeline_prompt
+
         return get_pipeline_prompt("fact_check_system")
     except Exception:
         return _FALLBACK_SYSTEM_PROMPT
+
 
 SYSTEM_PROMPT = _get_system_prompt()
 
@@ -96,8 +102,11 @@ def check_facts(answer: str, source_docs: list[GradedDocument]) -> dict:
     """
     if not answer or not source_docs:
         return _normalize_result(
-            {"hallucination_score": 0.0, "unsupported_claims": [],
-             "reasoning": "无内容需要校验"},
+            {
+                "hallucination_score": 0.0,
+                "unsupported_claims": [],
+                "reasoning": "无内容需要校验",
+            },
             confidence=CONFIDENCE_OK,
         )
 
@@ -128,7 +137,12 @@ def check_facts(answer: str, source_docs: list[GradedDocument]) -> dict:
 
     try:
         # v2.9.1: 使用Constrained Decoding替代手动JSON解析
-        from src.llm.constrained_decoder import get_structured_llm, HALLUCINATION_SCHEMA, safe_parse_json
+        from src.llm.constrained_decoder import (
+            HALLUCINATION_SCHEMA,
+            get_structured_llm,
+            safe_parse_json,
+        )
+
         structured_llm = get_structured_llm(llm, HALLUCINATION_SCHEMA)
         data = structured_llm.invoke(messages)
         # 如果返回的是dict直接使用，否则尝试解析
@@ -140,29 +154,39 @@ def check_facts(answer: str, source_docs: list[GradedDocument]) -> dict:
                 data = parsed
             else:
                 # 拿到了文本但解析不出结构 → 校验结果不可信
-                data = {"hallucination_score": UNAVAILABLE_SCORE,
-                        "unsupported_claims": [], "reasoning": "结构化输出降级，JSON 解析失败"}
+                data = {
+                    "hallucination_score": UNAVAILABLE_SCORE,
+                    "unsupported_claims": [],
+                    "reasoning": "结构化输出降级，JSON 解析失败",
+                }
                 confidence, reason = CONFIDENCE_UNAVAILABLE, REASON_UNAVAILABLE
         else:
             # LangChain with_structured_output 返回的是Pydantic对象
-            data = data.dict() if hasattr(data, 'dict') else dict(data)
+            data = data.dict() if hasattr(data, "dict") else dict(data)
     except Exception as e:
         # 降级到手动JSON解析（v2.9.1: 保留fallback）
         try:
             response = llm.invoke(messages)
             content = response.content
             from src.llm.constrained_decoder import safe_parse_json
+
             parsed = safe_parse_json(content)
             if parsed:
                 data = parsed
             else:
-                data = {"hallucination_score": UNAVAILABLE_SCORE,
-                        "unsupported_claims": [], "reasoning": "校验响应无法解析为 JSON，未实际完成校验"}
+                data = {
+                    "hallucination_score": UNAVAILABLE_SCORE,
+                    "unsupported_claims": [],
+                    "reasoning": "校验响应无法解析为 JSON，未实际完成校验",
+                }
                 confidence, reason = CONFIDENCE_UNAVAILABLE, REASON_UNAVAILABLE
         except Exception as e2:
             # 不改成 passed=False（避免误伤正常流程），但用 confidence=0.0 + reason 标注未实际校验
-            data = {"hallucination_score": UNAVAILABLE_SCORE, "unsupported_claims": [],
-                    "reasoning": f"校验不可用（{type(e).__name__}/{type(e2).__name__}），默认放行但置信度为 0"}
+            data = {
+                "hallucination_score": UNAVAILABLE_SCORE,
+                "unsupported_claims": [],
+                "reasoning": f"校验不可用（{type(e).__name__}/{type(e2).__name__}），默认放行但置信度为 0",
+            }
             confidence, reason = CONFIDENCE_UNAVAILABLE, REASON_UNAVAILABLE
 
     return _normalize_result(data, confidence=confidence, reason=reason)
@@ -180,7 +204,11 @@ def check_facts_offline(answer: str, source_docs: list[GradedDocument]) -> dict:
     """
     if not answer or not source_docs:
         return _normalize_result(
-            {"hallucination_score": 0.0, "unsupported_claims": [], "reasoning": "无内容"},
+            {
+                "hallucination_score": 0.0,
+                "unsupported_claims": [],
+                "reasoning": "无内容",
+            },
             confidence=CONFIDENCE_OK,
         )
 
@@ -189,22 +217,28 @@ def check_facts_offline(answer: str, source_docs: list[GradedDocument]) -> dict:
     except Exception as e:
         # 连分词都不可用 → 明确标注未完成校验
         return _normalize_result(
-            {"hallucination_score": UNAVAILABLE_SCORE, "unsupported_claims": [],
-             "reasoning": f"离线校验依赖缺失（{type(e).__name__}），未实际校验"},
+            {
+                "hallucination_score": UNAVAILABLE_SCORE,
+                "unsupported_claims": [],
+                "reasoning": f"离线校验依赖缺失（{type(e).__name__}），未实际校验",
+            },
             confidence=CONFIDENCE_UNAVAILABLE,
             reason=REASON_UNAVAILABLE,
         )
 
     # 提取答案中的关键句（按句号/换行分割）
     import re
-    sentences = re.split(r'[。\n.！？]', answer)
-    sentences = [s.strip() for s in sentences
-                 if len(s.strip()) > OFFLINE_MIN_SENTENCE_CHARS]
+
+    sentences = re.split(r"[。\n.！？]", answer)
+    sentences = [
+        s.strip() for s in sentences if len(s.strip()) > OFFLINE_MIN_SENTENCE_CHARS
+    ]
 
     # 合并所有源文档文本
     all_source_text = " ".join(
         str(doc.get("content", doc.get("text", "")) or "")
-        for doc in source_docs if isinstance(doc, dict)
+        for doc in source_docs
+        if isinstance(doc, dict)
     )
     source_tokens = set(jieba.cut(all_source_text))
 

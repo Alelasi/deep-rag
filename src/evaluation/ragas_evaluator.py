@@ -11,11 +11,10 @@
 - 中文场景使用 jieba / 字符 bigram，避免英文 split() 导致 Relevancy 恒为 0
 """
 
-from typing import List, Dict, Optional, Set
 import json
 import re
 from pathlib import Path
-
+from typing import Dict, List, Optional, Set
 
 try:
     from src.logging_config import get_logger
@@ -25,7 +24,9 @@ except Exception:
     def get_logger(n):  # type: ignore
         return logging.getLogger(n)
 
+
 logger = get_logger(__name__)
+
 
 def _tokenize_zh(text: str) -> Set[str]:
     """中英混合分词：优先 jieba，失败则字符 bigram + 英文词"""
@@ -35,7 +36,14 @@ def _tokenize_zh(text: str) -> Set[str]:
     tokens: Set[str] = set()
     try:
         import jieba
-        tokens.update(t.strip() for t in jieba.cut(text) if t and t.strip() and t.strip() not in "，。！？、；：""''（）【】《》 \t\n")
+
+        tokens.update(
+            t.strip()
+            for t in jieba.cut(text)
+            if t
+            and t.strip()
+            and t.strip() not in "，。！？、；：" "''（）【】《》 \t\n"
+        )
     except Exception:
         pass
     # 英文词
@@ -61,10 +69,7 @@ class RAGASEvaluator:
         self.results = []
 
     def evaluate_answer_relevancy(
-        self,
-        question: str,
-        answer: str,
-        context: List[str]
+        self, question: str, answer: str, context: List[str]
     ) -> float:
         """
         答案相关性评估（中英启发式）
@@ -80,8 +85,13 @@ class RAGASEvaluator:
 
         # 明确拒答：低相关但非 0（允许 no_knowledge 场景）
         refuse_words = [
-            "不知道", "无法回答", "没有相关", "无法确定",
-            "未找到可靠依据", "无法基于证据", "知识库与外部检索均未找到",
+            "不知道",
+            "无法回答",
+            "没有相关",
+            "无法确定",
+            "未找到可靠依据",
+            "无法基于证据",
+            "知识库与外部检索均未找到",
         ]
         if any(word in answer for word in refuse_words):
             return 0.25
@@ -111,10 +121,7 @@ class RAGASEvaluator:
         return round(min(1.0, score), 3)
 
     def evaluate_context_precision(
-        self,
-        question: str,
-        contexts: List[Dict],
-        ground_truth: Optional[str] = None
+        self, question: str, contexts: List[Dict], ground_truth: Optional[str] = None
     ) -> float:
         """
         上下文精确度评估
@@ -131,10 +138,7 @@ class RAGASEvaluator:
             return 0.0
 
         # 使用已有的grade字段
-        relevant_count = sum(
-            1 for ctx in contexts
-            if ctx.get("grade") == "relevant"
-        )
+        relevant_count = sum(1 for ctx in contexts if ctx.get("grade") == "relevant")
 
         precision = relevant_count / len(contexts)
         return round(precision, 3)
@@ -143,7 +147,7 @@ class RAGASEvaluator:
         self,
         contexts: List[Dict],
         ground_truth: Optional[str] = None,
-        answer: Optional[str] = None
+        answer: Optional[str] = None,
     ) -> float:
         """
         上下文召回率评估
@@ -176,10 +180,7 @@ class RAGASEvaluator:
             return round(supported, 3)
 
         # 默认：基于relevant文档的比例
-        relevant_count = sum(
-            1 for ctx in contexts
-            if ctx.get("grade") == "relevant"
-        )
+        relevant_count = sum(1 for ctx in contexts if ctx.get("grade") == "relevant")
 
         # 如果有相关文档，假设召回率较高
         if relevant_count > 0:
@@ -191,7 +192,7 @@ class RAGASEvaluator:
         self,
         answer: str,
         contexts: List[Dict],
-        hallucination_score: Optional[float] = None
+        hallucination_score: Optional[float] = None,
     ) -> float:
         """
         忠实度评估
@@ -217,7 +218,20 @@ class RAGASEvaluator:
         context_words = set(context_text.lower().split())
 
         # 过滤停用词
-        stop_words = {"的", "是", "在", "了", "和", "与", "或", "等", "有", "为", "以", "及"}
+        stop_words = {
+            "的",
+            "是",
+            "在",
+            "了",
+            "和",
+            "与",
+            "或",
+            "等",
+            "有",
+            "为",
+            "以",
+            "及",
+        }
         answer_words = answer_words - stop_words
 
         if not answer_words:
@@ -232,7 +246,7 @@ class RAGASEvaluator:
         answer: str,
         contexts: List[Dict],
         ground_truth: Optional[str] = None,
-        hallucination_score: Optional[float] = None
+        hallucination_score: Optional[float] = None,
     ) -> Dict:
         """
         评估单个查询的完整指标
@@ -249,28 +263,36 @@ class RAGASEvaluator:
         """
         metrics = {
             "question": question,
-            "answer_relevancy": self.evaluate_answer_relevancy(question, answer, contexts),
-            "context_precision": self.evaluate_context_precision(question, contexts, ground_truth),
-            "context_recall": self.evaluate_context_recall(contexts, ground_truth, answer),
-            "faithfulness": self.evaluate_faithfulness(answer, contexts, hallucination_score),
+            "answer_relevancy": self.evaluate_answer_relevancy(
+                question, answer, contexts
+            ),
+            "context_precision": self.evaluate_context_precision(
+                question, contexts, ground_truth
+            ),
+            "context_recall": self.evaluate_context_recall(
+                contexts, ground_truth, answer
+            ),
+            "faithfulness": self.evaluate_faithfulness(
+                answer, contexts, hallucination_score
+            ),
         }
 
         # 计算综合得分（4个指标平均）
         metrics["ragas_score"] = round(
-            (metrics["answer_relevancy"] +
-             metrics["context_precision"] +
-             metrics["context_recall"] +
-             metrics["faithfulness"]) / 4,
-            3
+            (
+                metrics["answer_relevancy"]
+                + metrics["context_precision"]
+                + metrics["context_recall"]
+                + metrics["faithfulness"]
+            )
+            / 4,
+            3,
         )
 
         self.results.append(metrics)
         return metrics
 
-    def evaluate_batch(
-        self,
-        test_cases: List[Dict]
-    ) -> Dict:
+    def evaluate_batch(self, test_cases: List[Dict]) -> Dict:
         """
         批量评估多个测试用例
 
@@ -292,23 +314,33 @@ class RAGASEvaluator:
                 answer=case["answer"],
                 contexts=case["contexts"],
                 ground_truth=case.get("ground_truth"),
-                hallucination_score=case.get("hallucination_score")
+                hallucination_score=case.get("hallucination_score"),
             )
             results.append(result)
 
         # 计算平均指标
         avg_metrics = {
-            "answer_relevancy": round(sum(r["answer_relevancy"] for r in results) / len(results), 3),
-            "context_precision": round(sum(r["context_precision"] for r in results) / len(results), 3),
-            "context_recall": round(sum(r["context_recall"] for r in results) / len(results), 3),
-            "faithfulness": round(sum(r["faithfulness"] for r in results) / len(results), 3),
-            "ragas_score": round(sum(r["ragas_score"] for r in results) / len(results), 3),
+            "answer_relevancy": round(
+                sum(r["answer_relevancy"] for r in results) / len(results), 3
+            ),
+            "context_precision": round(
+                sum(r["context_precision"] for r in results) / len(results), 3
+            ),
+            "context_recall": round(
+                sum(r["context_recall"] for r in results) / len(results), 3
+            ),
+            "faithfulness": round(
+                sum(r["faithfulness"] for r in results) / len(results), 3
+            ),
+            "ragas_score": round(
+                sum(r["ragas_score"] for r in results) / len(results), 3
+            ),
         }
 
         return {
             "individual_results": results,
             "average_metrics": avg_metrics,
-            "total_cases": len(results)
+            "total_cases": len(results),
         }
 
     def save_results(self, output_path: str):
@@ -323,20 +355,30 @@ class RAGASEvaluator:
 
     def print_report(self, metrics: Dict):
         """打印评测报告"""
-        logger.info("\n" + "="*60)
+        logger.info("\n" + "=" * 60)
         logger.info("📊 RAGAS 评测报告")
-        logger.info("="*60)
+        logger.info("=" * 60)
 
         if "individual_results" in metrics:
             # 批量评测结果
             logger.info(f"\n总测试用例数: {metrics['total_cases']}")
             logger.info("\n平均指标:")
             avg = metrics["average_metrics"]
-            logger.info(f"  • Answer Relevancy (答案相关性):    {avg['answer_relevancy']:.3f}")
-            logger.info(f"  • Context Precision (上下文精确度):  {avg['context_precision']:.3f}")
-            logger.info(f"  • Context Recall (上下文召回率):     {avg['context_recall']:.3f}")
-            logger.info(f"  • Faithfulness (忠实度):            {avg['faithfulness']:.3f}")
-            logger.info(f"  • RAGAS Score (综合得分):           {avg['ragas_score']:.3f}")
+            logger.info(
+                f"  • Answer Relevancy (答案相关性):    {avg['answer_relevancy']:.3f}"
+            )
+            logger.info(
+                f"  • Context Precision (上下文精确度):  {avg['context_precision']:.3f}"
+            )
+            logger.info(
+                f"  • Context Recall (上下文召回率):     {avg['context_recall']:.3f}"
+            )
+            logger.info(
+                f"  • Faithfulness (忠实度):            {avg['faithfulness']:.3f}"
+            )
+            logger.info(
+                f"  • RAGAS Score (综合得分):           {avg['ragas_score']:.3f}"
+            )
 
             # 显示每个用例的得分
             logger.info("\n各用例详情:")
@@ -347,13 +389,23 @@ class RAGASEvaluator:
             # 单个查询结果
             logger.info(f"\n问题: {metrics['question']}")
             logger.info(f"\n指标:")
-            logger.info(f"  • Answer Relevancy (答案相关性):    {metrics['answer_relevancy']:.3f}")
-            logger.info(f"  • Context Precision (上下文精确度):  {metrics['context_precision']:.3f}")
-            logger.info(f"  • Context Recall (上下文召回率):     {metrics['context_recall']:.3f}")
-            logger.info(f"  • Faithfulness (忠实度):            {metrics['faithfulness']:.3f}")
-            logger.info(f"  • RAGAS Score (综合得分):           {metrics['ragas_score']:.3f}")
+            logger.info(
+                f"  • Answer Relevancy (答案相关性):    {metrics['answer_relevancy']:.3f}"
+            )
+            logger.info(
+                f"  • Context Precision (上下文精确度):  {metrics['context_precision']:.3f}"
+            )
+            logger.info(
+                f"  • Context Recall (上下文召回率):     {metrics['context_recall']:.3f}"
+            )
+            logger.info(
+                f"  • Faithfulness (忠实度):            {metrics['faithfulness']:.3f}"
+            )
+            logger.info(
+                f"  • RAGAS Score (综合得分):           {metrics['ragas_score']:.3f}"
+            )
 
-        logger.info("\n" + "="*60 + "\n")
+        logger.info("\n" + "=" * 60 + "\n")
 
 
 def evaluate_from_state(state: Dict) -> Dict:
@@ -372,5 +424,5 @@ def evaluate_from_state(state: Dict) -> Dict:
         question=state.get("question", ""),
         answer=state.get("answer", ""),
         contexts=state.get("graded_docs", []),
-        hallucination_score=state.get("hallucination_score")
+        hallucination_score=state.get("hallucination_score"),
     )
