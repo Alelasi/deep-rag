@@ -9,7 +9,8 @@ gatherUsageStats = false
 
 [theme]
 base = "dark"
-primaryColor = "#FF4B4B"
-backgroundColor = "#0E1117"
-secondaryBackgroundColor = "#262730"
-textColor = "#FAFAFA"
+primaryColor = "#8cbec2"
+backgroundColor = "#0d0f12"
+secondaryBackgroundColor = "#171a1f"
+textColor = "#e9e7e1"
+font = "sans serif"

@@ -111,16 +111,16 @@ except Exception:
 def _fc_label(metrics: dict) -> str:
     """事实校验的三态标签（2026-09-21 补）。
 
-    原实现是 `"✅" if fact_check_passed else "❌"` 的二元判断，
-    把"没校验成"与"校验通过"合并显示为 ✅。现补第三态：
-        ✅  已校验且通过
-        ❌  已校验但未通过
-        ⚠️ 未校验（confidence<=0，或字段缺失）
+    原实现是 `""if fact_check_passed else ""` 的二元判断，
+    把"没校验成"与"校验通过"合并显示为 。现补第三态：
+          已校验且通过
+          已校验但未通过
+         未校验（confidence<=0，或字段缺失）
     """
     _c = metrics.get("fact_check_confidence", None)
     if _c is None or float(_c) <= 0.0:
-        return "⚠️ 未校验"
-    return "✅" if metrics.get("fact_check_passed", True) else "❌"
+        return "未校验"
+    return "通过" if metrics.get("fact_check_passed", True) else "未通过"
 
 def _dump_unhandled(kind: str, exc: BaseException, tb_text: str):
     """把一条未捕获异常追加写入 logs/global_errors.log。
@@ -237,7 +237,7 @@ def _require_frontend_auth():
         return
     if st.session_state.get("deeprag_authed"):
         return
-    st.title("🔐 DeepRAG 访问控制")
+    st.title("DeepRAG 访问控制")
     st.caption("本界面已启用 API Key 鉴权，请输入与后端一致的 DEEP_RAG_API_KEY。")
     with st.form("deeprag_login"):
         key = st.text_input("API Key", type="password", placeholder="DEEP_RAG_API_KEY")
@@ -264,8 +264,16 @@ st.markdown(
   --dr-faint: #8a867e;
   --dr-line: rgba(255, 255, 255, 0.09);
   --dr-accent: #8cbec2;
+  --dr-accent-soft: rgba(140, 190, 194, 0.14);
   --dr-ok: #63d3a4;
   --dr-warn: #e6b565;
+  --dr-bad: #e68b8b;
+  --dr-sans: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --dr-mono: "JetBrains Mono", "Cascadia Mono", Consolas, "SF Mono", monospace;
+}
+html, body, .stApp, [data-testid="stAppViewContainer"] {
+  font-family: var(--dr-sans) !important;
+  color: var(--dr-ink);
 }
 .stApp {
   background:
@@ -273,6 +281,58 @@ st.markdown(
     radial-gradient(850px 480px at 92% 4%, rgba(120, 90, 160, 0.11), transparent 58%),
     var(--dr-bg) !important;
 }
+.stApp h1, .stApp h2, .stApp h3, .stApp h4 {
+  font-family: var(--dr-sans) !important;
+  color: var(--dr-ink) !important;
+  letter-spacing: -0.01em;
+}
+code, pre, [data-testid="stMetricValue"] {
+  font-family: var(--dr-mono) !important;
+}
+/* 统一提示框配色，去掉 Streamlit 默认亮蓝/亮黄/亮红块 */
+div[data-testid="stAlert"] {
+  background: var(--dr-surface) !important;
+  border: 1px solid var(--dr-line) !important;
+  border-radius: 12px !important;
+  color: var(--dr-muted) !important;
+}
+div[data-testid="stAlert"] p, div[data-testid="stAlert"] div {
+  color: var(--dr-ink) !important;
+}
+/* 稳定 HTML 指标表，规避部分 Streamlit 云端版本下 Canvas DataFrame 空白框 */
+.dr-table-wrap {
+  border: 1px solid var(--dr-line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--dr-surface);
+  margin: 6px 0 12px 0;
+}
+.dr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.dr-table th {
+  text-align: left;
+  padding: 9px 14px;
+  font-weight: 600;
+  color: var(--dr-muted);
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid var(--dr-line);
+}
+.dr-table td {
+  padding: 8px 14px;
+  color: var(--dr-ink);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+.dr-table tr:last-child td { border-bottom: none; }
+.dr-table td.num {
+  font-family: var(--dr-mono);
+  color: var(--dr-accent);
+  text-align: right;
+  white-space: nowrap;
+}
+.dr-table th.num { text-align: right; }
 section[data-testid="stSidebar"] {
   background: rgba(19, 22, 27, 0.92) !important;
   border-right: 1px solid var(--dr-line);
@@ -300,7 +360,7 @@ section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked)
   border-radius: 16px; background: var(--dr-surface); font-size: 12.5px;
 }
 .dr-side-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; color: var(--dr-faint); }
-.dr-side-row b { color: var(--dr-ink); font-family: monospace; font-size: 11.5px; font-weight: 500; }
+.dr-side-row b { color: var(--dr-ink); font-family: var(--dr-mono); font-size: 11.5px; font-weight: 500; }
 .block-container { padding-top: 3.4rem !important; max-width: 1240px; }
 .dr-topbar {
   display: flex; align-items: center; justify-content: space-between;
@@ -311,7 +371,7 @@ section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked)
 .dr-brand { display: flex; align-items: center; gap: 8px; }
 .dr-brand .mark { color: var(--dr-accent); font-size: 18px; }
 .dr-brand .name { font-weight: 650; font-size: 16px; color: var(--dr-ink); }
-.dr-brand .ver { font-size: 12px; color: var(--dr-faint); font-family: monospace; }
+.dr-brand .ver { font-size: 12px; color: var(--dr-faint); font-family: var(--dr-mono); }
 .dr-pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dr-pill {
   display: inline-flex; align-items: center; gap: 6px;
@@ -332,7 +392,7 @@ section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked)
   font-size: 12px; color: var(--dr-faint); margin: 4px 0 6px 0;
 }
 .dr-meta .ok { color: var(--dr-ink); font-weight: 600; }
-.dr-meta .stats { font-family: monospace; color: var(--dr-accent); }
+.dr-meta .stats { font-family: var(--dr-mono); color: var(--dr-accent); }
 .stage-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px 0; }
 .stage-pill {
   display: inline-flex; align-items: center; gap: 6px;
@@ -382,6 +442,27 @@ header[data-testid="stHeader"] {
 """,
     unsafe_allow_html=True,
 )
+
+
+def _render_kv_table(rows, col1: str, col2: str) -> None:
+    """用纯 HTML 表格渲染双列指标，避免 Streamlit 云端 Canvas DataFrame 空白。"""
+    import html as _html_tbl
+
+    if not rows:
+        st.caption("暂无数据")
+        return
+    body = "".join(
+        f"<tr><td>{_html_tbl.escape(str(k))}</td>"
+        f'<td class="num">{_html_tbl.escape(str(v))}</td></tr>'
+        for k, v in rows
+    )
+    st.markdown(
+        f'<div class="dr-table-wrap"><table class="dr-table">'
+        f"<thead><tr><th>{_html_tbl.escape(col1)}</th>"
+        f'<th class="num">{_html_tbl.escape(col2)}</th></tr></thead>'
+        f"<tbody>{body}</tbody></table></div>",
+        unsafe_allow_html=True,
+    )
 
 
 # === 缓存索引器（模块级定义，供多处调用）===
@@ -607,7 +688,7 @@ def render_answer(answer_text: str):
         if detail_match and detail_match.group(1).strip():
             st.markdown(f"**详细解释**\n\n{detail_match.group(1).strip()}")
         if citation_match and citation_match.group(1).strip():
-            with st.expander("📎 引用来源", expanded=False):
+            with st.expander("引用来源", expanded=False):
                 st.markdown(citation_match.group(1).strip())
     else:
         st.markdown(answer_text)
@@ -664,7 +745,7 @@ with st.sidebar:
     st.markdown("---")
     # 前端鉴权登出（与 API 同源 DEEP_RAG_API_KEY）
     if st.session_state.get("deeprag_authed"):
-        if st.button("🚪 登出", help="清除本次会话的 API Key 鉴权状态"):
+        if st.button("登出", help="清除本次会话的 API Key 鉴权状态"):
             st.session_state.pop("deeprag_authed", None)
             st.rerun()
     try:
@@ -678,11 +759,11 @@ with st.sidebar:
         import torch
         if torch.cuda.is_available():
             gpu_name = torch.cuda.get_device_name(0)
-            st.caption(f"GPU: 🟢 CUDA可用 ({gpu_name})")
+            st.caption(f"GPU: CUDA 可用 ({gpu_name})")
         else:
-            st.caption("GPU: 🟡 CPU模式")
+            st.caption("GPU: CPU 模式")
     except ImportError:
-        st.caption("GPU: ❌ PyTorch未安装")
+        st.caption("GPU: PyTorch 未安装")
 
     # === 加载已保存的配置 ===
     from src.ui.config_persistence import load_env_dict, save_to_env
@@ -703,7 +784,7 @@ with st.sidebar:
                 _explicit_backend = _cand_b
                 break
 
-    with st.expander("⚙️ 模型与 API 设置", expanded=False):
+    with st.expander("模型与 API 设置", expanded=False):
         backend_options = [
             "cerebras", "groq", "siliconcloud", "zhipu",
             "anthropic", "openai", "ollama", "lmstudio", "none",
@@ -716,15 +797,15 @@ with st.sidebar:
             backend_options,
             index=backend_idx,
             format_func=lambda x: {
-                "cerebras": "⚡ Cerebras（免费超快 · gpt-oss-120b）",
-                "groq": "⚡ Groq（免费低延迟 · Llama3.1-8B）",
-                "siliconcloud": "🆓 硅基流动 SiliconCloud（GLM-Z1-9B）",
-                "zhipu": "🆓 智谱 AI（GLM-4-Flash）",
-                "anthropic": "🟠 Anthropic Claude",
-                "openai": "🟢 OpenAI GPT",
-                "ollama": "🖥️ 本地 Ollama",
-                "lmstudio": "🏠 本地 LM Studio",
-                "none": "📋 纯规则模式（无LLM）",
+                "cerebras": "Cerebras（免费超快 · gpt-oss-120b）",
+                "groq": "Groq（免费低延迟 · Llama3.1-8B）",
+                "siliconcloud": "硅基流动 SiliconCloud（GLM-Z1-9B）",
+                "zhipu": "智谱 AI（GLM-4-Flash）",
+                "anthropic": "Anthropic Claude",
+                "openai": "OpenAI GPT",
+                "ollama": "本地 Ollama",
+                "lmstudio": "本地 LM Studio",
+                "none": "纯规则模式（无LLM）",
             }.get(x, x),
             help="推荐免费快链：Cerebras → Groq → Silicon → Zhipu（见 2026-07-18 评测）",
         )
@@ -755,7 +836,7 @@ with st.sidebar:
 
         def _key_status_caption(env_name: str, local_val: str) -> None:
             if not local_val and os.environ.get(env_name):
-                st.caption(f"🟢 `{env_name}` 已从环境变量 / Secrets 加载（留空沿用）")
+                st.caption(f"`{env_name}` 已从环境变量 / Secrets 加载（留空沿用）")
 
         if llm_backend == "cerebras":
             cerebras_key = st.text_input(
@@ -768,7 +849,7 @@ with st.sidebar:
             _cb_models = ["gpt-oss-120b", "gemma-4-31b", "zai-glm-4.7"]
             default_idx = _cb_models.index(saved_model) if saved_model in _cb_models else 0
             llm_model = st.selectbox("选择模型", _cb_models, index=default_idx)
-            st.caption("⚡ 实测 ~0.8s · 综合分最高 · 日额度约 1M tokens")
+            st.caption("实测 ~0.8s · 综合分最高 · 日额度约 1M tokens")
 
         elif llm_backend == "groq":
             groq_key = st.text_input(
@@ -787,7 +868,7 @@ with st.sidebar:
             ]
             default_idx = _gq_models.index(saved_model) if saved_model in _gq_models else 0
             llm_model = st.selectbox("选择模型", _gq_models, index=default_idx)
-            st.caption("⚡ ~30 RPM · 默认 8B 最稳；大模型易限流")
+            st.caption("~30 RPM · 默认 8B 最稳；大模型易限流")
 
         elif llm_backend == "siliconcloud":
             siliconflow_key = st.text_input(
@@ -810,9 +891,9 @@ with st.sidebar:
             default_idx = _sf_all_models.index(saved_model) if saved_model in _sf_all_models else 0
             llm_model = st.selectbox(
                 "选择模型", _sf_all_models, index=default_idx,
-                format_func=lambda x: f"{x} {'🆓免费' if x in _sf_free_models else '💰付费'}"
+                format_func=lambda x: f"{x} {'(免费)' if x in _sf_free_models else '(付费)'}"
             )
-            st.caption("🆓 有额度模型 | 质量尚可但延迟常 3–15s")
+            st.caption("有额度模型 | 质量尚可但延迟常 3–15s")
 
         elif llm_backend == "zhipu":
             zhipu_key = st.text_input(
@@ -823,7 +904,7 @@ with st.sidebar:
             _zp_models = ["glm-4.7-flash"]
             default_idx = _zp_models.index(saved_model) if saved_model in _zp_models else 0
             llm_model = st.selectbox("选择模型", _zp_models, index=default_idx)
-            st.caption("🆓 Flash 档 · 中文稳 · 偏慢")
+            st.caption("Flash 档 · 中文稳 · 偏慢")
         elif llm_backend == "anthropic":
             anthropic_key = st.text_input("Anthropic API Key", value=saved_env.get("ANTHROPIC_API_KEY", ""), type="password")
             _key_status_caption("ANTHROPIC_API_KEY", anthropic_key)
@@ -858,7 +939,7 @@ with st.sidebar:
 
             if "qwen3" in (llm_model or "").lower():
                 _think_enabled = st.checkbox(
-                    "🧠 思考模式（复杂问题开启，简单问题关闭以加速）",
+                    "思考模式（复杂问题开启，简单问题关闭以加速）",
                     value=saved_env.get("OLLAMA_THINK", "false").lower() == "true",
                     help="开启后 Qwen3 会先推理再回答，质量更高但速度慢5-10倍。关闭后直接回答，速度快。"
                 )
@@ -866,7 +947,7 @@ with st.sidebar:
                 set_think_mode(_think_enabled)
                 os.environ["OLLAMA_THINK"] = "true" if _think_enabled else "false"
         elif llm_backend == "lmstudio":
-            st.info("🏠 LM Studio API: http://localhost:11434/v1（需要在 LM Studio 中加载模型）")
+            st.info("LM Studio API: http://localhost:11434/v1（需要在 LM Studio 中加载模型）")
             try:
                 import urllib.request as _urllib
                 _r = _urllib.urlopen("http://localhost:11434/v1/models", timeout=1)
@@ -883,11 +964,11 @@ with st.sidebar:
                 st.warning("无法连接 LM Studio (http://localhost:11434)，请确认 LM Studio 正在运行。")
         else:
             llm_model = ""
-            st.info("📋 纯规则模式：不调用LLM，使用正则匹配路由")
+            st.info("纯规则模式：不调用LLM，使用正则匹配路由")
 
         temperature = st.slider("Temperature", 0.0, 1.0, 0.3, 0.1)
 
-        if st.button("💾 保存配置到.env"):
+        if st.button("保存配置到.env"):
             env_updates = {"LLM_BACKEND": llm_backend, "LLM_MODEL": llm_model, "TEMPERATURE": str(temperature)}
             if llm_backend == "ollama":
                 env_updates["OLLAMA_THINK"] = os.environ.get("OLLAMA_THINK", "false")
@@ -922,7 +1003,7 @@ with st.sidebar:
         if openai_key:
             os.environ["OPENAI_API_KEY"] = openai_key
 
-        if st.button("🔌 测试 LLM 连接"):
+        if st.button("测试 LLM 连接"):
             if llm_backend == "none":
                 st.warning("当前为纯规则模式，无LLM连接")
             else:
@@ -937,14 +1018,14 @@ with st.sidebar:
                             from langchain_core.messages import HumanMessage
                             resp = llm.invoke([HumanMessage(content="说'连接成功'四个字")])
                             text = resp.content if hasattr(resp, "content") else str(resp)
-                            st.success(f"✅ 连接成功！模型回复: {text[:50]}")
+                            st.success(f"连接成功！模型回复: {text[:50]}")
                         else:
-                            st.error("❌ LLM返回None，请检查API Key")
+                            st.error("LLM返回None，请检查API Key")
                     except Exception as e:
-                        st.error(f"❌ 连接失败: {str(e)[:200]}")
+                        st.error(f"连接失败: {str(e)[:200]}")
 
         st.markdown("---")
-        st.markdown("**🔤 Embedding 模型**")
+        st.markdown("**Embedding 模型**")
         saved_emb_mode = saved_env.get("EMBEDDING_MODE", "precise")
         emb_options = ["precise", "fast"]
         emb_idx = emb_options.index(saved_emb_mode) if saved_emb_mode in emb_options else 0
@@ -953,8 +1034,8 @@ with st.sidebar:
             emb_options,
             index=emb_idx,
             format_func=lambda x: {
-                "precise": "🎯 精确模式 (bge-base-zh, 768维)",
-                "fast": "⚡ 快速模式 (bge-small-zh, 512维)",
+                "precise": "精确模式 (bge-base-zh, 768维)",
+                "fast": "快速模式 (bge-small-zh, 512维)",
             }.get(x, x),
         )
         if st.button("切换Embedding"):
@@ -964,26 +1045,26 @@ with st.sidebar:
             st.success(f"已切换到{embedding_mode}模式，缓存已清除")
             st.rerun()
 
-    with st.expander("🔧 检索与重排参数", expanded=False):
+    with st.expander("检索与重排参数", expanded=False):
         mode = st.radio(
             "检索模式",
             ["enhanced", "agentic_react", "precision"],
             index=0,
             format_func=lambda x: {
-                "enhanced": "🔄 Enhanced RAG（推荐·固定Pipeline·较快）",
-                "agentic_react": "🤖 Agentic ReAct（慢·多轮LLM·40s+）",
-                "precision": "🎯 精准模式（双Agent·更慢）",
+                "enhanced": "Enhanced RAG（推荐·固定Pipeline·较快）",
+                "agentic_react": "Agentic ReAct（慢·多轮LLM·40s+）",
+                "precision": "精准模式（双Agent·更慢）",
             }.get(x, x),
         )
         max_retries = st.slider("最大检索轮次", 1, 5, 1)
         top_k = st.slider("Top-K 检索数量", 1, 20, 5)
 
         if mode == "agentic_react":
-            st.warning("⚠️ ReAct 会多轮调用 LLM，免费云模型常见 30–60s；要 <10s 请用 Enhanced")
+            st.warning("ReAct 会多轮调用 LLM，免费云模型常见 30–60s；要 <10s 请用 Enhanced")
         if mode == "agentic_react" and llm_backend == "none":
-            st.warning("⚠️ ReAct模式需要LLM，纯规则模式会自动降级")
+            st.warning("ReAct模式需要LLM，纯规则模式会自动降级")
         if mode == "precision" and llm_backend == "none":
-            st.warning("⚠️ 精准模式需要LLM做双Agent对比，纯规则模式无法使用")
+            st.warning("精准模式需要LLM做双Agent对比，纯规则模式无法使用")
 
         if mode == "precision":
             st.markdown("**双Agent配置:**")
@@ -991,10 +1072,10 @@ with st.sidebar:
                 "配置方案",
                 ["cross_fast", "flash_dual", "cross", "z1_dual"],
                 format_func=lambda x: {
-                    "cross_fast": "🎯 Z1+Flash 极速（推荐~6s, 准确率8.9）",
-                    "flash_dual": "⚡ Flash × 2（最快~5s）",
-                    "cross": "🔄 Z1 + Flash 标准（~9s）",
-                    "z1_dual": "📝 Z1 × 2（质量最优~15s）",
+                    "cross_fast": "Z1+Flash 极速（推荐~6s, 准确率8.9）",
+                    "flash_dual": "Flash × 2（最快~5s）",
+                    "cross": "Z1 + Flash 标准（~9s）",
+                    "z1_dual": "Z1 × 2（质量最优~15s）",
                 }.get(x, x),
             )
             st.session_state["precision_config"] = precision_config
@@ -1030,11 +1111,11 @@ with st.sidebar:
             )
             if reranker_api_key:
                 os.environ["SILICONFLOW_API_KEY"] = reranker_api_key
-                st.caption("🟢 API模式（~200ms，不占VRAM）")
+                st.caption("API 模式（~200ms，不占 VRAM）")
             else:
-                st.caption("🟡 CPU模式（~500ms-1s，不占VRAM）")
+                st.caption("CPU 模式（~500ms-1s，不占 VRAM）")
 
-    with st.expander("📚 知识库与索引", expanded=False):
+    with st.expander("知识库与索引", expanded=False):
         def get_available_collections():
             """获取 collection 列表 + 点数（有数据优先）"""
             try:
@@ -1071,9 +1152,9 @@ with st.sidebar:
             format_func=lambda n: f"{n} ({next((s['points'] for s in _col_stats if s['name']==n), 0)} 条)",
         )
         if collection == "proj_thesis":
-            st.warning("⚠️ 当前是**论文库**，问 INTJ/MBTI 会检索到算法/实验文档 → 答非所问。人格问题请选 **proj_psychology**。")
+            st.warning("当前是**论文库**，问 INTJ/MBTI 会检索到算法/实验文档 → 答非所问。人格问题请选 **proj_psychology**。")
         elif collection and "thesis" in collection:
-            st.warning("⚠️ 该库偏论文技术内容，人格/MBTI 问题请换心理/工作区知识库。")
+            st.warning("该库偏论文技术内容，人格/MBTI 问题请换心理/工作区知识库。")
         doc_dir = st.text_input("文档目录", value="", placeholder="输入文档目录路径，如 data/docs")
 
         index_mode = st.radio(
@@ -1089,13 +1170,13 @@ with st.sidebar:
             ),
         )
         if index_mode == "force":
-            st.warning("⚠️ force 模式会对目录内**全部文件**重新嵌入并覆盖写入，耗时较长且会改写已有向量。")
+            st.warning("force 模式会对目录内**全部文件**重新嵌入并覆盖写入，耗时较长且会改写已有向量。")
 
         _write_protected = collection_write_protected(collection)
         if _write_protected:
-            st.info(f"🔒 `{collection}` 为生产库写保护中，需在 .env 设 ALLOW_WRITE_PROJ=true 才能写入。")
+            st.info(f"`{collection}` 为生产库写保护中，需在 .env 设 ALLOW_WRITE_PROJ=true 才能写入。")
 
-        if st.button("📥 索引文档", disabled=_write_protected):
+        if st.button("索引文档", disabled=_write_protected):
             if not doc_dir:
                 st.warning("请先输入文档目录路径")
             elif not os.path.isdir(doc_dir):
@@ -1120,13 +1201,13 @@ with st.sidebar:
                         st.caption(f"文件 {stats.get('files', 0)} 个 / 失败 {stats.get('errors', 0)} 个")
                     st.session_state["indexed"] = True
                 except PermissionError as e:
-                    st.error(f"🔒 写保护拦截：{e}")
+                    st.error(f"写保护拦截：{e}")
                 except AttributeError:
                     st.error("当前索引器不支持该模式（非 Qdrant 后端），请改用 skip 模式。")
                 except Exception as e:
                     st.error(f"索引失败: {e}")
 
-        st.markdown("**📤 上传文档入库**")
+        st.markdown("** 上传文档入库**")
         _types = uploadable_types()
         uploaded_files = st.file_uploader(
             "选择文件（可多选）",
@@ -1142,7 +1223,7 @@ with st.sidebar:
         _done_batches = st.session_state.setdefault("_indexed_upload_batches", [])
 
         if st.button(
-            "🚀 上传并增量索引",
+            "上传并增量索引",
             disabled=_write_protected or not uploaded_files,
             key="btn_upload_index",
         ):
@@ -1180,7 +1261,7 @@ with st.sidebar:
                         st.session_state["_indexed_upload_batches"] = _done_batches[-20:]
                         st.session_state["indexed"] = True
                 except PermissionError as e:
-                    st.error(f"🔒 写保护拦截：{e}")
+                    st.error(f"写保护拦截：{e}")
                 except AttributeError:
                     st.error("当前索引器不支持增量入库（非 Qdrant 后端）。")
                 except Exception as e:
@@ -1188,7 +1269,7 @@ with st.sidebar:
                 finally:
                     shutil.rmtree(_tmpdir, ignore_errors=True)
 
-    with st.expander("🏗️ 架构说明", expanded=False):
+    with st.expander("架构说明", expanded=False):
         arch_mode = st.radio("查看架构", ["Enhanced Pipeline", "Agentic ReAct"], key="arch_radio")
         if arch_mode == "Enhanced Pipeline":
             st.markdown("""
@@ -1411,7 +1492,7 @@ def stream_query_with_recovery(question, collection_name, max_retries, mode,
             if idx < len(attempts) - 1:
                 nxt = attempts[idx + 1][0]
                 hint = "隔离子进程（较慢，请稍候）" if nxt == "subprocess" else "重试"
-                placeholder.info(f"⚠️ 遇到系统级瞬时错误（{type(exc).__name__}），正在自动{hint}…")
+                placeholder.info(f"遇到系统级瞬时错误（{type(exc).__name__}），正在自动{hint}…")
 
     raise last_exc
 
@@ -1488,7 +1569,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 if not db_ok:
-    st.error("⚠️ 向量数据库未连接！请确保 Qdrant 服务或云端配置可访问。")
+    st.error("向量数据库未连接！请确保 Qdrant 服务或云端配置可访问。")
 
 # ========================================
 # 视图 1: ⌘ 问答台（对话式主界面）
@@ -1605,7 +1686,7 @@ if nav_view == "⌘ 问答台":
             new_q = st.text_input("输入问题", key="queue_input", placeholder="输入问题后点击添加")
         with col_add:
             st.write("")  # 对齐
-            if st.button("➕ 添加", type="primary") and new_q.strip():
+            if st.button("添加", type="primary") and new_q.strip():
                 existing_texts = [q["text"] if isinstance(q, dict) else q for q in st.session_state["q_queue"]]
 
                 # 完全重复
@@ -1634,14 +1715,14 @@ if nav_view == "⌘ 问答台":
                                 st.rerun()
                             else:
                                 remaining = required_clicks - cs["count"]
-                                st.warning(f"⚠️ 相似度 {sim:.0%}（{reason}，与「{sim_text[:20]}」），快速点击 {remaining} 次确认（1秒内）")
+                                st.warning(f"相似度 {sim:.0%}（{reason}，与「{sim_text[:20]}」），快速点击 {remaining} 次确认（1秒内）")
                         else:
                             # 新问题或超时（>1秒），重置计数
                             cs["count"] = 1
                             cs["query"] = new_q.strip()
                             cs["timestamp"] = now
                             remaining = required_clicks - 1
-                            st.warning(f"⚠️ 相似度 {sim:.0%}（{reason}，与「{sim_text[:20]}」），快速点击 {remaining} 次确认（1秒内）")
+                            st.warning(f"相似度 {sim:.0%}（{reason}，与「{sim_text[:20]}」），快速点击 {remaining} 次确认（1秒内）")
                     else:
                         # 正常添加
                         st.session_state["q_queue"].append({"text": new_q.strip(), "selected": True})
@@ -1654,21 +1735,21 @@ if nav_view == "⌘ 问答台":
         # 操作按钮行
         col_sel_all, col_sel_none, col_del_sel, col_clear_done = st.columns(4)
         with col_sel_all:
-            if st.button("☑️ 全选", disabled=(n_pending == 0)):
+            if st.button("全选", disabled=(n_pending == 0)):
                 for q in st.session_state["q_queue"]:
                     q["selected"] = True
                 st.rerun()
         with col_sel_none:
-            if st.button("☐ 全不选", disabled=(n_pending == 0)):
+            if st.button("全不选", disabled=(n_pending == 0)):
                 for q in st.session_state["q_queue"]:
                     q["selected"] = False
                 st.rerun()
         with col_del_sel:
-            if st.button("🗑️ 删除选中", disabled=(n_selected == 0)):
+            if st.button("删除选中", disabled=(n_selected == 0)):
                 st.session_state["q_queue"] = [q for q in st.session_state["q_queue"] if not q.get("selected", True)]
                 st.rerun()
         with col_clear_done:
-            if st.button("🧹 清空已完成"):
+            if st.button("清空已完成"):
                 st.session_state["q_results"] = []
                 st.rerun()
 
@@ -1680,7 +1761,7 @@ if nav_view == "⌘ 问答台":
                 st.session_state["q_processing"] = True
                 st.rerun()
         with col_process_all:
-            if st.button(f"🔄 全部处理 ({n_pending}个)", disabled=(n_pending == 0)):
+            if st.button(f"全部处理 ({n_pending}个)", disabled=(n_pending == 0)):
                 st.session_state["q_process_mode"] = "all"
                 st.session_state["q_processing"] = True
                 st.rerun()
@@ -1770,7 +1851,7 @@ if nav_view == "⌘ 问答台":
 
         # 显示待处理队列（带勾选框和删除按钮）
         if st.session_state["q_queue"]:
-            st.markdown(f"### 📋 待处理队列 ({n_pending}个，已选{n_selected}个)")
+            st.markdown(f"### 待处理队列 ({n_pending}个，已选{n_selected}个)")
             for i, q_item in enumerate(st.session_state["q_queue"]):
                 q_text = q_item["text"] if isinstance(q_item, dict) else q_item
                 col_check, col_text, col_edit, col_del = st.columns([0.5, 3, 0.5, 0.5])
@@ -1782,11 +1863,11 @@ if nav_view == "⌘ 问答台":
                 with col_text:
                     st.text(f"{i+1}. {q_text}")
                 with col_edit:
-                    if st.button("✏️", key=f"edit_{i}"):
+                    if st.button("编辑", key=f"edit_{i}"):
                         st.session_state[f"editing_{i}"] = True
                         st.rerun()
                 with col_del:
-                    if st.button("❌", key=f"del_{i}"):
+                    if st.button("删除", key=f"del_{i}"):
                         st.session_state["q_queue"].pop(i)
                         st.rerun()
 
@@ -1795,7 +1876,7 @@ if nav_view == "⌘ 问答台":
                     new_text = st.text_input("编辑问题", value=q_text, key=f"edit_input_{i}")
                     col_save, col_cancel = st.columns(2)
                     with col_save:
-                        if st.button("💾 保存", key=f"save_{i}"):
+                        if st.button("保存", key=f"save_{i}"):
                             st.session_state["q_queue"][i]["text"] = new_text
                             st.session_state[f"editing_{i}"] = False
                             st.rerun()
@@ -1806,7 +1887,7 @@ if nav_view == "⌘ 问答台":
 
         # 显示已完成结果
         if st.session_state["q_results"]:
-            st.markdown(f"### ✅ 已完成 ({len(st.session_state['q_results'])}个)")
+            st.markdown(f"### 已完成 ({len(st.session_state['q_results'])}个)")
             for i, (q, result) in enumerate(st.session_state["q_results"]):
                 answer = result.get("answer", "") if result else "（无结果）"
                 r_elapsed = result.get("_elapsed", 0) if result else 0
@@ -1829,11 +1910,11 @@ if nav_view == "⌘ 问答台":
 
                         # v2.9.1: 用户反馈按钮
                         fb_col1, fb_col2, fb_col3 = st.columns([1, 1, 3])
-                        if fb_col1.button("👍 有帮助", key=f"fb_up_{i}"):
+                        if fb_col1.button("有帮助", key=f"fb_up_{i}"):
                             from src.evaluation.llm_judge import record_feedback
                             record_feedback(q, answer, "up", result.get("mode", "enhanced"))
                             st.success("感谢反馈！")
-                        if fb_col2.button("👎 需改进", key=f"fb_down_{i}"):
+                        if fb_col2.button("需改进", key=f"fb_down_{i}"):
                             from src.evaluation.llm_judge import record_feedback
                             record_feedback(q, answer, "down", result.get("mode", "enhanced"))
                             st.info("感谢反馈，我们会持续改进")
@@ -1841,7 +1922,7 @@ if nav_view == "⌘ 问答台":
                         # 思考过程：执行历史
                         history = result.get("history", [])
                         if history:
-                            with st.expander(f"🧠 思考过程（{len(history)}步）"):
+                            with st.expander(f"思考过程（{len(history)}步）"):
                                 for h in history:
                                     st.text(f"  → {map_step_name(h)}")
 
@@ -1874,9 +1955,9 @@ if nav_view == "⌘ 问答台":
 
     # 一键对比演示预设（覆盖同域精确命中 / 跨概念多路融合 / 域外触发拒答）
     _samples = [
-        ("🎯 精确命中 · INTJ 堆栈", "INTJ 的功能堆栈与认知特点是什么？"),
-        ("🔀 跨概念融合 · MBTI与九型", "请结合知识库说明 MBTI 与九型人格如何互补，各自判型阈值是多少？"),
-        ("🛡️ 域外拒答 · 幻觉防线", "本知识库里有没有介绍量子纠缠实验设备型号？"),
+        ("精确命中 · INTJ 堆栈", "INTJ 的功能堆栈与认知特点是什么？"),
+        ("跨概念融合 · MBTI与九型", "请结合知识库说明 MBTI 与九型人格如何互补，各自判型阈值是多少？"),
+        ("域外拒答 · 幻觉防线", "本知识库里有没有介绍量子纠缠实验设备型号？"),
     ]
     st.caption("一键演示 · 90 秒看懂同域命中、多文档融合与域外拒答边界（点击直接运行）")
     scols = st.columns(len(_samples))
@@ -1906,7 +1987,7 @@ if nav_view == "⌘ 问答台":
                     st.info(f"索引了 {count} 个文档块")
             else:
                 st.warning(
-                    f"⚠️ 知识库 `{collection}` 当前为空（0 篇文档），本次回答将不会有知识库依据。"
+                    f"知识库 `{collection}` 当前为空（0 篇文档），本次回答将不会有知识库依据。"
                 )
 
         import importlib
@@ -1935,7 +2016,7 @@ if nav_view == "⌘ 问答台":
                     )
                 answer_placeholder.empty()
                 if _path != "inproc":
-                    st.info(f"ℹ️ 首次执行遇到系统级瞬时错误，已通过 `{_path}` 自动恢复。")
+                    st.info(f"首次执行遇到系统级瞬时错误，已通过 `{_path}` 自动恢复。")
             elif mode == "precision":
                 _pc = st.session_state.get("precision_config", "cross_fast")
                 _precision_models = {
@@ -1954,7 +2035,7 @@ if nav_view == "⌘ 问答台":
                 }
                 _sa, _sb = _strategy_map.get(_sc, _strategy_map["socratic_concise"])
                 _fast = st.session_state.get("precision_fast", True)
-                with st.spinner("🎯 双Agent并行生成中..."):
+                with st.spinner("双Agent并行生成中..."):
                     precision_fn = get_precision_query()
                     final_state = precision_fn(
                         question,
@@ -1973,11 +2054,11 @@ if nav_view == "⌘ 问答台":
                     from src.retrieval.collection_router import collection_conflicts_with_query
                     _c, _msg, _sug = collection_conflicts_with_query(question, collection)
                     if _c and _sug and _sug != collection:
-                        st.warning(f"🔀 已自动换库：**{collection}** → **{_sug}**（{_msg}）")
+                        st.warning(f"已自动换库：**{collection}** → **{_sug}**（{_msg}）")
                         collection = _sug
                 except Exception:
                     pass
-                with st.spinner(f"{'🤖 ReAct Agent' if mode == 'agentic_react' else '🔄 Pipeline'} 运行中..."):
+                with st.spinner(f"{'ReAct Agent' if mode == 'agentic_react' else 'Pipeline'} 运行中..."):
                     rag_query_fn = get_rag_query()
                     final_state = rag_query_fn(
                         question,
@@ -2041,7 +2122,7 @@ if nav_view == "⌘ 问答台":
 # 视图 2: ↺ 历史记录
 # ========================================
 elif nav_view == "↺ 历史记录":
-    st.header("📜 问答历史")
+    st.header("问答历史")
 
     from src.ui.history_manager import load_history, search_history, clear_history, get_history_stats
 
@@ -2063,11 +2144,11 @@ elif nav_view == "↺ 历史记录":
     # 搜索栏
     search_col, clear_col = st.columns([4, 1])
     with search_col:
-        keyword = st.text_input("🔍 搜索历史记录", placeholder="输入关键词...")
+        keyword = st.text_input("搜索历史记录", placeholder="输入关键词...")
     with clear_col:
         st.write("")  # 占位对齐
         confirm_clear = st.checkbox("确认操作", key="confirm_clear_hist")
-        if st.button("🗑️ 清空历史", disabled=not confirm_clear):
+        if st.button("清空历史", disabled=not confirm_clear):
             clear_history()
             st.success("历史记录已清空")
             st.rerun()
@@ -2116,7 +2197,7 @@ elif nav_view == "↺ 历史记录":
 #     · 删除集合   —— 破坏性操作，必须确认
 # 改这个 Tab 时请优先考虑"误操作会造成什么"，而不是"功能全不全"。
 elif nav_view == "▤ 向量库":
-    st.header("🗄️ 向量数据库管理")
+    st.header("向量数据库管理")
 
     from src.ui.vector_db_manager import (
         get_db_info, list_collections, get_collection_docs,
@@ -2134,7 +2215,7 @@ elif nav_view == "▤ 向量库":
     st.markdown("---")
 
     # Collection 列表
-    st.subheader("📋 Collections")
+    st.subheader("Collections")
     collections = list_collections()
 
     if not collections:
@@ -2143,7 +2224,7 @@ elif nav_view == "▤ 向量库":
         for col_info in collections:
             name = col_info.get("name", "unknown")
             count = col_info.get("count", 0)
-            with st.expander(f"📦 {name} ({count} 文档)"):
+            with st.expander(f"{name} ({count} 文档)"):
                 if col_info.get("sample_doc"):
                     st.text(f"样本文档: {col_info['sample_doc'][:100]}...")
 
@@ -2159,10 +2240,10 @@ elif nav_view == "▤ 向量库":
                     s1.metric("向量数", cstats.get("points", 0))
                     s2.metric(f"schema v{cstats.get('schema_version', 2)}+", cstats.get("schema_current", 0))
                     s3.metric("老数据", cstats.get("schema_legacy", 0))
-                    s4.metric("写保护", "🔒 是" if cstats.get("write_protected") else "🔓 否")
+                    s4.metric("写保护", "开启" if cstats.get("write_protected") else "关闭")
                     st.caption(f"采样 {cstats.get('sampled', 0)} 条 · 后端 {cstats.get('backend', '?')}")
                     if cstats.get("write_protected"):
-                        st.info("🔒 生产库写保护中，需在 .env 设 ALLOW_WRITE_PROJ=true")
+                        st.info("生产库写保护中，需在 .env 设 ALLOW_WRITE_PROJ=true")
                     if cstats.get("sources"):
                         st.markdown("**样本来源（最多 20 个）:**")
                         for src in cstats["sources"]:
@@ -2178,7 +2259,7 @@ elif nav_view == "▤ 向量库":
 
                 # 删除操作
                 confirm_del = st.checkbox("确认删除", key=f"confirm_del_{name}")
-                if st.button(f"🗑️ 删除Collection", key=f"del_{name}", disabled=not confirm_del):
+                if st.button(f"删除Collection", key=f"del_{name}", disabled=not confirm_del):
                     if delete_collection(name):
                         st.success(f"已删除 {name}")
                         st.rerun()
@@ -2194,25 +2275,21 @@ elif nav_view == "▤ 向量库":
 # 也不是生产 SLA。展示时必须带上题集规模与口径说明，否则数字会被误读成
 # "通用准确率"——这是项目明确禁止的说法（见 docs/审计真相表_P0.md）。
 elif nav_view == "▦ 评估报告":
-    st.header("📊 评估报告")
+    st.header("评估报告")
 
     from src.ui.evaluation_engine import EvaluationEngine, METRIC_WEIGHTS, METRIC_GROUPS
 
     engine = EvaluationEngine()
 
-    # 指标权重展示
-    st.subheader("📐 22指标权重体系")
-    weights_df = pd.DataFrame(
-        [(k, v) for k, v in METRIC_WEIGHTS.items()],
-        columns=["指标", "权重(%)"]
-    )
-    st.dataframe(weights_df, use_container_width=True, hide_index=True)
+    # 指标权重展示（纯 HTML 表渲染，避免 Canvas DataFrame 在云端变空框）
+    st.subheader("22指标权重体系")
+    _render_kv_table(list(METRIC_WEIGHTS.items()), "指标", "权重(%)")
 
     st.markdown("---")
 
     # 单次评估
-    st.subheader("🔬 单次查询评估")
-    eval_question = st.text_input("输入评估问题", value="荣格八维中 Ni 与 Ne 的核心差异，以及两者在决策中的典型表现？", key="eval_q")
+    st.subheader("单次查询评估")
+    eval_question = st.text_input("输入评估问题", value="DeepRAG 中 BM25 与向量检索如何通过 RRF 融合，各自有什么互补优势？", key="eval_q")
 
     if st.button("运行评估"):
         # 确保索引（跳过已有数据的集合）
@@ -2261,10 +2338,19 @@ elif nav_view == "▦ 评估报告":
                 r=values + [values[0]] if values else [0],
                 theta=labels + [labels[0]] if labels else ["N/A"],
                 fill='toself',
+                fillcolor='rgba(140, 190, 194, 0.22)',
+                line=dict(color='#8cbec2'),
                 name='DeepRAG'
             ))
             fig_radar.update_layout(
-                polar=dict(radialaxis=dict(visible=True, range=[0, 100])),
+                polar=dict(
+                    bgcolor='rgba(0,0,0,0)',
+                    radialaxis=dict(visible=True, range=[0, 100], gridcolor='rgba(255,255,255,0.12)'),
+                    angularaxis=dict(gridcolor='rgba(255,255,255,0.12)'),
+                ),
+                paper_bgcolor='rgba(0,0,0,0)',
+                plot_bgcolor='rgba(0,0,0,0)',
+                font=dict(color='#e9e7e1'),
                 title="分组评分雷达图",
                 height=400,
             )
@@ -2274,15 +2360,15 @@ elif nav_view == "▦ 评估报告":
         st.markdown("**详细指标:**")
         metrics_dict = eval_result.get("metrics", {})
         if metrics_dict:
-            metrics_df = pd.DataFrame(
-                [(k, round(v * 100, 1)) for k, v in metrics_dict.items()],
-                columns=["指标", "得分(0-100)"]
+            _render_kv_table(
+                [(k, round(v * 100, 1)) for k, v in metrics_dict.items() if isinstance(v, (int, float))],
+                "指标",
+                "得分(0-100)",
             )
-            st.dataframe(metrics_df, use_container_width=True, hide_index=True)
 
     # 历史趋势线（可信度趋势）
     st.markdown("---")
-    st.subheader("📈 历史评估趋势")
+    st.subheader("历史评估趋势")
     from src.ui.history_manager import load_history
     history = load_history(limit=100)
     if history:
@@ -2293,12 +2379,15 @@ elif nav_view == "▦ 评估报告":
                 y=[1 - s for s in scores],
                 mode='lines+markers',
                 name='可信度',
-                line=dict(color='#1f77b4'),
+                line=dict(color='#8cbec2'),
             ))
             fig_line.update_layout(
                 title="可信度趋势",
                 xaxis_title="查询序号",
                 yaxis_title="可信度",
+                paper_bgcolor='rgba(0,0,0,0)',
+                plot_bgcolor='rgba(0,0,0,0)',
+                font=dict(color='#e9e7e1'),
                 height=300,
             )
             st.plotly_chart(fig_line, use_container_width=True)
@@ -2309,14 +2398,14 @@ elif nav_view == "▦ 评估报告":
 
     # v2.9.1: LLM-as-Judge 评测
     st.markdown("---")
-    st.subheader("⚖️ LLM-as-Judge 5维度评测")
+    st.subheader("LLM-as-Judge 5维度评测")
 
     judge_col1, judge_col2 = st.columns([2, 1])
 
     with judge_col1:
         judge_question = st.text_input(
             "输入评测问题",
-            value="荣格八维中 Ni 与 Ne 的核心差异，以及两者在决策中的典型表现？",
+            value="DeepRAG 中 BM25 与向量检索如何通过 RRF 融合，各自有什么互补优势？",
             key="judge_q",
             help="LLM裁判将从5个维度评估答案质量",
         )
@@ -2324,7 +2413,7 @@ elif nav_view == "▦ 评估报告":
     with judge_col2:
         use_golden = st.checkbox("使用Golden Test Set", value=False, key="use_golden_judge")
 
-    if st.button("🚀 运行LLM-as-Judge", key="run_judge"):
+    if st.button("运行LLM-as-Judge", key="run_judge"):
         if use_golden:
             # 批量评估Golden Test Set
             with st.spinner("正在批量评估Golden Test Set（可能需要几分钟）..."):
@@ -2362,21 +2451,13 @@ elif nav_view == "▦ 评估报告":
                     # 5维度评分
                     dim_scores = results.get("avg_by_dimension", {})
                     if dim_scores:
-                        dim_df = pd.DataFrame(
-                            [(k, v) for k, v in dim_scores.items()],
-                            columns=["维度", "平均分(0-10)"]
-                        )
-                        st.dataframe(dim_df, use_container_width=True, hide_index=True)
+                        _render_kv_table(list(dim_scores.items()), "维度", "平均分(0-10)")
 
                     # 按类别统计
                     cat_scores = results.get("avg_by_category", {})
                     if cat_scores:
                         st.markdown("**按类别统计:**")
-                        cat_df = pd.DataFrame(
-                            [(k, v) for k, v in cat_scores.items()],
-                            columns=["类别", "平均分"]
-                        )
-                        st.dataframe(cat_df, use_container_width=True, hide_index=True)
+                        _render_kv_table(list(cat_scores.items()), "类别", "平均分")
 
                 except Exception as e:
                     st.error(f"批量评估失败: {str(e)[:300]}")
@@ -2424,7 +2505,7 @@ elif nav_view == "▦ 评估报告":
 
     # v2.9.1: 用户反馈统计
     st.markdown("---")
-    st.subheader("💬 用户反馈统计")
+    st.subheader("用户反馈统计")
 
     try:
         from src.evaluation.llm_judge import get_feedback_stats
@@ -2432,8 +2513,8 @@ elif nav_view == "▦ 评估报告":
 
         fb_col1, fb_col2, fb_col3, fb_col4 = st.columns(4)
         fb_col1.metric("总反馈数", stats["total"])
-        fb_col2.metric("👍 好评", stats["up"])
-        fb_col3.metric("👎 差评", stats["down"])
+        fb_col2.metric("好评", stats["up"])
+        fb_col3.metric("差评", stats["down"])
         fb_col4.metric("满意度", f"{stats['satisfaction_rate']}%")
 
     except Exception:
@@ -2441,7 +2522,7 @@ elif nav_view == "▦ 评估报告":
 
     # 成本与预算摘要（对齐前端视图）
     st.markdown("---")
-    st.subheader("💰 成本与预算")
+    st.subheader("成本与预算")
     try:
         from src.observability import cost_tracker
         _bs = cost_tracker.get_summary()
@@ -2463,15 +2544,15 @@ elif nav_view == "▦ 评估报告":
 # ========================================
 elif nav_view == "◫ 测试集 · 错题":
     st.header("◫ 测试集 · 错题")
-    _tab_ds, _tab_err = st.tabs(["🧪 测试集与准确率", "📕 错题集"])
+    _tab_ds, _tab_err = st.tabs(["测试集与准确率", "错题集"])
     with _tab_ds:
-        st.subheader("📋 构建测试集")
+        st.subheader("构建测试集")
         st.markdown("从 xlsx 文件构建测试集，80/20划分训练/验证集")
 
         xlsx_path = st.text_input("xlsx文件路径", value="rag_evaluation_template.xlsx")
         sample_size = st.number_input("采样数量", value=100, min_value=1, max_value=4000)
 
-        if st.button("🔨 构建测试集"):
+        if st.button("构建测试集"):
             from scripts.build_test_set import build_test_set
             try:
                 with st.spinner("构建中..."):
@@ -2481,12 +2562,12 @@ elif nav_view == "◫ 测试集 · 错题":
                 st.error(f"构建失败: {str(e)[:300]}")
 
         st.markdown("---")
-        st.subheader("🏃 运行准确率测试")
+        st.subheader("运行准确率测试")
         test_mode = st.selectbox("测试模式", ["enhanced", "agentic_react"])
         test_subset = st.selectbox("数据集", ["validation", "train"])
         test_limit = st.number_input("测试数量", value=20, min_value=1, max_value=1000, key="test_limit")
 
-        if st.button("🚀 开始测试"):
+        if st.button("开始测试"):
             from tests.test_accuracy import AccuracyTester
             tester = AccuracyTester()
             indexer = get_indexer_cached(collection)
@@ -2515,7 +2596,7 @@ elif nav_view == "◫ 测试集 · 错题":
                 failures = result.get("failures", [])
                 if failures:
                     st.markdown("---")
-                    st.subheader(f"❌ 失败案例 ({len(failures)} 个)")
+                    st.subheader(f"失败案例 ({len(failures)} 个)")
                     for f in failures[:10]:
                         q = f.get("question", "")[:60]
                         sim = f.get("similarity", "N/A")
@@ -2523,7 +2604,7 @@ elif nav_view == "◫ 测试集 · 错题":
                             st.markdown(f"**期望答案**: {f.get('expected', 'N/A')[:200]}")
                             st.markdown(f"**实际答案**: {f.get('actual', 'N/A')[:200]}")
                 else:
-                    st.success("🎉 全部通过！")
+                    st.success("全部通过！")
 
     with _tab_err:
         st.caption("记录低质量回答，按错误类型分类，支持标记修正")
@@ -2549,7 +2630,7 @@ elif nav_view == "◫ 测试集 · 错题":
         ec3.metric("幻觉", type_counts["hallucination"])
         ec4.metric("事实校验失败", type_counts["fact_check_fail"])
         st.markdown("---")
-        st.subheader(f"📋 错题记录（共 {len(records)} 条）")
+        st.subheader(f"错题记录（共 {len(records)} 条）")
 
         if not records:
             st.info("暂无错题记录。当系统产生低质量回答时会自动记录到此。")
@@ -2560,7 +2641,7 @@ elif nav_view == "◫ 测试集 · 错题":
                 q = rec.get("question", "")[:60]
                 etype = rec.get("error_type", "unknown")
                 corrected = rec.get("corrected", False)
-                status_icon = "✅" if corrected else "❌"
+                status_icon = "[已修正]" if corrected else "[待处理]"
                 type_label = {
                     "knowledge_gap": "知识库无匹配",
                     "grading_error": "文档评分失败",

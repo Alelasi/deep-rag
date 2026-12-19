@@ -185,6 +185,10 @@ PGVECTOR_TABLE = os.getenv("PGVECTOR_TABLE", "documents")
 
 # Embedding 模型配置（双模式切换）
 EMBEDDING_MODE = os.getenv("EMBEDDING_MODE", "precise")  # "fast" | "precise"
+# Embedding 后端开关：local（本地 sentence-transformers/torch）| api（远程 OpenAI 兼容 /embeddings，免加载本地 torch 省 400-900MB 内存）
+EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "local").strip().lower()
+EMBEDDING_API_BASE = os.getenv("EMBEDDING_API_BASE", "").strip()
+EMBEDDING_API_KEY = os.getenv("EMBEDDING_API_KEY", "").strip()
 _EMBEDDING_MODELS = {
     "fast": "BAAI/bge-small-zh-v1.5",  # 512维, 33M参数, 速度快
     "precise": "BAAI/bge-base-zh-v1.5",  # 768维, 110M参数, 精度高
@@ -205,6 +209,7 @@ EMBEDDING_DIM_MAP: Dict[str, int] = {
     "BAAI/bge-base-zh-v1.5": 768,
     "BAAI/bge-large-zh-v1.5": 1024,
     "BAAI/bge-m3": 1024,
+    "netease-youdao/bce-embedding-base_v1": 768,
     "all-MiniLM-L6-v2": 384,
 }
 

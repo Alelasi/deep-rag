@@ -276,17 +276,27 @@ async def _security_startup_check() -> None:
         except Exception:
             logger.debug("读取预算状态失败", exc_info=True)
 
-    # 后台预热：embedding 模型首次加载 pys 2–5 秒，不预热的话第一条问题的
-    # "检索"阶段会把这笔开销算进去，看起来像检索很慢。
-    def _warm():
-        try:
-            from src.ui.model_cache import get_embedding_model
-            from src.config import EMBEDDING_MODEL, DEVICE
+    # 后台预热：默认开启（避免首问承担 2–5s 冷加载）；
+    # 低内存场景（512MB 容器或本机内存吃紧）可设 DEEP_RAG_LAZY_EMBED=1 改为首次查询时按需加载。
+    lazy_embed = os.getenv("DEEP_RAG_LAZY_EMBED", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
 
-            get_embedding_model(EMBEDDING_MODEL, DEVICE)
-            logger.info("embedding 模型预热完成：%s", EMBEDDING_MODEL)
-        except Exception:
-            logger.debug("embedding 预热失败", exc_info=True)
+    def _warm():
+        if lazy_embed:
+            logger.info("已启用 DEEP_RAG_LAZY_EMBED=1，跳过启动期 embedding 预热以节省内存。")
+        else:
+            try:
+                from src.ui.model_cache import get_embedding_model
+                from src.config import EMBEDDING_MODEL, DEVICE
+
+                get_embedding_model(EMBEDDING_MODEL, DEVICE)
+                logger.info("embedding 模型预热完成：%s", EMBEDDING_MODEL)
+            except Exception:
+                logger.debug("embedding 预热失败", exc_info=True)
         # 本地 Ollama 首次调用要把模型读进显存/内存，实测首问 26s、
         # 第二问 1s。启动时先跑一个空请求把这笔开销提前付掉。
         try:
