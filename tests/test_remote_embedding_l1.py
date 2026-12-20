@@ -81,6 +81,20 @@ def test_remote_embedding_client_http_error_includes_body(monkeypatch):
         client.encode(["hi"])
 
 
+def test_remote_embedding_client_strips_angle_brackets_and_suffix(monkeypatch):
+    from src.ui import model_cache as mc
+
+    cli = mc._RemoteEmbeddingClient(
+        "@cf/baai/bge-m3",
+        "https://api.cloudflare.com/client/v4/accounts/<7a542bd6601604dbfa6a46d8fa812fac>/ai/v1/embeddings",
+        "tok",
+    )
+    assert (
+        cli.api_base
+        == "https://api.cloudflare.com/client/v4/accounts/7a542bd6601604dbfa6a46d8fa812fac/ai/v1"
+    )
+
+
 def test_get_embedding_model_api_mode_and_missing_key(monkeypatch):
     from src.ui import model_cache as mc
 

@@ -38,8 +38,11 @@ class _RemoteEmbeddingClient:
         batch_size: int = 32,
     ) -> None:
         self.model_name = model_name
-        base = api_base.rstrip("/")
-        # 防呆：用户若误填了含 /embeddings 结尾的完整端点，自动裁掉避免拼出 /embeddings/embeddings
+        base = api_base.strip().rstrip("/")
+        # 防呆：剥离误粘进路径占位符的尖括号（如 /accounts/<32位ID>/ai/v1），并裁掉末尾 /embeddings
+        import re as _re
+
+        base = _re.sub(r"/<([0-9a-fA-F]{16,64})>(?=/|$)", r"/\1", base)
         if base.lower().endswith("/embeddings"):
             base = base[: -len("/embeddings")].rstrip("/")
         self.api_base = base
