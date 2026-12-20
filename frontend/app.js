@@ -525,19 +525,56 @@ function newTurn(question) {
     <div class="ask">${esc(question)}</div>
     <div class="reply">
       <div class="reply-head"><span class="st">检索中</span><span class="live"><b>0.0s</b> · 检索</span></div>
+      <div class="progress-wrap" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="8" aria-label="回答生成进度">
+        <div class="progress-bar"><i class="progress-fill" style="width:8%"></i></div>
+        <span class="progress-pct">8%</span>
+        <span class="progress-msg">正在连接并分析问题…</span>
+      </div>
       <div class="stages"></div>
       <div class="reply-body md"></div>
       <div class="turn-extra"></div>
     </div>`;
   $("#chat").appendChild(turn);
   turn.dataset.t0 = String(Date.now());
+  turn._prog = { pct: 8, cap: 20, msg: "正在连接并分析问题…" };
   const t0 = Date.now();
   turn._timer = setInterval(() => {
+    const elapsed = (Date.now() - t0) / 1000;
     const live = turn.querySelector(".live");
-    if (live) live.innerHTML = `<b>${((Date.now() - t0) / 1000).toFixed(1)}s</b> · ${live.dataset.phase || "检索"}`;
-  }, 200);
+    if (live) live.innerHTML = `<b>${elapsed.toFixed(1)}s</b> · ${live.dataset.phase || "检索"}`;
+    const pg = turn._prog;
+    if (pg && pg.pct < pg.cap) {
+      pg.pct = Math.min(pg.cap, pg.pct + (pg.cap - pg.pct) * 0.08 + 0.15);
+      applyProgress(turn, pg.pct, pg.msg);
+    }
+    if (pg && elapsed >= 12 && pg.pct < 78) {
+      applyProgress(turn, pg.pct, `${pg.msg}（云端免费模型高峰期可能排队，可点右侧停止）`);
+    }
+  }, 250);
   turn.scrollIntoView({ block: "end", behavior: "smooth" });
   return turn;
+}
+
+function applyProgress(turn, pct, msg, stateClass = "") {
+  if (!turn) return;
+  const wrap = turn.querySelector(".progress-wrap");
+  if (!wrap) return;
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  wrap.setAttribute("aria-valuenow", String(clamped));
+  wrap.classList.remove("done", "error", "stopped");
+  if (stateClass) wrap.classList.add(stateClass);
+  const fill = wrap.querySelector(".progress-fill");
+  const pctEl = wrap.querySelector(".progress-pct");
+  const msgEl = wrap.querySelector(".progress-msg");
+  if (fill) fill.style.width = `${clamped}%`;
+  if (pctEl) pctEl.textContent = `${clamped}%`;
+  if (msgEl && msg) msgEl.textContent = msg;
+}
+
+function setProgressStage(turn, pct, cap, msg) {
+  if (!turn) return;
+  turn._prog = { pct, cap, msg };
+  applyProgress(turn, pct, msg);
 }
 
 function renderStages(box, stages) {
@@ -640,6 +677,7 @@ function finishTurn(turn, payload, record = true) {
   }
   if (body) body.classList.remove("streaming");
   head.textContent = payload.no_knowledge ? "已拒答" : "已完成";
+  applyProgress(turn, 100, payload.no_knowledge ? "已完成 · 未命中可靠依据，已拒答" : "已完成", "done");
   const modelTag = payload.model ? ` · ${esc(payload.model)}` : "";
   if (live) live.innerHTML = (payload.elapsed_ms ? `<b>${(payload.elapsed_ms / 1000).toFixed(1)}s</b> · 完成` : "完成") + modelTag;
   body.innerHTML = mdLite(payload.content || payload.answer || "（空答案）");
@@ -654,6 +692,7 @@ function failTurn(turn, msg) {
   clearInterval(turn._timer);
   const { head, live, body } = turnParts(turn);
   head.textContent = "失败";
+  applyProgress(turn, 100, "请求中断或失败", "error");
   if (live) live.textContent = "中断";
   body.innerHTML = `<div class="errbox">${esc(msg)}</div>`;
 }
@@ -765,6 +804,7 @@ async function askOnce(question, turn) {
 
       if (ev.type === "accepted") {
         if (live) { live.dataset.phase = "检索"; }
+        setProgressStage(turn, 12, 24, "已接收请求，准备分析问题…");
       } else if (ev.type === "stage") {
         const box = turn.querySelector(".stages");
         const prev = turn._stageMs || 0;
@@ -781,14 +821,26 @@ async function askOnce(question, turn) {
           box.appendChild(el);
           if (ev.name === "generate") turn._genEl = el;
         }
+        if (ev.name === "analyze") {
+          setProgressStage(turn, 26, 40, "正在向量与关键词检索…");
+        } else if (ev.name === "retrieve") {
+          setProgressStage(turn, 44, 56, `${stg.label}，正在筛选相关性…`);
+        } else if (ev.name === "grade") {
+          setProgressStage(turn, 60, 74, `${stg.label}，准备调用模型生成…`);
+        } else if (ev.name === "generate") {
+          setProgressStage(turn, 70, 88, "等待模型返回首字…");
+        }
         if (live) live.dataset.phase = ev.name === "generate" ? "生成" : "检索";
       } else if (ev.type === "token") {
         if (live) live.dataset.phase = "生成";
         answer += ev.content || "";
+        const estPct = Math.min(94, 78 + answer.length / 25);
+        setProgressStage(turn, estPct, 94, `正在流式生成（已收 ${answer.length} 字）…`);
         // 按帧合并渲染：逐 token 写 DOM 会卡，纯文本铺又避免半截 markdown 被包成空段落
         queueAnswerRender(bodyEl, answer);
       } else if (ev.type === "step") {
         if (live) live.dataset.phase = "校验";
+        setProgressStage(turn, 95, 98, "正在提取引用并整理校验结果…");
       } else if (ev.type === "warning") {
         toast("输入被清洗：" + [].concat(ev.content).join("；"), 3200);
       } else if (ev.type === "answer") {
@@ -847,8 +899,10 @@ async function sendQuestion(question) {
     }
   } catch (e) {
     if (e && (e.name === "AbortError" || String(e).includes("aborted"))) {
+      clearInterval(turn._timer);
       const parts = turnParts(turn);
       parts.head.textContent = "已停止";
+      applyProgress(turn, (turn._prog && turn._prog.pct) || 0, "已手动停止，保留当前已收到内容", "stopped");
       if (parts.live) parts.live.textContent = "已停止";
       toast("已停止，已生成的部分保留在页面上");
     } else {
@@ -1227,17 +1281,37 @@ function renderChain(llm) {
   const el = $("#set-chain");
   if (!el) return;
   const chain = llm.chain || [];
-  if (!chain.length) { el.textContent = ""; return; }
-  const alive = llm.active ? ` ｜ 实际出字：${llm.active}` : "";
-  el.textContent = `降级链：${chain.join(" → ")}${alive}`;
+  const parts = [];
+  if (chain.length) {
+    const alive = llm.active ? ` ｜ 实际出字：${llm.active}` : "";
+    parts.push(`降级链：${chain.join(" → ")}${alive}`);
+  }
+  const last = llm.auto_smart_last || {};
+  if (llm.current && llm.current.backend === "auto_smart" && last.model) {
+    parts.push(`智能选模最近命中：[${last.tier || "fast"} / ${last.question_type || "default"}] ${last.provider}/${last.model}`);
+  }
+  const pool = llm.key_pool || [];
+  if (pool.length) {
+    const summary = pool.map((s) => {
+      const cd = s.cooldown_s > 0 ? `冷却${s.cooldown_s}s` : s.status;
+      return `${s.provider}(${s.masked_key})[${cd}]`;
+    }).join(" · ");
+    parts.push(`Key 池(${pool.length})：${summary}`);
+  }
+  el.textContent = parts.join("\n");
 }
 
-async function loadModelOptions(backend, current) {  const box = $("#set-model");
+let _modelReqSeq = 0;
+
+async function loadModelOptions(backend, current) {
+  const box = $("#set-model");
   if (!box) return;
+  const reqSeq = ++_modelReqSeq;
   const small = !!($("#set-small-models") && $("#set-small-models").checked);
   box.innerHTML = `<option value="">读取中…</option>`;
   try {
     const d = await api(`/settings/models?backend=${encodeURIComponent(backend)}&include_small=${small ? "true" : "false"}`);
+    if (reqSeq !== _modelReqSeq) return;
     const list = d.models || [];
     if (!list.length) {
       box.innerHTML = `<option value="">该后端没有 ≥30B 的可用模型</option>`;
@@ -1267,7 +1341,11 @@ async function loadModelOptions(backend, current) {  const box = $("#set-model")
       ? `共 ${list.length} 个 ≥30B 模型`
       : `共 ${list.length} 个模型（厂商未公开参数量）`;
   } catch (e) {
-    box.innerHTML = `<option value="">${esc(e.message)}</option>`;
+    if (reqSeq !== _modelReqSeq) return;
+    box.innerHTML = current
+      ? `<option value="${esc(current)}">${esc(current)} · 读取失败（沿用当前）</option>`
+      : `<option value="">${esc(e.message || "读取失败")}</option>`;
+    if ($("#set-llm-note")) $("#set-llm-note").textContent = "模型列表加载失败：" + (e.message || "");
   }
 }
 
@@ -1301,6 +1379,9 @@ function wire() {
   $("#btn-refresh").onclick = () => { refreshStatus(); loadSuggestions(); toast("状态已刷新"); };
   $("#btn-settings").onclick = async () => { $("#drawer").hidden = false; await loadSettings(); };
   $("#drawer-close").onclick = () => { $("#drawer").hidden = true; };
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("#drawer").hidden) $("#drawer").hidden = true;
+  });
 
   $("#set-llm-save").onclick = async () => {
     try {

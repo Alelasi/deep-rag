@@ -71,10 +71,14 @@ def _fetch_ids(backend: str) -> List[str]:
 
 
 # 静态目录：接口查不到或需要人工确认规模的模型写在这里
-# zhipu：只留 flash 档。glm-4.5 / glm-4.7 是付费模型，列出来点一下就 429 欠费，别占位置。
+# zhipu：保留 glm-4.5-flash 默认及全部常用 flash 型号，下拉可任意切换。
 _STATIC: Dict[str, List[str]] = {
-    "zhipu": ["glm-4.5-flash", "glm-4.7-flash"],
-    "groq": ["llama-3.1-8b-instant", "openai/gpt-oss-20b", "openai/gpt-oss-120b"],
+    "zhipu": ["glm-4.5-flash", "glm-4.7-flash", "glm-4-flash-250414", "glm-4-flash"],
+    "groq": ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
+    "amd": ["Qwen4-35B-A3B", "DeepSeek-V4.1-Flash", "Qwen3.8-Flash-Next", "MiniCPM-V-4.7-35B-A3B"],
+    "modelscope": ["deepseek-ai/DeepSeek-V4.1-Flash-1017", "Qwen/Qwen4-35B-A3B", "Qwen/Qwen3.5-35B-A3B"],
+    "auto_smart": ["auto_smart"],
+    "pool": ["pool"],
     "anthropic": ["claude-sonnet-4-5"],
     "openai": ["gpt-4o-mini", "gpt-4o"],
     "lmstudio": ["google/gemma-3-4b"],

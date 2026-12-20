@@ -262,6 +262,23 @@ async def _security_startup_check() -> None:
     if MULTITENANT_AVAILABLE and is_multitenant_enabled():
         logger.info("多租户已启用：将按 %s 头做集合隔离。", TENANT_HEADER)
 
+    # 后台预热 jieba 分词词典，避免首问 grade 阶段多卡 5–6s（0.1 CPU 容器尤甚）
+    try:
+        import threading as _threading
+
+        def _prewarm_jieba() -> None:
+            try:
+                import jieba
+
+                jieba.initialize()
+                logger.info("jieba 词典后台预热完成。")
+            except Exception as _je:
+                logger.debug("jieba 预热跳过: %s", _je)
+
+        _threading.Thread(target=_prewarm_jieba, name="jieba-prewarm", daemon=True).start()
+    except Exception:
+        pass
+
     # 预算状态提示
     if OBSERVABILITY_AVAILABLE:
         try:
@@ -719,20 +736,29 @@ def get_llm_settings(request_id: str = Depends(require_access)):
     from src.config import LLM_REGISTRY, get_runtime_llm_info, llm_fallback_chain
     from src.security.api_auth import get_configured_api_key  # noqa: F401
 
+    from src.llm.key_pool import get_env_key_pool, get_pool_status
+
     info = get_runtime_llm_info()
+    pool_providers = {e.provider for e in get_env_key_pool()}
     keys = {
-        "zhipu": bool(os.getenv("ZHIPU_API_KEY")),
-        "siliconcloud": bool(os.getenv("SILICONFLOW_API_KEY")),
-        "groq": bool(os.getenv("GROQ_API_KEY")),
-        "cerebras": bool(os.getenv("CEREBRAS_API_KEY")),
-        "openrouter": bool(os.getenv("OPENROUTER_API_KEY")),
-        "openai": bool(os.getenv("OPENAI_API_KEY")),
-        "anthropic": bool(os.getenv("ANTHROPIC_API_KEY")),
+        "zhipu": bool(os.getenv("ZHIPU_API_KEY")) or ("zhipu" in pool_providers),
+        "siliconcloud": bool(os.getenv("SILICONFLOW_API_KEY")) or ("siliconcloud" in pool_providers),
+        "groq": bool(os.getenv("GROQ_API_KEY")) or ("groq" in pool_providers),
+        "cerebras": bool(os.getenv("CEREBRAS_API_KEY")) or ("cerebras" in pool_providers),
+        "openrouter": bool(os.getenv("OPENROUTER_API_KEY")) or ("openrouter" in pool_providers),
+        "amd": bool(os.getenv("AMD_API_KEY")) or ("amd" in pool_providers),
+        "modelscope": bool(os.getenv("MODELSCOPE_API_KEY")) or ("modelscope" in pool_providers),
+        "pool": bool(pool_providers),
+        "auto_smart": bool(pool_providers) or bool(os.getenv("ZHIPU_API_KEY")) or bool(os.getenv("OPENROUTER_API_KEY")),
+        "openai": bool(os.getenv("OPENAI_API_KEY")) or ("openai" in pool_providers),
+        "anthropic": bool(os.getenv("ANTHROPIC_API_KEY")) or ("anthropic" in pool_providers),
         "ollama": True,
         "lmstudio": True,
         "auto": True,
         "none": True,
     }
+    from src.llm.auto_selector import get_last_choice, get_latency_snapshot
+
     return {
         "current": info,
         "backends": [
@@ -741,6 +767,9 @@ def get_llm_settings(request_id: str = Depends(require_access)):
         ],
         "chain": llm_fallback_chain(),
         "active": _active_model_label(),
+        "key_pool": get_pool_status(),
+        "auto_smart_last": get_last_choice(),
+        "latency_ttft_avg": get_latency_snapshot(),
     }
 
 
@@ -1623,6 +1652,7 @@ def query_stream(req: QueryRequest, request: Request, user: str = Depends(requir
                 top_k=top_k,
                 run_checks=profile["checks"],
                 allow_web=profile["web"],
+                profile="fast" if auto_downgraded else (req.profile or "balanced"),
             ):
                 if ev.get("type") == "token":
                     yield sse({"type": "token", "content": ev.get("content", "")})

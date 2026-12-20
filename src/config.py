@@ -331,17 +331,34 @@ def _build_openai_compatible(
             kwargs["api_key"] = api_key
         if base_url is not None:
             kwargs["base_url"] = base_url
-        # 显式请求超时：避免后端（如直连中国 IP 的 Cerebras 或缺失密钥的备用链）
-        # 挂起而不抛错导致整条 failover 链"无反应/卡死"。超时后异常会触发 failover 降级。
-        kwargs["request_timeout"] = float(os.getenv("LLM_REQUEST_TIMEOUT", "60"))
-        # OpenRouter 上的 reasoning 模型默认先思考再答，实测同一模型同一上下文
-        # 首字 39s → 关推理后 1.1s。思考过程对最终答案没帮助，只是把等待时间拉长。
+        # 显式请求超时：避免后端挂起导致整条 failover 链卡死。默认压至 15s（可配）。
+        kwargs["request_timeout"] = float(os.getenv("LLM_REQUEST_TIMEOUT", "15"))
+        max_out = int(os.getenv("LLM_MAX_TOKENS", "512") or "512")
+        if max_out > 0:
+            kwargs["max_tokens"] = max_out
+        # OpenRouter 上部分 reasoning 模型支持 reasoning.enabled=false（如 nemotron），
+        # 但强制思考型号（intellect-4 / flint-v1.1 / glm-5.3）传 enabled=false 会报 400，
+        # 此时改用低思考强度 reasoning_effort=low。
         if backend == "openrouter":
-            kwargs["extra_body"] = {"reasoning": {"enabled": False}}
-        # 智谱 GLM-4.5 及以上默认开思考：思考 token 会吃掉 max_tokens，
-        # 表现为「HTTP 200 但 content 为空」。关掉思考后 glm-4.5-flash 才正常出字。
-        elif backend == "zhipu" and model.startswith(("glm-4.5", "glm-4.6", "glm-4.7")):
+            forced_think = any(
+                k in (model or "").lower()
+                for k in ("intellect-4", "flint-", "glm-5.3", "lfm-3")
+            )
+            if forced_think:
+                kwargs["extra_body"] = {"reasoning": {"effort": "low"}}
+            else:
+                kwargs["extra_body"] = {"reasoning": {"enabled": False}}
+        # 智谱 GLM-4.5 及以上默认开思考：关掉思考避免耗光 max_tokens 或空正文。
+        elif backend in ("zhipu", "z_ai") and model.startswith(
+            ("glm-4.5", "glm-4.6", "glm-4.7")
+        ):
             kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+        # AMD Token Factory / 魔搭部分思考模型支持 reasoning_effort=none
+        elif backend in ("amd", "modelscope") and any(
+            k in (model or "").lower()
+            for k in ("qwen4", "qwen3.5", "qwen3.8", "hy4", "deepseek-v4")
+        ):
+            kwargs["extra_body"] = {"reasoning_effort": "none"}
         return ChatOpenAI(**kwargs)
 
     return get_cached_llm(backend, model, temp, _factory)
@@ -360,7 +377,7 @@ def _build_anthropic(temp: float) -> Any:
 
 
 def _build_zhipu(temp: float) -> Any:
-    # 默认用 glm-4.5-flash（2026-12-07 实测可用；官方未公布参数量，别按 355B 宣传）
+    # 保留用户默认 glm-4.5-flash；撞 429/1305/超时后自动按降级链切至 glm-4-flash-250414 / glm-4-flash。
     model = LLM_MODEL or "glm-4.5-flash"
     return _build_openai_compatible(
         "zhipu", temp, model, ZHIPU_API_KEY, "https://open.bigmodel.cn/api/paas/v4"
@@ -429,18 +446,67 @@ def _build_cerebras(temp: float) -> Any:
 
 
 def _build_openrouter(temp: float) -> Any:
-    # OpenRouter：免费模型聚合，20RPM/50RPD。
-    # 2026-12-10 实测 meta-llama/llama-3.3-70b-instruct:free 已下架（404），
-    # 换成同日实测可用的 nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free。
-    default = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+    # OpenRouter：免费模型聚合，20RPM/50RPD（购 ≥$10 升至 1,000RPD）。
+    # 2026-12-20 实测 nemotron-3.5-lightning:free 3/3 稳通（1.25–2.34s）。
+    default = "nvidia/nemotron-3.5-lightning:free"
     model = LLM_MODEL or default
-    # .env 的 LLM_MODEL=glm-4.7-flash 是智谱裸名，OpenRouter 上不存在；
-    # 只认带 / 或 : 的模型 ID，其余一律回落到免费模型。
+    # 裸名（如 glm-4-flash-250414）在 OpenRouter 不存在，回落到默认免费模型。
     if "/" not in model:
         model = default
     return _build_openai_compatible(
         "openrouter", temp, model, OPENROUTER_API_KEY, "https://openrouter.ai/api/v1"
     )
+
+
+def _build_amd(temp: float) -> Any:
+    from .llm.key_pool import get_env_key_pool
+
+    entries = get_env_key_pool("amd")
+    key = os.getenv("AMD_API_KEY", "") or (entries[0].api_key if entries else "")
+    model = LLM_MODEL or (entries[0].model if entries else "Qwen4-35B-A3B")
+    base_url = entries[0].base_url if entries else "https://developer.amd.com.cn/radeon/api/v1"
+    return _build_openai_compatible("amd", temp, model, key, base_url)
+
+
+def _build_modelscope(temp: float) -> Any:
+    from .llm.key_pool import get_env_key_pool
+
+    entries = get_env_key_pool("modelscope")
+    key = os.getenv("MODELSCOPE_API_KEY", "") or (entries[0].api_key if entries else "")
+    model = LLM_MODEL or (
+        entries[0].model if entries else "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    )
+    base_url = entries[0].base_url if entries else "https://api-inference.modelscope.cn/v1"
+    return _build_openai_compatible("modelscope", temp, model, key, base_url)
+
+
+def _build_pool_chain(temp: float, primary_provider: str = "", primary_model: str = "") -> list:
+    """从 LLM_KEY_POOL 与现有单环境变量组装有序故障转移链（自动跳过冷却槽位）。"""
+    from .llm.key_pool import get_env_key_pool, is_slot_available
+
+    chain: list = []
+    entries = get_env_key_pool()
+    # 先把匹配 primary_provider 的池条目排前面
+    if primary_provider:
+        entries = sorted(entries, key=lambda e: 0 if e.provider == primary_provider else 1)
+
+    for e in entries:
+        if not is_slot_available(e.slot_id):
+            continue
+        model_id = (
+            primary_model
+            if (primary_model and e.provider == primary_provider)
+            else e.model
+        )
+        chain.append(
+            (
+                f"{e.slot_id}|{model_id}",
+                lambda ev=e, mid=model_id: _build_openai_compatible(
+                    ev.provider, temp, mid, ev.api_key, ev.base_url
+                ),
+            )
+        )
+    return chain
 
 
 def _build_openai(temp: float) -> Any:
@@ -454,6 +520,35 @@ def _build_none(temp: float) -> Any:
 
 # LLM 后端注册表：后端名 -> 工厂函数（temp -> LLM 实例）
 # 新增后端只需在此注册，get_llm 通过查表循环分发，无需新增 if/elif 分支。
+def _build_pool_only(temp: float) -> Any:
+    chain = _build_pool_chain(temp)
+    if not chain:
+        return None
+    from .llm.failover import RuntimeFailoverLLM
+
+    return RuntimeFailoverLLM(chain)
+
+
+def _build_auto_smart(temp: float, question_type: str = "", profile: str = "") -> Any:
+    """按题型、速度档与实时延迟动态排序的智能自动选模链（零额外 LLM 成本）。"""
+    from .llm.auto_selector import rank_candidates
+    from .llm.failover import RuntimeFailoverLLM
+
+    ordered = rank_candidates(question_type=question_type, profile=profile)
+    if not ordered:
+        return None
+    chain = [
+        (
+            c.label,
+            lambda cand=c: _build_openai_compatible(
+                cand.provider, temp, cand.model, cand.api_key, cand.base_url
+            ),
+        )
+        for c in ordered
+    ]
+    return RuntimeFailoverLLM(chain)
+
+
 LLM_REGISTRY: Dict[str, Callable[[float], Any]] = {
     "anthropic": _build_anthropic,
     "zhipu": _build_zhipu,
@@ -463,6 +558,10 @@ LLM_REGISTRY: Dict[str, Callable[[float], Any]] = {
     "groq": _build_groq,
     "cerebras": _build_cerebras,
     "openrouter": _build_openrouter,
+    "amd": _build_amd,
+    "modelscope": _build_modelscope,
+    "pool": _build_pool_only,
+    "auto_smart": _build_auto_smart,
     "openai": _build_openai,
     "none": _build_none,
 }
@@ -481,6 +580,17 @@ def _resolve_backend(backend: str) -> str:
         return "zhipu"
     if OPENROUTER_API_KEY:
         return "openrouter"
+    try:
+        from .llm.key_pool import get_env_key_pool
+
+        pool_entries = get_env_key_pool()
+        if pool_entries:
+            p0 = pool_entries[0].provider
+            if p0 in LLM_REGISTRY:
+                return p0
+            return "pool"
+    except Exception:
+        pass
     if OPENAI_API_KEY:
         return "openai"
     if LLM_MODEL and (
@@ -575,12 +685,41 @@ def get_runtime_llm_info() -> Dict[str, str]:
 
 def llm_fallback_chain() -> list:
     """当前后端会依次尝试的模型名，前端用来显示降级链。"""
+    if LLM_BACKEND == "auto_smart":
+        from .llm.auto_selector import rank_candidates
+
+        return [f"{c.provider}/{c.model}" for c in rank_candidates()]
+    if LLM_BACKEND == "pool":
+        from .llm.key_pool import get_env_key_pool, is_slot_available
+
+        return [
+            f"{e.provider}/{e.model}"
+            for e in get_env_key_pool()
+            if is_slot_available(e.slot_id)
+        ]
     if LLM_BACKEND != "zhipu":
-        return [LLM_MODEL or LLM_BACKEND]
-    model = LLM_MODEL or "glm-4.5-flash"
-    return [model] + [
-        m for m in ("glm-4.7-flash", "glm-4.5-flash", "glm-4-flash") if m != model
-    ]
+        base = [LLM_MODEL or LLM_BACKEND]
+    else:
+        model = LLM_MODEL or "glm-4.5-flash"
+        base = [model] + [
+            m
+            for m in ("glm-4.5-flash", "glm-4-flash-250414", "glm-4-flash", "glm-4.7-flash")
+            if m != model
+        ]
+    try:
+        from .llm.key_pool import get_env_key_pool, is_slot_available
+
+        seen = set(base)
+        for e in get_env_key_pool():
+            if not is_slot_available(e.slot_id):
+                continue
+            label = f"{e.provider}/{e.model}"
+            if label not in seen and e.model not in seen:
+                base.append(label)
+                seen.add(label)
+    except Exception:
+        pass
+    return base
 
 
 def set_runtime_llm(backend: str, model: str = "") -> tuple:
@@ -609,23 +748,30 @@ def set_runtime_llm(backend: str, model: str = "") -> tuple:
 _load_runtime_llm()
 
 
-def get_llm(temperature: float = None) -> Optional[Any]:
+def get_llm(
+    temperature: float = None,
+    question_type: str = "",
+    profile: str = "",
+) -> Optional[Any]:
     """
     统一LLM工厂 — 支持多后端切换（注册表分发，v2.7：实例缓存 + 限流重试）
 
     auto 优先级：anthropic → zhipu → openrouter → openai；随后按模型名前缀
     判断 lmstudio，再探测本地 ollama，最后回落 none（规则）。
+    auto_smart：按 question_type + profile + Key 池健康/实测 TTFT 动态排链。
 
     保留原函数名与调用签名，行为与原 if/elif 工厂一致：
     - LLM 实例缓存：相同参数不重复创建
     - 限流器：控制请求频率避免 429
     - 重试装饰器：429 时自动退避重试
     - 显式选择 cerebras 时，运行时故障转移链为 Cerebras → Zhipu → OpenRouter。
-    - zhipu 运行时仅轮换智谱模型；跨后端构建失败回退见 get_llm_with_fallback。
+    - zhipu 运行时轮换智谱四款模型，后接 LLM_KEY_POOL 跨平台备用槽位。
     """
     temp = temperature if temperature is not None else LLM_TEMPERATURE
 
     backend = _resolve_backend(LLM_BACKEND.lower())
+    if backend == "auto_smart":
+        return _build_auto_smart(temp, question_type=question_type, profile=profile)
 
     builder = LLM_REGISTRY.get(backend)
     if builder is None:
@@ -638,16 +784,15 @@ def get_llm(temperature: float = None) -> Optional[Any]:
     # Cerebras 主后端：包装为运行时故障转移（Cerebras 优先 + 自动降级）
     if backend == "cerebras" and llm is not None:
         return _build_runtime_failover(temp, llm)
-    # 智谱免费档：4.7-flash 经常"访问量过大"429，4.5-flash 次之，最后落到 4-flash。
-    # 不依次降级的话，撞上一次拥堵整次问答就报错。
+    # 智谱免费档：保留默认 glm-4.5-flash，并保留全部型号；撞 429/1305/超时自动切至快的 4-flash-250414。
     if backend == "zhipu" and llm is not None:
         from .llm.failover import RuntimeFailoverLLM
 
         model = LLM_MODEL or "glm-4.5-flash"
-        # 顺序固定：谁当主就排第一，其余按 4.7 → 4.5 → 4 兜底。
-        # 4.7 免费但常撞"访问量过大"，放它在主位会让每次问答先吃一次 429。
         preference = [model] + [
-            m for m in ("glm-4.7-flash", "glm-4.5-flash", "glm-4-flash") if m != model
+            m
+            for m in ("glm-4.5-flash", "glm-4-flash-250414", "glm-4-flash", "glm-4.7-flash")
+            if m != model
         ]
         chain: list = [(model, lambda: llm)]
         for fallback in preference[1:]:
@@ -665,7 +810,18 @@ def get_llm(temperature: float = None) -> Optional[Any]:
                     ),
                 )
             )
+        # 追加 LLM_KEY_POOL 里的健康跨平台备用槽位（429/1305/401/402 自动切走）
+        for slot_label, factory in _build_pool_chain(temp, primary_provider=""):
+            if not slot_label.startswith("zhipu:"):
+                chain.append((slot_label, factory))
         return RuntimeFailoverLLM(chain)
+    # 其余显式后端若有 LLM_KEY_POOL，也挂上池内备用槽位作为容错兜底
+    if backend not in ("none", "pool") and llm is not None:
+        pool_tail = _build_pool_chain(temp, primary_provider=backend)
+        if pool_tail:
+            from .llm.failover import RuntimeFailoverLLM
+
+            return RuntimeFailoverLLM([(f"{backend}:{LLM_MODEL or backend}", lambda: llm)] + pool_tail)
     return llm
 
 

@@ -38,7 +38,18 @@ _FAILOVER_MARKERS = (
     "payment",
     "quota",
     "insufficient_quota",
+    "insufficient",
+    "429",
+    "1302",
+    "1305",
+    "rate_limit",
+    "rate limit",
+    "too many requests",
+    "访问量过大",
+    "overloaded",
     "invalid_api_key",
+    "expired_api_key",
+    "余额不足",
     "proxy",
     "tunnel",
     "connect error",
@@ -165,10 +176,26 @@ class RuntimeFailoverLLM:
             prev_name = self._chain[self._idx][0]
             self._idx += 1
             name = self._chain[self._idx][0]
+        try:
+            from .key_pool import mark_slot_result
+
+            slot_key = prev_name.split("|", 1)[0]
+            mark_slot_result(slot_key, False, str(exc))
+        except Exception:
+            pass
         logger.warning(
             f"[Failover] {prev_name} 失败: {str(exc)[:120]}，" f"已降级到 → {name}"
         )
         return True
+
+    def _mark_ok(self, name: str) -> None:
+        try:
+            from .key_pool import mark_slot_result
+
+            slot_key = name.split("|", 1)[0]
+            mark_slot_result(slot_key, True)
+        except Exception:
+            pass
 
     @property
     def current_provider(self) -> str:
@@ -182,8 +209,11 @@ class RuntimeFailoverLLM:
         last_exc: Optional[BaseException] = None
         for _ in range(self._remaining()):
             model = self._current()
+            cur_name = self.current_provider
             try:
-                return model.invoke(messages, **kwargs)
+                res = model.invoke(messages, **kwargs)
+                self._mark_ok(cur_name)
+                return res
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
                 if not self._failover(exc):
@@ -194,11 +224,13 @@ class RuntimeFailoverLLM:
         last_exc: Optional[BaseException] = None
         for _ in range(self._remaining()):
             model = self._current()
+            cur_name = self.current_provider
             yielded = False
             try:
                 for chunk in model.stream(messages, **kwargs):
                     yielded = True
                     yield chunk
+                self._mark_ok(cur_name)
                 return
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc

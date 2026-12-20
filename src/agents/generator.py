@@ -78,9 +78,12 @@ logger = get_logger(__name__)
 
 # === 鲁棒性辅助（不改动公开 API）===
 
+import os
+
 # 上下文/历史预算（字符级安全上限，避免拼接出超长非法 prompt）
-_MAX_CONTEXT_CHARS = 6000
-_MAX_PRIOR_CHARS = 4000
+# 2026-12-20 压降流式长尾延迟：默认 2400 字（约 4–6 篇核心片段），可用环境变量覆盖
+_MAX_CONTEXT_CHARS = int(os.getenv("STREAM_MAX_CONTEXT_CHARS", "2400") or "2400")
+_MAX_PRIOR_CHARS = int(os.getenv("STREAM_MAX_PRIOR_CHARS", "2000") or "2000")
 
 
 def _safe_truncate(text: str, max_chars: int) -> str:
@@ -587,12 +590,21 @@ def generate_answer_stream(
     question: str,
     relevant_docs: list[GradedDocument],
     prior_context: str = "",
+    question_type: str = "",
+    profile: str = "",
 ) -> Generator[str, None, None]:
-    """流式生成带引用的回答（generator）；支持多轮 prior_context"""
+    """流式生成带引用的回答（generator）；支持多轮 prior_context 与 auto_smart 动态选模"""
     if not relevant_docs:
         yield "知识库中未找到可靠依据，无法基于证据回答该问题。"
         return
-    llm = get_llm(temperature=get_temperature("generation"))
+    try:
+        llm = get_llm(
+            temperature=get_temperature("generation"),
+            question_type=question_type,
+            profile=profile,
+        )
+    except TypeError:
+        llm = get_llm(temperature=get_temperature("generation"))
     if llm is None:
         result = generate_answer_offline(question, relevant_docs)
         yield result["answer"]
@@ -646,10 +658,24 @@ def generate_answer_stream(
 
     yielded_chars = 0
     reasoning_parts: list[str] = []
+    import time as _gen_time
+
+    _gen_t0 = _gen_time.perf_counter()
+    _ttft_recorded = False
     try:
         for chunk in llm.stream(messages):
             part = getattr(chunk, "content", None) or ""
             if part:
+                if not _ttft_recorded:
+                    _ttft_recorded = True
+                    try:
+                        from src.llm.auto_selector import record_latency
+
+                        _prov = getattr(llm, "current_provider", "") or ""
+                        if _prov:
+                            record_latency(_prov, _gen_time.perf_counter() - _gen_t0)
+                    except Exception:
+                        pass
                 yielded_chars += len(part)
                 yield part
             else:
@@ -671,28 +697,9 @@ def generate_answer_stream(
                 return
         logger.warning("[Generator] 流式响应无正文输出，尝试非流式与离线兜底")
     except Exception as e:
-        # 流式偶发失败（如 Windows 下 httpx/anyio 在 Streamlit 线程上下文里
-        # 触发 [Errno 22] Invalid argument）时，回退到非流式或离线兜底，保证不产出空答案。
-        logger.error(f"[Generator] 流式生成失败，回退非流式: {e}")
-
-    try:
-        resp = llm.invoke(messages)
-        fallback = (getattr(resp, "content", None) or "").strip()
-        if not fallback:
-            rc = (
-                (getattr(resp, "additional_kwargs", None) or {}).get(
-                    "reasoning_content"
-                )
-                or ""
-            ).strip()
-            if rc:
-                lines = [l.strip() for l in rc.splitlines() if l.strip()]
-                fallback = "\n".join(lines[-3:])
-        if fallback:
-            yield fallback
-            return
-    except Exception as e2:
-        logger.error(f"[Generator] 非流式回退也失败: {e2}")
+        # 流式异常时不再原地用同一卡死后端再发一次阻塞 invoke（避免双重超时 35s+23s）。
+        # 若是可故障转移错误且存在下一槽位，交由上层或直接回退离线摘要。
+        logger.error(f"[Generator] 流式生成失败，跳过同模型非流式二次调用: {e}")
 
     offline = generate_answer_offline(question, relevant_docs)
     yield offline["answer"]

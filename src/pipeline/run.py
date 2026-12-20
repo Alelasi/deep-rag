@@ -330,6 +330,7 @@ def stream_query(
     top_k: int = 8,
     run_checks: bool = True,
     allow_web: bool = True,
+    profile: str = "",
 ):
     """流式执行RAG查询，生成阶段逐token yield
 
@@ -583,7 +584,11 @@ def stream_query(
     answer_parts = []
     _tok_n = 0
     for token in generate_answer_stream(
-        question, source_docs, prior_context=prior_context
+        question,
+        source_docs,
+        prior_context=prior_context,
+        question_type=str(analyze_result.get("question_type") or ""),
+        profile=profile,
     ):
         answer_parts.append(token)
         _tok_n += 1

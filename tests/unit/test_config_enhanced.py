@@ -22,7 +22,8 @@ class TestLLMRegistry:
     def test_registry_completeness(self):
         expected = {
             "anthropic", "zhipu", "ollama", "lmstudio", "siliconcloud",
-            "groq", "cerebras", "openrouter", "openai", "none",
+            "groq", "cerebras", "openrouter", "amd", "modelscope", "pool",
+            "auto_smart", "openai", "none",
         }
         assert set(src_config.LLM_REGISTRY.keys()) == expected
 

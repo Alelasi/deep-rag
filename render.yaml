@@ -56,7 +56,11 @@ services:
       - key: BM25_MAX_DOCS
         value: "2500"
       - key: LLM_REQUEST_TIMEOUT
-        value: "35"
+        value: "15"
+      - key: LLM_MAX_TOKENS
+        value: "512"
+      - key: STREAM_MAX_CONTEXT_CHARS
+        value: "2400"
       - key: VECTOR_DB
         value: qdrant
       - key: ENABLE_RERANKER
@@ -65,9 +69,14 @@ services:
         value: "false"
       - key: USE_LLM_PIPELINE_NODES
         value: "false"
-      # 默认智谱免费档 glm-4.5-flash；如改用其他后端同步修改对应 key
+      # 保留默认 glm-4.5-flash；下拉菜单与降级链同时保留 glm-4.7-flash / glm-4-flash-250414 / glm-4-flash。
+      # 支持单个变量 LLM_KEY_POOL 一股脑填入多家正规 Key（一行一个，自动识别前缀并冷却切换）。
       - key: LLM_BACKEND
         value: zhipu
+      - key: LLM_MODEL
+        value: glm-4.5-flash
+      - key: LLM_KEY_POOL
+        sync: false
       - key: ZHIPU_API_KEY
         sync: false
       - key: OPENROUTER_API_KEY

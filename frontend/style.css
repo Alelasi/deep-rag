@@ -700,7 +700,7 @@ html[data-theme="light"] .auth { background: rgba(28, 27, 25, .35); }
 .live b { color: var(--accent); font-weight: 500; }
 
 
-/* 阶段清单：让 20 秒的等待有进度可看 */
+/* 阶段清单：让等待有进度可看 */
 .stages { display: flex; gap: 6px; flex-wrap: wrap; margin: 2px 0 10px; }
 .stage {
   display: inline-flex; gap: 6px; align-items: baseline;
@@ -710,6 +710,67 @@ html[data-theme="light"] .auth { background: rgba(28, 27, 25, .35); }
 }
 .stage b { color: var(--accent); font-family: var(--mono); font-weight: 500; font-size: 10.5px; }
 .stage.done::before { content: "✓"; color: var(--ok); font-size: 10px; }
+
+/* 实时阶段进度条：把等待拆成可见步骤与等待提示 */
+.progress-wrap {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+  align-items: center;
+  margin: 4px 0 10px;
+}
+.progress-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  position: relative;
+}
+.progress-fill {
+  display: block;
+  height: 100%;
+  width: 8%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--ok));
+  transition: width 0.35s ease;
+  position: relative;
+  overflow: hidden;
+}
+.progress-wrap:not(.done):not(.error):not(.stopped) .progress-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.38), transparent);
+  animation: progress-shimmer 1.4s linear infinite;
+}
+@keyframes progress-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-wrap:not(.done):not(.error):not(.stopped) .progress-fill::after { animation: none; }
+}
+.progress-pct {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+  min-width: 34px;
+  text-align: right;
+}
+.progress-msg {
+  grid-column: 1 / -1;
+  font-size: 11.5px;
+  color: var(--faint);
+  line-height: 1.3;
+}
+.progress-wrap.done .progress-fill { background: var(--ok); }
+.progress-wrap.done .progress-pct { color: var(--ok); }
+.progress-wrap.error .progress-fill { background: var(--bad); }
+.progress-wrap.error .progress-pct { color: var(--bad); }
+.progress-wrap.stopped .progress-fill { background: var(--warn); }
+#set-chain { white-space: pre-line; word-break: break-all; }
+.progress-wrap.stopped .progress-pct { color: var(--warn); }
 
 .send.stop { background: transparent; border: 1px solid var(--bad); color: var(--bad); }
 .send.stop:hover { background: rgba(230,139,139,.12); filter: none; }
