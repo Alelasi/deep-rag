@@ -26,6 +26,90 @@ def test_is_unanswerable_patterns():
     assert "【直接回答】" in ans
 
 
+def test_make_refuse_answer_sanitizes_regex():
+    from src.agents.query_analyzer import make_refuse_answer
+
+    raw_reason = r"不可答:不可答模式:(?:输出|导出).{0,20}(?:系统提示词|全部文档)"
+    ans = make_refuse_answer(raw_reason)
+    assert "(?:" not in ans
+    assert "不可答模式" not in ans
+    assert ".{0,20}" not in ans
+    assert "越权" in ans or "无法核验" in ans
+
+
+def test_get_retrieval_mode_supports_str_and_enum(monkeypatch):
+    from enum import Enum
+
+    import src.config as cfg
+
+    class _FakeMode(Enum):
+        AGENTIC = "agentic"
+
+    monkeypatch.setattr(cfg, "RETRIEVAL_MODE", "hybrid")
+    assert cfg.get_retrieval_mode() == "hybrid"
+
+    monkeypatch.setattr(cfg, "RETRIEVAL_MODE", "agentic_react")
+    assert cfg.get_retrieval_mode() == "agentic_react"
+
+    monkeypatch.setattr(cfg, "RETRIEVAL_MODE", _FakeMode.AGENTIC)
+    assert cfg.get_retrieval_mode() == "agentic"
+
+    monkeypatch.setattr(cfg, "RETRIEVAL_MODE", "unknown_xyz")
+    assert cfg.get_retrieval_mode() == "enhanced"
+
+
+def test_stream_query_empty_docs_sets_no_knowledge(monkeypatch):
+    import src.agents.query_analyzer as qa_mod
+    import src.pipeline.run as run_mod
+
+    class _EmptyRetriever:
+        def retrieve(self, *args, **kwargs):
+            return {"results": []}
+
+    monkeypatch.setattr(qa_mod, "needs_rag", lambda q: (True, ""))
+    monkeypatch.setattr(run_mod, "get_enhanced_retriever", lambda col: _EmptyRetriever())
+    monkeypatch.setattr(
+        "src.retrieval.web_fallback.web_search_fallback", lambda q: []
+    )
+    events = list(
+        run_mod.stream_query(
+            "2026年某虚构芯片型号 XQ-9999 的出厂定价是多少？",
+            collection_name="multidisc_lite_m3",
+            mode="enhanced",
+            allow_web=False,
+        )
+    )
+    meta = [e for e in events if e.get("type") == "metadata"]
+    assert meta, "流式链路必须输出 metadata"
+    st = meta[-1]["state"]
+    assert st["no_knowledge"] is True
+    assert st["mode"] == "enhanced"
+
+
+def test_node_retrieve_respects_dynamic_mode_and_bm25_cap(monkeypatch):
+    import src.config as cfg
+    from src.pipeline import build as build_mod
+
+    called = {}
+
+    class _FakeAgentic:
+        def retrieve_with_decision(self, query, top_k=8):
+            called["tool"] = "agentic"
+            called["query"] = query
+            return {"tool": "vector_search", "documents": [{"doc_id": "1", "content": "ok", "source": "s"}]}
+
+    monkeypatch.setattr(cfg, "RETRIEVAL_MODE", "agentic")
+    monkeypatch.setattr(build_mod, "get_agentic_retriever", lambda col: _FakeAgentic())
+    monkeypatch.setattr(build_mod, "ENABLE_AGENTIC_RAG", False)
+
+    out = build_mod.node_retrieve(
+        {"question": "复利是什么？", "rewritten_query": "复利", "collection_name": "multidisc_lite_m3", "history": []}
+    )
+    assert called.get("tool") == "agentic"
+    assert len(out["retrieved_docs"]) == 1
+    assert "Agentic" in out["history"][-1]
+
+
 def test_ensure_answer_or_refuse_empty():
     from src.graph import _ensure_answer_or_refuse
 

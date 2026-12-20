@@ -299,6 +299,16 @@ RETRIEVAL_MODE = os.getenv(
     "RETRIEVAL_MODE", "enhanced"
 )  # enhanced / agentic / hybrid / agentic_react
 
+
+def get_retrieval_mode() -> str:
+    """动态读取当前检索模式（兼容字符串与枚举，支持运行时热切换）。"""
+    raw = RETRIEVAL_MODE
+    val = getattr(raw, "value", raw)
+    mode = str(val or "enhanced").strip().lower()
+    if mode not in {"enhanced", "hybrid", "agentic", "agentic_react"}:
+        return "enhanced"
+    return mode
+
 # GPU 加速配置
 ENABLE_GPU_SEARCH = os.getenv("ENABLE_GPU_SEARCH", "false").lower() == "true"
 

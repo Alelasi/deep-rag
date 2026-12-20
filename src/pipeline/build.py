@@ -169,10 +169,10 @@ def node_retrieve(state: RAGState) -> dict:
     query = state["rewritten_query"] or state["question"]
     log.info(f"Retrieving for: {query[:50]}")
 
-    # 模式选择（从环境变量或配置读取，默认Enhanced）
-    from src.config import RETRIEVAL_MODE
+    # 模式选择（动态读取字符串或枚举配置，支持运行时热切换）
+    from src.config import get_retrieval_mode
 
-    mode = getattr(RETRIEVAL_MODE, "value", "enhanced")  # enhanced / agentic / hybrid
+    mode = get_retrieval_mode()  # enhanced / agentic / hybrid / agentic_react
 
     # v2.9: 检索参数配置化（默认值 == 历史硬编码值，行为零变化）
     try:
@@ -221,15 +221,24 @@ def node_retrieve(state: RAGState) -> dict:
                 bm25_docs = []
 
                 if USE_QDRANT:
-                    # Qdrant: 从检索器获取所有文档
+                    # Qdrant: 分页读取文档构建 BM25；支持 BM25_MAX_DOCS 上限防止低内存容器 OOM
                     try:
-                        from qdrant_client.models import ScrollRequest
+                        import os as _os
 
+                        max_docs = max(0, int(_os.getenv("BM25_MAX_DOCS", "0") or 0))
+                        page_limit = 500
                         offset = None
                         while True:
+                            step_limit = (
+                                min(page_limit, max_docs - len(bm25_docs))
+                                if max_docs > 0
+                                else page_limit
+                            )
+                            if step_limit <= 0:
+                                break
                             pts, offset = indexer.retriever.client.scroll(
                                 collection_name=indexer.collection_name,
-                                limit=10000,
+                                limit=step_limit,
                                 offset=offset,
                                 with_payload=True,
                                 with_vectors=False,
@@ -245,7 +254,7 @@ def node_retrieve(state: RAGState) -> dict:
                                         "metadata": payload,
                                     }
                                 )
-                            if offset is None:
+                            if offset is None or (max_docs > 0 and len(bm25_docs) >= max_docs):
                                 break
                     except Exception as e:
                         _log.warning(f"[Qdrant] 文档读取失败: {e}")

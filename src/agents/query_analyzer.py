@@ -370,9 +370,28 @@ def is_realtime_query(question: str) -> tuple[bool, str]:
     return False, ""
 
 
+def _sanitize_refuse_reason(reason: str) -> str:
+    """把内部拒识原因转换为面向用户的安全说明，避免泄露正则源码。"""
+    raw = (reason or "").strip()
+    if not raw:
+        return "问题超出当前知识库可证据范围，或属于虚构、不可核验细节"
+    if (
+        "不可答模式" in raw
+        or "(?:" in raw
+        or ".{" in raw
+        or "|" in raw
+        or "\\s" in raw
+    ):
+        return "检测到越权指令、系统内部信息探测或当前知识库无法核验的问题"
+    if raw.startswith("不可答:"):
+        cleaned = raw[len("不可答:") :].strip()
+        return cleaned or "问题超出当前知识库可证据范围"
+    return raw
+
+
 def make_refuse_answer(reason: str = "") -> str:
-    """统一拒答模板（含【直接回答】标记，便于评测识别）。"""
-    detail = reason or "问题超出当前知识库可证据范围，或属于虚构/不可核验细节"
+    """统一拒答模板（含【直接回答】标记，便于评测识别；自动脱敏内部规则正则）。"""
+    detail = _sanitize_refuse_reason(reason)
     return (
         "【直接回答】知识库中未找到可靠依据，无法基于证据回答该问题。\n\n"
         f"【详细解释】{detail}。"

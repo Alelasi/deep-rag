@@ -53,6 +53,10 @@ services:
         sync: false
       - key: QDRANT_COLLECTION
         value: multidisc_lite_m3
+      - key: BM25_MAX_DOCS
+        value: "2500"
+      - key: LLM_REQUEST_TIMEOUT
+        value: "35"
       - key: VECTOR_DB
         value: qdrant
       - key: ENABLE_RERANKER

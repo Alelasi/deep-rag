@@ -805,7 +805,26 @@ async function askOnce(question, turn) {
       }
     }
   }
-  if (!final) throw new Error("流式响应结束但没有 answer 事件");
+  if (!final) {
+    if (answer.trim()) {
+      final = {
+        type: "answer",
+        content: answer,
+        answer,
+        citations: [],
+        hallucination_score: 0,
+        fact_check_passed: false,
+        fact_check_skipped: true,
+        relevant_count: 0,
+        history: ["流式连接提前结束，已保留已收到的部分正文"],
+        stages: turn._stages || [],
+        mode: "",
+      };
+      finishTurn(turn, final);
+      return final;
+    }
+    throw new Error("流式连接在生成完成前中断（常见于云端冷启动或免费容器重启），请重试一次");
+  }
   return final;
 }
 

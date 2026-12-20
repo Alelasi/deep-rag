@@ -41,7 +41,7 @@ DeepRAG 编排入口（从 god-module src/graph.py 抽出）
 import logging
 from typing import Optional
 
-from src.config import RETRIEVAL_MODE
+from src.config import get_retrieval_mode
 from src.pipeline.build import create_app
 from src.pipeline.caches import (
     USE_QDRANT,
@@ -191,9 +191,8 @@ def query(
             "routed_collection": collection_name,
         }
 
-    # 如果指定了mode，临时覆盖配置：mode 参数 > 配置项 RETRIEVAL_MODE > 兜底 enhanced
-    # 注意 RETRIEVAL_MODE 可能是枚举，所以用 getattr 取 .value 而不是直接当字符串用
-    actual_mode = mode or getattr(RETRIEVAL_MODE, "value", "enhanced")
+    # 如果指定了mode，临时覆盖配置：mode 参数 > 运行时动态 RETRIEVAL_MODE > 兜底 enhanced
+    actual_mode = mode or get_retrieval_mode()
 
     # === Agentic ReAct 模式（v2.4新增）===
     # 与上面两条（Function Calling / 下面的 Pipeline）的根本差别：
@@ -389,7 +388,7 @@ def stream_query(
             prior_context = ""
     prior_context = (prior_context or "").strip()
 
-    actual_mode = mode or getattr(RETRIEVAL_MODE, "value", "enhanced")
+    actual_mode = mode or get_retrieval_mode()
 
     # v2.9.2 时效新闻 + v2.8.3/v2.9.1 闲聊/拒识
     from src.agents.query_analyzer import is_realtime_query, make_refuse_answer
@@ -640,6 +639,9 @@ def stream_query(
     # 注意 retrieved_docs 放的是归一化后的 docs（未筛选），graded_docs 才是评分结果，
     # 下游要算"召回了几条"用前者、算"有几条能用"用后者，别混。
     # irrelevant_count 与 relevant_count 都从 graded 现算，不缓存中间值。
+    no_knowledge = len(source_docs) == 0 or (
+        "知识库中未找到可靠依据" in answer and not citations
+    )
     final_state = {
         "question": question,
         "collection_name": collection_name,
@@ -653,17 +655,19 @@ def stream_query(
         "retrieval_decision": "generate" if relevant_count >= 1 else "web_search",
         "answer": answer,
         "citations": citations,
-        "hallucination_score": fact_result["hallucination_score"],
-        "fact_check_passed": fact_result["passed"],
-        "fact_check_skipped": bool(fact_result.get("skipped")),
-        "unsupported_claims": fact_result["unsupported_claims"],
-        "conflicts": conflicts,
+        "no_knowledge": no_knowledge,
+        "hallucination_score": 0.0 if no_knowledge else fact_result["hallucination_score"],
+        "fact_check_passed": True if no_knowledge else fact_result["passed"],
+        "fact_check_skipped": bool(fact_result.get("skipped")) or no_knowledge,
+        "unsupported_claims": [] if no_knowledge else fact_result["unsupported_claims"],
+        "conflicts": [] if no_knowledge else conflicts,
         "web_results": web_results,
         "current_step": "completed",
         "retry_count": 0,
         "max_retries": max_retries,
         "need_human_review": check_confidence(graded),
         "errors": [],
+        "mode": actual_mode,
         "history": [
             f"Query type: {analyze_result.get('question_type', 'unknown')}",
             f"Retrieved {len(docs)} docs",

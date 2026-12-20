@@ -79,7 +79,7 @@ from src.config import (
     PACKAGE_VERSION,
     CAPABILITY_VERSION,
     VECTOR_DB,
-    RETRIEVAL_MODE,
+    get_retrieval_mode,
 )
 from src.graph import query as rag_query, get_indexer, _indexers
 from src.security import (
@@ -1453,7 +1453,7 @@ def _answer_payload(
         "conflicts": state.get("conflicts") or [],
         "history": state.get("history") or [],
         "stages": stages or [],
-        "mode": str(state.get("mode") or RETRIEVAL_MODE),
+        "mode": str(state.get("mode") or get_retrieval_mode()),
         "no_knowledge": bool(state.get("no_knowledge")),
         "used_mock_web": bool(state.get("used_mock_web")),
         "warnings": warnings or [],
@@ -1555,7 +1555,7 @@ def query_endpoint(req: QueryRequest, request: Request, request_id: str = Depend
         },
     )
 
-    _persist_history(question, result, str(result.get("mode") or RETRIEVAL_MODE), request_id)
+    _persist_history(question, result, str(result.get("mode") or get_retrieval_mode()), request_id)
 
     return QueryResponse(
         question=question,
@@ -1566,7 +1566,7 @@ def query_endpoint(req: QueryRequest, request: Request, request_id: str = Depend
         relevant_count=int(result.get("relevant_count") or 0),
         conflicts=result.get("conflicts") or [],
         history=result.get("history") or [],
-        mode=str(result.get("mode") or RETRIEVAL_MODE),
+        mode=str(result.get("mode") or get_retrieval_mode()),
         no_knowledge=bool(result.get("no_knowledge")),
         used_mock_web=bool(result.get("used_mock_web")),
         request_id=request_id,
@@ -1653,6 +1653,9 @@ def query_stream(req: QueryRequest, request: Request, user: str = Depends(requir
             audit_log("query_stream_ok", request_id=payload["request_id"], client=client,
                       detail={"no_knowledge": payload["no_knowledge"],
                               "hallucination_score": payload["hallucination_score"]})
+        except GeneratorExit:
+            logger.info("Stream client disconnected early")
+            return
         except Exception as e:
             REQUEST_COUNT["errors"] += 1
             logger.exception("Stream query failed")
