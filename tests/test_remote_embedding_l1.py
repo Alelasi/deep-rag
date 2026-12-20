@@ -42,7 +42,10 @@ def test_remote_embedding_client_encode_and_normalize(monkeypatch):
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     client = mc._RemoteEmbeddingClient(
-        "BAAI/bge-m3", "https://api.siliconflow.cn/v1/", "sk-demo", batch_size=2
+        "BAAI/bge-m3",
+        "https://api.siliconflow.cn/v1/embeddings",
+        "sk-demo",
+        batch_size=2,
     )
     vecs = client.encode(["a", "b"], normalize_embeddings=True).tolist()
     assert captured["url"] == "https://api.siliconflow.cn/v1/embeddings"
@@ -51,6 +54,31 @@ def test_remote_embedding_client_encode_and_normalize(monkeypatch):
     assert captured["body"]["model"] == "BAAI/bge-m3"
     assert vecs[0] == pytest.approx([0.6, 0.8])
     assert vecs[1] == pytest.approx([0.0, 1.0])
+
+
+def test_remote_embedding_client_http_error_includes_body(monkeypatch):
+    import io
+    import urllib.error
+
+    from src.ui import model_cache as mc
+
+    def fake_urlopen(req, timeout=30):
+        raise urllib.error.HTTPError(
+            req.full_url,
+            404,
+            "Not Found",
+            hdrs=None,
+            fp=io.BytesIO(b'{"errors":[{"message":"Model not found: baai/bge-m3"}]}'),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    client = mc._RemoteEmbeddingClient(
+        "baai/bge-m3",
+        "https://api.cloudflare.com/client/v4/accounts/abc/ai/v1",
+        "tok",
+    )
+    with pytest.raises(RuntimeError, match="Model not found: baai/bge-m3"):
+        client.encode(["hi"])
 
 
 def test_get_embedding_model_api_mode_and_missing_key(monkeypatch):

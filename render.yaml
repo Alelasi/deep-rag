@@ -40,9 +40,9 @@ services:
       - key: EMBEDDING_DIM
         value: "1024"
       - key: EMBEDDING_API_BASE
-        value: https://openrouter.ai/api/v1
+        sync: false
       - key: EMBEDDING_MODEL
-        value: baai/bge-m3
+        value: "@cf/baai/bge-m3"
       - key: EMBEDDING_API_KEY
         sync: false
       - key: QDRANT_MODE

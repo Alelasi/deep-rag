@@ -38,7 +38,11 @@ class _RemoteEmbeddingClient:
         batch_size: int = 32,
     ) -> None:
         self.model_name = model_name
-        self.api_base = api_base.rstrip("/")
+        base = api_base.rstrip("/")
+        # 防呆：用户若误填了含 /embeddings 结尾的完整端点，自动裁掉避免拼出 /embeddings/embeddings
+        if base.lower().endswith("/embeddings"):
+            base = base[: -len("/embeddings")].rstrip("/")
+        self.api_base = base
         self.api_key = api_key
         self.timeout = timeout
         self.batch_size = max(1, batch_size)
@@ -51,6 +55,8 @@ class _RemoteEmbeddingClient:
         **_kwargs,
     ):
         """按 batch 调用远程 `/embeddings`；返回支持 `.tolist()` 的二维向量列表。"""
+        import urllib.error
+
         items = [str(t) for t in texts]
         if not items:
             return _VectorArray([])
@@ -69,8 +75,18 @@ class _RemoteEmbeddingClient:
             req = urllib.request.Request(
                 url, data=payload, headers=headers, method="POST"
             )
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                body = ""
+                try:
+                    body = e.read().decode("utf-8", errors="replace")[:240]
+                except Exception:
+                    pass
+                raise RuntimeError(
+                    f"远程 Embedding 请求失败 HTTP {e.code}（model={self.model_name}, url={url}）：{body}"
+                ) from e
             rows = sorted(data["data"], key=lambda x: x.get("index", 0))
             for r in rows:
                 vec = [float(x) for x in r["embedding"]]
