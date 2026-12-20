@@ -1789,15 +1789,48 @@ def import_legacy_history(request_id: str = Depends(require_access)):
 
 @app.get("/collections/all")
 def collections_all(request_id: str = Depends(require_access)):
-    """列出全部集合与点数。只读，只走 Qdrant，失败降级不报 500。"""
-    try:
-        from src.retrieval.qdrant_retriever import list_collection_stats
+    """列出全部集合与点数。只读，只走 Qdrant，失败降级不报 500。
 
+    一并返回 `default_collection` 与 `embedding_dim`，让前端首次打开或旧缓存失效时
+    自动选中维度匹配的可用集合（无需新用户手动切换）。
+    """
+    try:
+        from src.config import QDRANT_COLLECTION
+        from src.retrieval.qdrant_retriever import _resolve_vector_size, list_collection_stats
+
+        target_dim = int(_resolve_vector_size())
         items = list_collection_stats()
-        # 有内容的排前面；空集合（e2e_test 这类跑测残留）沉底，免得挡住主库
-        items.sort(key=lambda i: (-int(i.get("points") or 0), str(i.get("name") or "")))
+        # 有内容的排前面；维度匹配当前 embedding 的集合优先，避免默认落到错维旧库
+        default_col = (QDRANT_COLLECTION or "").strip()
+        for it in items:
+            it_dim = it.get("dim")
+            it["compatible"] = (it_dim is None) or (int(it_dim) == target_dim)
+
+        items.sort(
+            key=lambda i: (
+                0 if (int(i.get("points") or 0) > 0 and i.get("compatible")) else 1,
+                0 if i.get("name") == default_col else 1,
+                -int(i.get("points") or 0),
+                str(i.get("name") or ""),
+            )
+        )
+        picked = default_col
+        compat_nonempty = [
+            i["name"] for i in items if int(i.get("points") or 0) > 0 and i.get("compatible")
+        ]
+        if compat_nonempty and picked not in compat_nonempty:
+            picked = compat_nonempty[0]
+        elif not picked and items:
+            picked = items[0]["name"]
+
         total = sum(int(i.get("points") or 0) for i in items if int(i.get("points") or 0) > 0)
-        return {"degraded": False, "collections": items, "total_points": total}
+        return {
+            "degraded": False,
+            "collections": items,
+            "total_points": total,
+            "default_collection": picked,
+            "embedding_dim": target_dim,
+        }
     except Exception as e:
         logger.info("集合列表降级（向量库未就绪）: %s", e)
         return {

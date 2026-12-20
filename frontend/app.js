@@ -8,14 +8,14 @@ const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const LS = {
   key: "deeprag.apiKey",
   theme: "deeprag.theme",
-  coll: "deeprag.collection.v2",
+  coll: "deeprag.collection.v3",
   profile: "deeprag.profile",
 };
 
 const state = {
   apiKey: localStorage.getItem(LS.key) || "",
   theme: localStorage.getItem(LS.theme) || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"),
-  collection: localStorage.getItem(LS.coll) || "multidisc_kb",
+  collection: localStorage.getItem(LS.coll) || "",
   profile: localStorage.getItem(LS.profile) || "balanced",
   streaming: true,
   memory: false,
@@ -272,14 +272,28 @@ async function refreshStatus() {
     } else {
       setPill("#pill-db", "ok", `${state.collections.length} 集合`);
       $("#pill-db-val").textContent = `${state.collections.length} 集合 · ${num(total)} 向量`;
-      const names = state.collections.map((x) => x.name);
-      if (names.length && !names.includes(state.collection)) {
-        const biggest = [...state.collections].sort((a, b) => (b.points || 0) - (a.points || 0))[0];
-        state.collection = biggest.name;
-        localStorage.setItem(LS.coll, state.collection);
+      const pickedObj = state.collections.find((x) => x.name === state.collection);
+      const isBadPick = !pickedObj || pickedObj.compatible === false || Number(pickedObj.points || 0) <= 0;
+      if (state.collections.length && isBadPick) {
+        const preferred = c.default_collection
+          && state.collections.find((x) => x.name === c.default_collection && x.compatible !== false);
+        const compatBest = [...state.collections]
+          .filter((x) => x.compatible !== false && Number(x.points || 0) > 0)
+          .sort((a, b) => (b.points || 0) - (a.points || 0))[0];
+        const fallback = [...state.collections].sort((a, b) => (b.points || 0) - (a.points || 0))[0];
+        const chosen = preferred || compatBest || fallback;
+        if (chosen) {
+          state.collection = chosen.name;
+          localStorage.setItem(LS.coll, state.collection);
+        }
       }
       $("#side-coll").textContent = state.collection;
-      $("#side-points").textContent = num(total);
+      const curCol = state.collections.find((x) => x.name === state.collection);
+      $("#side-points").textContent = num(curCol ? curCol.points : total);
+      const upColl = $("#upload-coll");
+      const ixColl = $("#index-coll");
+      if (upColl && (!upColl.value || upColl.value === "general_kb") && state.collection) upColl.value = state.collection;
+      if (ixColl && (!ixColl.value || ixColl.value === "general_kb") && state.collection) ixColl.value = state.collection;
       $("#vec-summary").textContent = `${state.collections.length} 个集合 · 共 ${num(total)} 个向量`;
       syncCollectionSelect();
     }
@@ -303,9 +317,11 @@ function syncCollectionSelect() {
     sel.innerHTML = `<option value="${esc(state.collection)}">${esc(state.collection)}</option>`;
     return;
   }
-  sel.innerHTML = cols.map((c) =>
-    `<option value="${esc(c.name)}">${esc(c.name)} (${num(c.points)})</option>`
-  ).join("");
+  sel.innerHTML = cols.map((c) => {
+    const incompat = c.compatible === false ? " · 维度不兼容" : "";
+    const dimTag = c.dim ? ` · ${c.dim}d` : "";
+    return `<option value="${esc(c.name)}">${esc(c.name)} (${num(c.points)}${dimTag}${incompat})</option>`;
+  }).join("");
   if (cols.some((c) => c.name === state.collection)) sel.value = state.collection;
 }
 
@@ -1309,6 +1325,8 @@ function wire() {
       state.collection = qaColl.value;
       localStorage.setItem(LS.coll, state.collection);
       $("#side-coll").textContent = state.collection;
+      const curCol = (state.collections || []).find((x) => x.name === state.collection);
+      if (curCol) $("#side-points").textContent = num(curCol.points);
       toast(`已切换到知识库：${state.collection}`);
     };
   }

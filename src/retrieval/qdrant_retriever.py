@@ -197,13 +197,23 @@ def get_qdrant_retriever(collection_name: str = DEFAULT_COLLECTION) -> QdrantRet
 
 
 def list_collection_stats() -> List[Dict]:
-    """列出中心库全部 collection 及点数（验收用）。"""
+    """列出中心库全部 collection 及点数与向量维度（验收与前端自动选库用）。"""
     client = get_qdrant_client()
     out = []
     for c in client.get_collections().collections:
+        dim = None
         try:
-            n = client.get_collection(c.name).points_count or 0
+            info = client.get_collection(c.name)
+            n = info.points_count or 0
+            vc = getattr(getattr(info.config, "params", None), "vectors", None)
+            if vc is not None:
+                dim = getattr(vc, "size", None)
+                if dim is None and isinstance(vc, dict) and vc:
+                    dim = getattr(next(iter(vc.values())), "size", None)
         except Exception:
             n = -1
-        out.append({"name": c.name, "points": int(n)})
+        row = {"name": c.name, "points": int(n)}
+        if dim is not None:
+            row["dim"] = int(dim)
+        out.append(row)
     return out

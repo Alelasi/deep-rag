@@ -87,12 +87,39 @@ def test_remote_embedding_client_strips_angle_brackets_and_suffix(monkeypatch):
     cli = mc._RemoteEmbeddingClient(
         "@cf/baai/bge-m3",
         "https://api.cloudflare.com/client/v4/accounts/<7a542bd6601604dbfa6a46d8fa812fac>/ai/v1/embeddings",
-        "tok",
+        " <tok-demo> ",
     )
     assert (
         cli.api_base
         == "https://api.cloudflare.com/client/v4/accounts/7a542bd6601604dbfa6a46d8fa812fac/ai/v1"
     )
+    assert cli.api_key == "tok-demo"
+
+
+def test_collections_all_picks_compatible_default_collection(monkeypatch):
+    from scripts import api as api_mod
+    from src import config as cfg
+    from src.retrieval import qdrant_retriever as qr
+
+    monkeypatch.setenv("EMBEDDING_DIM", "1024")
+    monkeypatch.setattr(cfg, "QDRANT_COLLECTION", "general_kb")
+    monkeypatch.setattr(
+        qr,
+        "list_collection_stats",
+        lambda: [
+            {"name": "general_kb", "points": 6146, "dim": 768},
+            {"name": "general_kb_m3", "points": 6146, "dim": 1024},
+            {"name": "proj_work", "points": 0, "dim": 768},
+        ],
+    )
+    data = api_mod.collections_all(request_id="local")
+    assert data["degraded"] is False
+    assert data["embedding_dim"] == 1024
+    assert data["default_collection"] == "general_kb_m3"
+    assert data["collections"][0]["name"] == "general_kb_m3"
+    assert data["collections"][0]["compatible"] is True
+    by_name = {c["name"]: c for c in data["collections"]}
+    assert by_name["general_kb"]["compatible"] is False
 
 
 def test_get_embedding_model_api_mode_and_missing_key(monkeypatch):

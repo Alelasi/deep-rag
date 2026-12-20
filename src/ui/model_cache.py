@@ -46,7 +46,8 @@ class _RemoteEmbeddingClient:
         if base.lower().endswith("/embeddings"):
             base = base[: -len("/embeddings")].rstrip("/")
         self.api_base = base
-        self.api_key = api_key
+        # 防呆：清理粘贴密钥时偶尔带上的空白、引号或尖括号
+        self.api_key = (api_key or "").strip().strip('"').strip("'").strip("<>").strip()
         self.timeout = timeout
         self.batch_size = max(1, batch_size)
 
