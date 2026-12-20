@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 from typing import Dict, List, Optional
 
 from qdrant_client.models import Distance, NearestQuery, PointStruct, VectorParams
@@ -17,8 +18,35 @@ from src.retrieval.qdrant_client_factory import get_qdrant_client
 
 log = logging.getLogger(__name__)
 
-# 与 bge-base-zh-v1.5 一致
-VECTOR_SIZE = 768
+
+def _resolve_vector_size() -> int:
+    """解析新建 Qdrant 集合的向量维度。
+
+    优先读取环境变量 `EMBEDDING_DIM`（显式整数覆盖）；
+    否则查 `src.config.EMBEDDING_DIM_MAP`；查不到时兜底 768。
+    注意：仅用于创建不存在的新集合，不会修改既有集合的维度。
+    """
+    raw = os.getenv("EMBEDDING_DIM", "").strip()
+    if raw:
+        try:
+            dim = int(raw)
+            if dim > 0:
+                return dim
+        except ValueError:
+            log.warning("[Qdrant] 非法 EMBEDDING_DIM=%r，回退按模型名查表", raw)
+    try:
+        from src.config import EMBEDDING_DIM_MAP, EMBEDDING_MODEL
+
+        dim = EMBEDDING_DIM_MAP.get(EMBEDDING_MODEL)
+        if dim:
+            return int(dim)
+    except Exception:
+        pass
+    return 768
+
+
+# 模块导入期默认值（兼容既有单测与脚本对 VECTOR_SIZE 的直接引用）
+VECTOR_SIZE = _resolve_vector_size()
 
 # qdrant-client 是否可用（测试与降级逻辑用）
 try:
@@ -52,14 +80,17 @@ class QdrantRetriever:
         self._ensure_collection()
 
     def _ensure_collection(self) -> None:
-        """集合不存在则创建（768 维 cosine）。"""
+        """集合不存在则按当前 EMBEDDING_DIM / 模型维度创建 cosine 集合。"""
         names = [c.name for c in self.client.get_collections().collections]
         if self.collection_name not in names:
+            dim = _resolve_vector_size()
             self.client.create_collection(
                 collection_name=self.collection_name,
-                vectors_config=VectorParams(size=VECTOR_SIZE, distance=Distance.COSINE),
+                vectors_config=VectorParams(size=dim, distance=Distance.COSINE),
             )
-            log.info("[Qdrant] Created collection: %s", self.collection_name)
+            log.info(
+                "[Qdrant] Created collection: %s (dim=%s)", self.collection_name, dim
+            )
 
     def add_documents(
         self,

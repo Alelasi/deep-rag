@@ -209,6 +209,8 @@ EMBEDDING_DIM_MAP: Dict[str, int] = {
     "BAAI/bge-base-zh-v1.5": 768,
     "BAAI/bge-large-zh-v1.5": 1024,
     "BAAI/bge-m3": 1024,
+    "baai/bge-m3": 1024,
+    "@cf/baai/bge-m3": 1024,
     "netease-youdao/bce-embedding-base_v1": 768,
     "all-MiniLM-L6-v2": 384,
 }

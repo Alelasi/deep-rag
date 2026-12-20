@@ -23,7 +23,11 @@ class _VectorArray(list):
 
 
 class _RemoteEmbeddingClient:
-    """OpenAI 兼容 `/embeddings` 远程客户端（纯标准库，零 torch/sentence-transformers 开销）。"""
+    """OpenAI 兼容 `/embeddings` 远程客户端（纯标准库，零 torch/sentence-transformers 开销）。
+
+    支持 SiliconFlow / Cloudflare Workers AI（`.../ai/v1`）/ OpenRouter 等标准兼容端点；
+    自动带上 User-Agent 规避部分 Cloudflare WAF 对默认 Python-urllib UA 的 1010 拦截。
+    """
 
     def __init__(
         self,
@@ -55,6 +59,7 @@ class _RemoteEmbeddingClient:
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
+            "User-Agent": "DeepRAG/0.2.9",
         }
         for i in range(0, len(items), self.batch_size):
             batch = items[i : i + self.batch_size]
@@ -88,24 +93,42 @@ def _is_remote_embedding() -> bool:
     return os.getenv("EMBEDDING_PROVIDER", "local").strip().lower() == "api"
 
 
+def _resolve_remote_embedding_config(model_name: str) -> tuple[str, str, str]:
+    """按环境变量解析远程 embedding 的 (model, api_base, api_key)。
+
+    Key 回落按端点域名隔离，避免把 SiliconFlow 的 Key 误发到 OpenRouter 或 Cloudflare。
+    """
+    api_base = (
+        os.getenv("EMBEDDING_API_BASE", "").strip() or "https://api.siliconflow.cn/v1"
+    )
+    base_lower = api_base.lower()
+    api_key = os.getenv("EMBEDDING_API_KEY", "").strip()
+    if not api_key:
+        if "openrouter.ai" in base_lower:
+            api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+        elif "cloudflare.com" in base_lower:
+            api_key = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
+        elif "api.openai.com" in base_lower:
+            api_key = os.getenv("OPENAI_API_KEY", "").strip()
+        else:
+            api_key = (
+                os.getenv("SILICONFLOW_API_KEY", "").strip()
+                or os.getenv("OPENAI_API_KEY", "").strip()
+            )
+    if not api_key:
+        raise RuntimeError(
+            "EMBEDDING_PROVIDER=api 需要设置 EMBEDDING_API_KEY（或与 EMBEDDING_API_BASE "
+            "匹配的 SILICONFLOW_API_KEY / OPENROUTER_API_KEY / CLOUDFLARE_API_TOKEN）"
+        )
+    remote_model = os.getenv("EMBEDDING_MODEL", "").strip() or model_name
+    return remote_model, api_base, api_key
+
+
 @functools.lru_cache(maxsize=4)
 def get_embedding_model(model_name: str, device: str):
     """全局缓存 Embedding 客户端（默认本地 SentenceTransformer，可选远程 API 降内存）。"""
     if _is_remote_embedding():
-        api_base = (
-            os.getenv("EMBEDDING_API_BASE", "").strip()
-            or "https://api.siliconflow.cn/v1"
-        )
-        api_key = (
-            os.getenv("EMBEDDING_API_KEY", "").strip()
-            or os.getenv("SILICONFLOW_API_KEY", "").strip()
-            or os.getenv("OPENAI_API_KEY", "").strip()
-        )
-        if not api_key:
-            raise RuntimeError(
-                "EMBEDDING_PROVIDER=api 需要设置 EMBEDDING_API_KEY 或 SILICONFLOW_API_KEY"
-            )
-        remote_model = os.getenv("EMBEDDING_MODEL", "").strip() or model_name
+        remote_model, api_base, api_key = _resolve_remote_embedding_config(model_name)
         return _RemoteEmbeddingClient(remote_model, api_base, api_key)
 
     from sentence_transformers import SentenceTransformer
