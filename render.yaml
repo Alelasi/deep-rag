@@ -52,7 +52,7 @@ services:
       - key: QDRANT_CLOUD_KEY
         sync: false
       - key: QDRANT_COLLECTION
-        value: general_kb_m3
+        value: multidisc_lite_m3
       - key: VECTOR_DB
         value: qdrant
       - key: ENABLE_RERANKER
