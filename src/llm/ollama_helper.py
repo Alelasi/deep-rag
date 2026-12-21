@@ -81,7 +81,8 @@ def ollama_chat(
         method="POST",
     )
 
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    # 固定本机 Ollama 地址 http://localhost:11434
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
         data = _json.loads(resp.read())
 
     msg = data.get("message", {})

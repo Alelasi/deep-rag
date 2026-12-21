@@ -258,7 +258,7 @@ class RuntimeFailoverLLM:
 
 
 def build_failover_llm(
-    chain: List[Tuple[str, Callable[[], Any]]]
+    chain: List[Tuple[str, Callable[[], Any]]],
 ) -> RuntimeFailoverLLM:
     """构造运行时故障转移 LLM（保留独立性，方便单测）。"""
     return RuntimeFailoverLLM(chain)

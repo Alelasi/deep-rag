@@ -712,7 +712,7 @@ def run_stdio():
 # ============================================================
 
 
-def run_streamable_http(host: str = "0.0.0.0", port: int = 8080):
+def run_streamable_http(host: str = "127.0.0.1", port: int = 8080):
     """以Streamable HTTP模式运行MCP Server
 
     2025-03-26规范：单端点/mcp，支持普通JSON响应和SSE流式响应。
@@ -884,7 +884,7 @@ if __name__ == "__main__":
         default="stdio",
         help="传输方式: stdio(本地) 或 http(Streamable HTTP远程)",
     )
-    parser.add_argument("--host", default="0.0.0.0", help="HTTP模式监听地址")
+    parser.add_argument("--host", default="127.0.0.1", help="HTTP模式监听地址")
     parser.add_argument("--port", type=int, default=8080, help="HTTP模式监听端口")
 
     args = parser.parse_args()

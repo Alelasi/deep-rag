@@ -551,7 +551,7 @@ function newTurn(question) {
       applyProgress(turn, pg.pct, `${pg.msg}（云端免费模型高峰期可能排队，可点右侧停止）`);
     }
   }, 250);
-  turn.scrollIntoView({ block: "end", behavior: "smooth" });
+  stickToBottom();
   return turn;
 }
 
@@ -684,8 +684,13 @@ function finishTurn(turn, payload, record = true) {
   extra.innerHTML = credibilityBanner(payload, cites) + renderCitations(cites) + renderTrace(payload.history, payload.conflicts);
   loadSuggestions();
   if (record) rememberTurn(turn, payload, stages);
-  // markdown 重排后高度会变，贴着底部时补一次对齐
-  if (state.stick) stickToBottom();
+  // markdown 重排后高度会变，贴着底部时补一次对齐（含下一帧排版结算）
+  if (state.stick) {
+    stickToBottom();
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => { if (state.stick) stickToBottom(); });
+    }
+  }
 }
 
 function failTurn(turn, msg) {
@@ -952,7 +957,12 @@ function chatScroller() {
 
 function stickToBottom() {
   const sc = chatScroller();
-  sc.scrollTop = sc.scrollHeight;
+  if (!sc) return;
+  if (typeof sc.scrollTo === "function") {
+    sc.scrollTo({ top: sc.scrollHeight, behavior: "instant" });
+  } else {
+    sc.scrollTop = sc.scrollHeight;
+  }
 }
 
 function trackStick() {

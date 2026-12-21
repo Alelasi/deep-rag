@@ -304,18 +304,18 @@ select { cursor: pointer; }
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 6px 4px 4px;
+  padding: 6px 4px 16px;
+  scroll-padding-bottom: 16px;
   display: flex;
   flex-direction: column;
   gap: 22px;
-  scroll-behavior: smooth;
 }
 
 .empty { margin: auto; text-align: center; color: var(--faint); }
 .empty-title { margin: 0 0 4px; font-size: 14px; color: var(--muted); }
 .empty-sub { margin: 0; font-size: 12.5px; }
 
-.turn { display: flex; flex-direction: column; gap: 10px; max-width: 860px; width: 100%; margin: 0 auto; }
+.turn { display: flex; flex-direction: column; gap: 10px; max-width: 860px; width: 100%; min-width: 0; margin: 0 auto; }
 
 .ask {
   align-self: flex-end;
@@ -328,7 +328,7 @@ select { cursor: pointer; }
   word-break: break-word;
 }
 
-.reply { align-self: stretch; }
+.reply { align-self: stretch; min-width: 0; }
 .reply-head {
   display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
   margin-bottom: 8px;
@@ -336,7 +336,7 @@ select { cursor: pointer; }
 }
 .reply-head .st { white-space: nowrap; flex-shrink: 0; }
 .reply-head .live { min-width: 0; overflow-wrap: anywhere; }
-.reply-body { word-break: break-word; font-size: 15px; line-height: 1.65; }
+.reply-body { min-width: 0; word-break: break-word; overflow-wrap: anywhere; font-size: 15px; line-height: 1.65; }
 .reply-body.streaming, .md.streaming { white-space: pre-wrap; word-break: break-word; }
 .reply-body h3, .md h3 { margin: 12px 0 4px; font-size: 14.5px; color: var(--ink); }
 .reply-body h4, .md h4 { margin: 10px 0 4px; font-size: 13.5px; color: var(--muted); }
@@ -594,7 +594,7 @@ select { cursor: pointer; }
   .app {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto minmax(0, 1fr);
-    padding: 10px;
+    padding: 10px 10px calc(14px + env(safe-area-inset-bottom, 0px));
     gap: 10px;
   }
   .topbar { flex-wrap: wrap; padding: 10px 12px; gap: 8px; height: auto; }
@@ -610,9 +610,11 @@ select { cursor: pointer; }
   .nav { flex-direction: row; overflow-x: auto; padding: 6px; }
   .navitem { flex: 0 0 auto; white-space: nowrap; padding: 7px 10px; }
   .side-card, .side-note { display: none; }
-  .chat { max-height: calc(100vh - 300px); }
+  /* 手机端由整页统一滚动，避免内层定高容器与整页双重滚动导致末行被半截裁切 */
+  .chat { max-height: none; overflow: visible; padding-bottom: 16px; }
   .ask { max-width: 92%; }
   .composer { padding: 8px; }
+  .composer textarea { min-height: 48px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

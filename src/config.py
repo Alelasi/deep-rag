@@ -613,7 +613,8 @@ def _resolve_backend(backend: str) -> str:
         import urllib.request
 
         req = urllib.request.Request("http://localhost:11434/api/tags", method="GET")
-        with urllib.request.urlopen(req, timeout=1) as resp:
+        # 固定本机 Ollama 探测地址 http://localhost:11434
+        with urllib.request.urlopen(req, timeout=1) as resp:  # nosec B310
             return "ollama" if resp.status == 200 else "none"
     except Exception:
         return "none"
@@ -873,12 +874,16 @@ def get_llm_with_fallback(temperature: float = None):
 
     primary = _resolve_backend(LLM_BACKEND.lower())
 
-    from langchain_openai import ChatOpenAI
+    try:
+        from langchain_openai import ChatOpenAI
+    except ImportError as exc:
+        _cfg_log.warning("[LLM] 缺少 langchain_openai，跳过 OpenAI 兼容降级链: %s", exc)
+        ChatOpenAI = None
 
     # 有序候选：(name, enabled, factory)
     # 2026-12-10 实测 Cerebras 402、SiliconFlow 402、Groq 401，三条路径已失效，摘除。
     chain = []
-    if ZHIPU_API_KEY and primary != "zhipu":
+    if ChatOpenAI is not None and ZHIPU_API_KEY and primary != "zhipu":
         chain.append(
             (
                 "zhipu",
@@ -890,7 +895,7 @@ def get_llm_with_fallback(temperature: float = None):
                 ),
             )
         )
-    if OPENROUTER_API_KEY and primary != "openrouter":
+    if ChatOpenAI is not None and OPENROUTER_API_KEY and primary != "openrouter":
         chain.append(
             (
                 "openrouter",

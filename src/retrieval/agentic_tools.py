@@ -187,7 +187,8 @@ class GraphSearchTool(RetrievalTool):
 
         try:
             with open(graph_path, "rb") as f:
-                self.graph = pickle.load(f)
+                # 仅反序列化本进程落盘的受信任本地图谱缓存
+                self.graph = pickle.load(f)  # nosec B301
         except (FileNotFoundError, EOFError):
             import networkx as nx
 

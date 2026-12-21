@@ -232,7 +232,8 @@ class BM25Retriever:
         """
         try:
             with open(filepath, "rb") as f:
-                data = pickle.load(f)
+                # 仅反序列化本进程落盘的受信任本地 BM25 索引
+                data = pickle.load(f)  # nosec B301
             self.documents = data.get("documents", [])
             self.stopwords = data.get("stopwords", DEFAULT_STOPWORDS.copy())
             self._build_index()

@@ -691,6 +691,10 @@ def _http_get(url: str, timeout: float = 12.0) -> bytes:
     返回 bytes 而不是 str：交给调用方按各源的编码自行解码（RSS 里有 GBK 也有 UTF-8）。
     注意本函数**不吞异常**，网络失败会抛出，由调用方决定是记日志还是中断级联。
     """
+    from urllib.parse import urlparse
+
+    if urlparse(url).scheme not in ("http", "https"):
+        raise ValueError(f"Unsupported URL scheme: {url}")
     if REQUESTS_AVAILABLE:
         r = requests.get(
             url,
@@ -705,7 +709,8 @@ def _http_get(url: str, timeout: float = 12.0) -> bytes:
         url,
         headers={"User-Agent": _UA, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"},
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    # 上方已校验 URL scheme 仅允许 http/https
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
         return resp.read()
 
 

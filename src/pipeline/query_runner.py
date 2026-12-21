@@ -42,8 +42,6 @@ try:
 except Exception:
     pass
 
-import tempfile  # noqa: E402
-
 
 def _load_env():
     """把项目根目录 .env 里的键值对读进环境变量（极简实现，不依赖 python-dotenv）。

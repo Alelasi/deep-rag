@@ -31,12 +31,16 @@ if USE_LLM_PIPELINE_NODES:
 
     _PIPELINE_NODE_MODE = "llm"
 else:
-    from src.agents.conflict_resolver import (
+    from src.agents.conflict_resolver import (  # noqa: F401
         resolve_conflicts_offline as resolve_conflicts,
     )
-    from src.agents.doc_grader import grade_documents_offline as grade_documents
-    from src.agents.fact_checker import check_facts_offline as check_facts
-    from src.agents.query_analyzer import analyze_query_offline as analyze_query
+    from src.agents.doc_grader import (  # noqa: F401
+        grade_documents_offline as grade_documents,
+    )
+    from src.agents.fact_checker import check_facts_offline as check_facts  # noqa: F401
+    from src.agents.query_analyzer import (  # noqa: F401
+        analyze_query_offline as analyze_query,
+    )
 
     _PIPELINE_NODE_MODE = "offline"
 

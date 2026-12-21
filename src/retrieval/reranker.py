@@ -183,6 +183,11 @@ class Reranker:
             }
         ).encode("utf-8")
 
+        from urllib.parse import urlparse
+
+        if urlparse(self.api_url).scheme not in ("http", "https"):
+            raise ValueError(f"Unsupported rerank API URL scheme: {self.api_url}")
+
         req = urllib.request.Request(
             self.api_url,
             data=payload,
@@ -193,7 +198,8 @@ class Reranker:
             method="POST",
         )
 
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        # 上方已校验 API URL scheme 仅允许 http/https
+        with urllib.request.urlopen(req, timeout=10) as resp:  # nosec B310
             data = json.loads(resp.read())
 
         results = []

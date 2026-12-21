@@ -43,11 +43,16 @@ def _fetch_ids(backend: str) -> List[str]:
     import urllib.request
 
     def _get(url: str, key: str = "") -> List[str]:
+        from urllib.parse import urlparse
+
+        if urlparse(url).scheme not in ("http", "https"):
+            raise ValueError(f"Unsupported URL scheme: {url}")
         headers = {"User-Agent": "deep-rag-model-catalog/1.0"}
         if key:
             headers["Authorization"] = "Bearer " + key
         req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=25) as r:
+        # 上方已校验 URL scheme 仅允许 http/https
+        with urllib.request.urlopen(req, timeout=25) as r:  # nosec B310
             data = _json.load(r)
         if isinstance(data, dict) and "data" in data:
             return [str(m.get("id") or "") for m in data["data"]]

@@ -11,6 +11,7 @@
 import functools
 import json
 import os
+import urllib.error
 import urllib.request
 from typing import List, Sequence
 
@@ -59,13 +60,15 @@ class _RemoteEmbeddingClient:
         **_kwargs,
     ):
         """按 batch 调用远程 `/embeddings`；返回支持 `.tolist()` 的二维向量列表。"""
-        import urllib.error
-
         items = [str(t) for t in texts]
         if not items:
             return _VectorArray([])
         out: List[List[float]] = []
+        from urllib.parse import urlparse
+
         url = f"{self.api_base}/embeddings"
+        if urlparse(url).scheme not in ("http", "https"):
+            raise ValueError(f"Unsupported embedding API URL scheme: {url}")
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
@@ -80,7 +83,10 @@ class _RemoteEmbeddingClient:
                 url, data=payload, headers=headers, method="POST"
             )
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                # 上方已校验 embedding URL scheme 仅允许 http/https
+                with urllib.request.urlopen(
+                    req, timeout=self.timeout
+                ) as resp:  # nosec B310
                     data = json.loads(resp.read().decode("utf-8"))
             except urllib.error.HTTPError as e:
                 body = ""

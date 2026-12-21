@@ -295,12 +295,13 @@ def _load_disk_pickle(base_path: Path) -> Optional[Any]:
                 continue
             with open(cand, "rb") as f:
                 with _zstd.ZstdDecompressor().stream_reader(f) as reader:
-                    return pickle.load(reader)
+                    # 仅反序列化本进程落盘的受信任本地缓存
+                    return pickle.load(reader)  # nosec B301
         if cand.name.endswith(".pkl.gz"):
             with gzip.open(cand, "rb") as f:
-                return pickle.load(f)
+                return pickle.load(f)  # nosec B301
         with open(cand, "rb") as f:
-            return pickle.load(f)
+            return pickle.load(f)  # nosec B301
     return None
 
 
