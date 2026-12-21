@@ -1,6 +1,6 @@
 """LangGraph 状态定义 — 7层Pipeline的数据流"""
 
-from typing import Literal, Optional, TypedDict
+from typing import Literal, TypedDict
 
 
 class Document(TypedDict):

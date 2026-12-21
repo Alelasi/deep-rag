@@ -13,12 +13,12 @@ import json
 import os
 import sys
 from collections import defaultdict
-from typing import Dict, List, Tuple
+from typing import Dict, List
 
 # 添加项目根目录到路径
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../.."))
 
-from src.intent.intent_classifier_v2 import IntentClassifier, IntentL1, IntentL2
+from src.intent.intent_classifier_v2 import IntentClassifier
 
 try:
     from src.logging_config import get_logger

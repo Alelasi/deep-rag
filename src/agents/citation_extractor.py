@@ -130,6 +130,16 @@ _SNIPPET_TOKEN_RE = re.compile(r"[一-鿿]{2,}|[A-Za-z0-9_.-]+")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？.!?\n])\s*")
 
 
+def _to_simp(text: str) -> str:
+    """将文本转为简体用于匹配评分（保留原文输出；未装 zhconv 时静默回退原文）。"""
+    try:
+        import zhconv
+
+        return zhconv.convert(text, "zh-cn")
+    except Exception:
+        return text
+
+
 def locate_best_snippet(
     claim: str,
     doc_text: str,
@@ -144,7 +154,8 @@ def locate_best_snippet(
         clip = text[:max_chars]
         return clip, 0, len(clip), 0.0
 
-    claim_tokens = set(_SNIPPET_TOKEN_RE.findall(claim_clean.lower()))
+    claim_simp = _to_simp(claim_clean)
+    claim_tokens = set(_SNIPPET_TOKEN_RE.findall(claim_simp.lower()))
     best_score = -1.0
     best_span = (0, min(len(text), max_chars))
     cursor = 0
@@ -159,14 +170,15 @@ def locate_best_snippet(
         seg_s = seg.strip()
         if len(seg_s) < 4:
             continue
-        seg_tokens = set(_SNIPPET_TOKEN_RE.findall(seg_s.lower()))
+        seg_simp = _to_simp(seg_s)
+        seg_tokens = set(_SNIPPET_TOKEN_RE.findall(seg_simp.lower()))
         overlap = (
             (len(claim_tokens & seg_tokens) / len(claim_tokens))
             if claim_tokens
             else 0.0
         )
         seq_ratio = difflib.SequenceMatcher(
-            None, claim_clean[:120], seg_s[:160]
+            None, claim_simp[:120], seg_simp[:160]
         ).ratio()
         score = 0.65 * overlap + 0.35 * seq_ratio
         if score > best_score:

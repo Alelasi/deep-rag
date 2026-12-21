@@ -3,7 +3,7 @@
 整合: 分层RAG + 幻觉检测 + 查询优化 + 自适应策略
 """
 
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 from ..config import DEVICE, EMBEDDING_MODEL
 from .hallucination_aware_retriever import HallucinationAwareRetriever

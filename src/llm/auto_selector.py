@@ -20,7 +20,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass
-from typing import Callable, Deque, Dict, List, Optional, Tuple
+from typing import Deque, Dict, List, Optional, Tuple
 
 from .key_pool import get_env_key_pool, is_slot_available
 
@@ -70,6 +70,37 @@ class ModelCandidate:
 _stats_lock = threading.Lock()
 _ttft_hist: Dict[str, Deque[float]] = {}
 _last_choice: Dict[str, object] = {}
+
+
+def clear_last_choice() -> None:
+    """切换运行时后端/模型时清空最近一次出字槽位记录，防止跨厂商标签残留。"""
+    with _stats_lock:
+        _last_choice.clear()
+
+
+def set_last_used_model(slot_or_model: str, question_type: str = "", profile: str = "") -> None:
+    """记录最近一次实际产出首字的模型槽位（用于 UI 与 /settings/llm 如实回显）。"""
+    raw = (slot_or_model or "").strip()
+    if not raw:
+        return
+    slot_key = raw.split("|", 1)[0]
+    provider = slot_key.split(":", 1)[0] if ":" in slot_key else ""
+    model = raw.split("|", 1)[1] if "|" in raw else slot_key.split(":", 1)[-1]
+    with _stats_lock:
+        prev_slot = str(_last_choice.get("slot") or "")
+        # 仅当无显式厂商前缀且槽位未变化时才沿用旧 provider，避免裸模型名继承上一个厂商
+        resolved_provider = provider or (_last_choice.get("provider", "") if prev_slot == slot_key else "")
+        _last_choice.update(
+            {
+                "slot": slot_key,
+                "provider": resolved_provider,
+                "model": model or _last_choice.get("model", ""),
+                "tier": _classify_tier(model) if model else _last_choice.get("tier", "fast"),
+                "question_type": question_type or _last_choice.get("question_type", "default"),
+                "profile": profile or _last_choice.get("profile", "balanced"),
+                "updated_at": time.time(),
+            }
+        )
 
 
 def _classify_tier(model_id: str) -> str:
@@ -207,6 +238,7 @@ def rank_candidates(
     question_type: str = "",
     profile: str = "",
     candidates: Optional[List[ModelCandidate]] = None,
+    record_choice: bool = True,
 ) -> List[ModelCandidate]:
     """按「健康可用 → 档位匹配 → 实测/先验 TTFT → 初始顺序」排序候选。"""
     pool = candidates if candidates is not None else collect_candidates()
@@ -225,15 +257,17 @@ def rank_candidates(
 
     ordered = [c for _, c in sorted(enumerate(pool), key=_sort_key)]
     top = ordered[0]
-    with _stats_lock:
-        _last_choice.update(
-            {
-                "tier": want_tier,
-                "question_type": question_type or "default",
-                "profile": profile or "balanced",
-                "model": top.model,
-                "provider": top.provider,
-                "updated_at": time.time(),
-            }
-        )
+    if record_choice:
+        with _stats_lock:
+            _last_choice.update(
+                {
+                    "tier": want_tier,
+                    "question_type": question_type or "default",
+                    "profile": profile or "balanced",
+                    "slot": top.slot_id,
+                    "model": top.model,
+                    "provider": top.provider,
+                    "updated_at": time.time(),
+                }
+            )
     return ordered

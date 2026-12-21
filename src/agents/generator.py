@@ -35,7 +35,7 @@ except ImportError:
 
 # v2.9.2: Prompt Templates集成
 try:
-    from src.llm.prompt_templates import PromptBuilder, PromptTemplates
+    from src.llm.prompt_templates import PromptBuilder
 
     _prompt_templates_available = True
 except ImportError:
@@ -669,13 +669,19 @@ def generate_answer_stream(
                 if not _ttft_recorded:
                     _ttft_recorded = True
                     try:
-                        from src.llm.auto_selector import record_latency
+                        from src.llm.auto_selector import (
+                            record_latency,
+                            set_last_used_model,
+                        )
 
                         _prov = getattr(llm, "current_provider", "") or ""
                         if _prov:
                             record_latency(_prov, _gen_time.perf_counter() - _gen_t0)
-                    except Exception:
-                        pass
+                            set_last_used_model(
+                                _prov, question_type=question_type, profile=profile
+                            )
+                    except Exception as _stat_exc:
+                        logger.debug("[Generator] 记录 TTFT/活跃模型失败: %s", _stat_exc)
                 yielded_chars += len(part)
                 yield part
             else:

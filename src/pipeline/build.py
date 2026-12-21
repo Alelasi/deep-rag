@@ -12,15 +12,12 @@ resolve_conflicts / get_enhanced_retriever / generate_answer）在对应节点�
 """
 
 import logging
-import time
 
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, StateGraph
 
 from src.config import (
     ENABLE_AGENTIC_RAG,
-    ENABLE_SELF_RAG_LOOP,
-    SELF_RAG_MAX_REGENERATE,
     USE_LLM_PIPELINE_NODES,
 )
 
@@ -54,8 +51,6 @@ from src.pipeline.caches import (
     get_agentic_retriever,
     get_indexer,
 )
-from src.retrieval.hybrid import HybridRetriever  # 主 Hybrid：HybridRetriever(indexer)
-from src.retrieval.indexer import Indexer
 from src.retrieval.web_fallback import web_search_fallback
 
 log = logging.getLogger("deeprag")
@@ -93,7 +88,7 @@ def route_after_grading(state: RAGState) -> str:
 
 def route_after_fact_check(state: RAGState) -> str:
     """Self-RAG 路由：配置开环 或 校验失败时至少重生 1 次（防错答直接上屏）"""
-    from src.config import ENABLE_SELF_RAG_LOOP, SELF_RAG_MAX_REGENERATE
+    from src.config import SELF_RAG_MAX_REGENERATE
     from src.pipeline_routing import route_after_fact_check as _route
 
     nxt = _route(state)
@@ -305,7 +300,6 @@ def node_retrieve(state: RAGState) -> dict:
                     hybrid = HybridRetriever(bm25, indexer)
 
                 # 如果有HyDE假设答案，也用来检索
-                search_query = query
                 hyde = state.get("hyde_answer", "")
                 if hyde:
                     # 同时用原始query和HyDE答案检索

@@ -272,7 +272,9 @@ def is_slot_available(slot_id: str) -> bool:
         st = _slot_state.get(slot_id)
         if not st:
             return True
-        return float(st.get("cooldown_until") or 0.0) <= now
+        raw_until = st.get("cooldown_until", 0.0)
+        until = float(raw_until) if isinstance(raw_until, (int, float, str)) else 0.0
+        return until <= now
 
 
 def reset_pool_health() -> None:
@@ -298,7 +300,8 @@ def get_pool_status() -> List[Dict[str, object]]:
     with _health_lock:
         for e in entries:
             st = _slot_state.get(e.slot_id) or {}
-            until = float(st.get("cooldown_until") or 0.0)
+            raw_until = st.get("cooldown_until", 0.0)
+            until = float(raw_until) if isinstance(raw_until, (int, float, str)) else 0.0
             status = str(st.get("status") or "ready")
             if until > 0 and until <= now:
                 status = "ready"

@@ -10,14 +10,7 @@ DeepRAG 全局检索器缓存（从 god-module src/graph.py 抽出）。
 
 import logging
 import threading
-from typing import Optional
 
-from src.config import (
-    ENABLE_AGENTIC_RAG,
-    ENABLE_SELF_RAG_LOOP,
-    SELF_RAG_MAX_REGENERATE,
-    USE_LLM_PIPELINE_NODES,
-)
 from src.retrieval.hybrid import HybridRetriever  # 主 Hybrid：HybridRetriever(indexer)
 from src.retrieval.indexer import Indexer
 

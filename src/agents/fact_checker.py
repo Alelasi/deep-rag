@@ -1,7 +1,5 @@
 """Self-RAG事实校验Agent — 检测生成内容中的幻觉（v2.9: Prompt模板化, v2.9.1: Constrained Decoding）"""
 
-import json
-
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from src.config import get_llm, get_temperature
@@ -226,27 +224,44 @@ def check_facts_offline(answer: str, source_docs: list[GradedDocument]) -> dict:
             reason=REASON_UNAVAILABLE,
         )
 
-    # 提取答案中的关键句（按句号/换行分割）
+    # 提取答案中的关键句（按句号/换行分割，剥离格式标签与引用编号以免污染词覆盖率）
     import re
 
-    sentences = re.split(r"[。\n.！？]", answer)
+    def _to_simp(text: str) -> str:
+        try:
+            import zhconv
+
+            return zhconv.convert(text, "zh-cn")
+        except Exception:
+            return text
+
+    def _tokenize(text: str) -> set[str]:
+        return {
+            t.strip().lower()
+            for t in jieba.cut(text)
+            if t.strip() and re.search(r"[\u4e00-\u9fffA-Za-z0-9]", t)
+        }
+
+    cleaned_answer = re.sub(r"【[^】]{1,12}】", " ", answer)
+    cleaned_answer = re.sub(r"\[\d+(?:\s*[,，]\s*\d+)*\]", " ", cleaned_answer)
+    sentences = re.split(r"[。\n.！？]", cleaned_answer)
     sentences = [
         s.strip() for s in sentences if len(s.strip()) > OFFLINE_MIN_SENTENCE_CHARS
     ]
 
-    # 合并所有源文档文本
+    # 合并所有源文档文本（统一转简体，解决百科繁体语料与简体回答交集失真）
     all_source_text = " ".join(
         str(doc.get("content", doc.get("text", "")) or "")
         for doc in source_docs
         if isinstance(doc, dict)
     )
-    source_tokens = set(jieba.cut(all_source_text))
+    source_tokens = _tokenize(_to_simp(all_source_text))
 
     # 逐句检查覆盖率
     unsupported = []
     total_coverage = 0.0
     for sent in sentences:
-        sent_tokens = set(jieba.cut(sent))
+        sent_tokens = _tokenize(_to_simp(sent))
         overlap = sent_tokens & source_tokens
         coverage = len(overlap) / max(len(sent_tokens), 1)
         total_coverage += coverage

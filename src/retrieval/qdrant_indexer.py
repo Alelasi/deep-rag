@@ -23,7 +23,6 @@
 import hashlib
 import logging
 import os
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -51,7 +50,7 @@ from .incremental import (
     plan_orphan_deletions,
     scan_existing,
 )
-from .qdrant_retriever import QdrantRetriever, get_qdrant_retriever
+from .qdrant_retriever import get_qdrant_retriever
 
 try:  # 读取集中配置，独立运行无项目上下文时回落默认常量
     from src import config as _config
@@ -441,8 +440,8 @@ class QdrantIndexer:
                     if i % (batch_size * 40) == 0:
                         logger.info(f"[QdrantIndexer] 限速 {delay:.2f}s（{why}）")
                     time.sleep(delay)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("[QdrantIndexer] 自适应限速模块不可用，跳过: %s", exc)
         return added
 
     def _delete_points(self, point_ids: List) -> int:

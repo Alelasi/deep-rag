@@ -148,5 +148,62 @@ class TestFailoverAndDefaults:
         after_cd = sel.rank_candidates(question_type="factual", profile="fast")[0]
         assert after_cd.model == "glm-4-flash-250414"
 
-        sel.reset_auto_selector_stats()
+    def test_auto_smart_last_used_not_overwritten_by_read_only_rank(self, monkeypatch):
+        from src.llm import auto_selector as sel
+        from src.llm import key_pool as kp
+
         kp.reset_pool_health()
+        sel.reset_auto_selector_stats()
+        monkeypatch.setenv("ZHIPU_API_KEY", "0123456789abcdef0123456789abcdef.AbCdEf1234567890")
+        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+        monkeypatch.delenv("LLM_KEY_POOL", raising=False)
+
+        sel.set_last_used_model("zhipu:glm-4-flash|glm-4-flash", question_type="factual", profile="fast")
+        # 模拟 GET /settings/llm 调 llm_fallback_chain()（record_choice=False）
+        _ = sel.rank_candidates(question_type="", profile="", record_choice=False)
+        last = sel.get_last_choice()
+        assert last["model"] == "glm-4-flash"
+        assert last["slot"] == "zhipu:glm-4-flash"
+
+    def test_fact_check_and_citation_match_traditional_source(self):
+        from src.agents.citation_extractor import locate_best_snippet
+        from src.agents.fact_checker import check_facts_offline
+
+        src = [
+            {
+                "source": "物理学\\wiki\\牛頓第二運動定律.md",
+                "content": "牛頓第二運動定律指出，物體所受到的外力等於動量對時間的一階導數。當物體質量保持不變時，動量對時間的導數可以簡化為質量與加速度的乘積，即 F=ma。",
+            }
+        ]
+        ans = "【直接回答】\n牛顿第二定律之所以是F=ma，是因为当物体质量不变时，力等于动量对时间的一阶导数，这可以简化为质量与加速度的乘积形式[1]。"
+        res = check_facts_offline(ans, src)
+        assert res["passed"] is True
+        assert res["hallucination_score"] < 0.3
+        _, _, _, match_score = locate_best_snippet(ans, src[0]["content"], 200)
+        assert match_score >= 0.35
+
+    def test_format_provider_label_dedups_internal_slot(self):
+        import scripts.api as api_mod
+
+        assert api_mod._format_provider_label("zhipu:glm-4-flash-250414|glm-4-flash-250414") == "zhipu/glm-4-flash-250414"
+        assert api_mod._format_provider_label("zhipu:abc123#0|glm-4.5-flash") == "zhipu/glm-4.5-flash"
+        assert api_mod._format_provider_label("glm-4.5-flash") == "glm-4.5-flash"
+
+    def test_last_choice_no_cross_provider_leak_and_clear_on_switch(self):
+        import src.config as cfg
+        import src.llm.auto_selector as sel
+
+        sel.set_last_used_model("openrouter:demo#0|qwen-free", question_type="factual", profile="fast")
+        sel.set_last_used_model("glm-4.5-flash", question_type="factual", profile="fast")
+        last = sel.get_last_choice()
+        # 裸模型名切换不得继承上一个厂商 openrouter
+        assert last["provider"] == ""
+        assert last["model"] == "glm-4.5-flash"
+
+        old_backend, old_model = cfg.LLM_BACKEND, cfg.LLM_MODEL
+        try:
+            ok, err = cfg.set_runtime_llm("zhipu", "glm-4.5-flash")
+            assert ok and err == ""
+            assert sel.get_last_choice() == {}
+        finally:
+            cfg.set_runtime_llm(old_backend, old_model)

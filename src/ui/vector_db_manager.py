@@ -4,8 +4,7 @@
 """
 
 import os
-from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 
 def _get_qdrant_client():
@@ -57,8 +56,12 @@ def get_db_info() -> dict:
             for col in collections:
                 try:
                     total_docs += col.count()
-                except Exception:
-                    pass
+                except Exception as col_exc:
+                    import logging as _logging
+
+                    _logging.getLogger(__name__).debug(
+                        "[VectorDBManager] 集合计数跳过: %s", col_exc
+                    )
             db_size_mb = 0
             if os.path.exists(CHROMA_DB_PATH):
                 for root, dirs, files in os.walk(CHROMA_DB_PATH):

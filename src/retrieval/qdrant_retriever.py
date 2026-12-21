@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 from qdrant_client.models import Distance, NearestQuery, PointStruct, VectorParams
 
@@ -40,8 +40,8 @@ def _resolve_vector_size() -> int:
         dim = EMBEDDING_DIM_MAP.get(EMBEDDING_MODEL)
         if dim:
             return int(dim)
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("[Qdrant] 查表解析 EMBEDDING_DIM 失败，回退 768: %s", exc)
     return 768
 
 
@@ -159,8 +159,8 @@ class QdrantRetriever:
             from src.retrieval.source_filter import filter_docs
 
             docs = filter_docs(docs)
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("[Qdrant] source_filter 执行失败，跳过过滤: %s", exc)
         return docs
 
     def count(self) -> int:
@@ -179,8 +179,8 @@ class QdrantRetriever:
         """删除并重建空集合。"""
         try:
             self.client.delete_collection(self.collection_name)
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("[Qdrant] clear 删除旧集合失败（可能尚不存在）: %s", exc)
         self._ensure_collection()
 
 

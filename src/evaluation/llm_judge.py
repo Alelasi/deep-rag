@@ -14,7 +14,6 @@ import json
 import logging
 import statistics
 from pathlib import Path
-from typing import Optional
 
 log = logging.getLogger("deeprag")
 

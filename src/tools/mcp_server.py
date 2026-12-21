@@ -29,11 +29,10 @@
     }
 """
 
-import asyncio
 import json
 import logging
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict
 
 log = logging.getLogger("deeprag")
 
@@ -375,8 +374,6 @@ class ResourceProvider:
     def _get_collections(self) -> str:
         """获取知识库集合列表"""
         try:
-            import chromadb
-
             from src.config import get_chroma_client
 
             client = get_chroma_client()
@@ -725,8 +722,6 @@ def run_streamable_http(host: str = "0.0.0.0", port: int = 8080):
         port: 监听端口
     """
     try:
-        import queue
-
         from flask import Flask, Response, request
     except ImportError:
         log.error("[MCP Server] Streamable HTTP模式需要安装Flask: pip install flask")
@@ -779,8 +774,8 @@ def run_streamable_http(host: str = "0.0.0.0", port: int = 8080):
                 "安全告警：MCP HTTP 传输未配置 API Key（DEEP_RAG_API_KEY），"
                 "不做任何鉴权。生产环境请设置该变量以启用强制鉴权。"
             )
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("MCP 启动鉴权状态告警检查失败: %s", exc)
 
     @app.route("/mcp", methods=["POST"])
     def handle_mcp():

@@ -181,8 +181,8 @@ class RuntimeFailoverLLM:
 
             slot_key = prev_name.split("|", 1)[0]
             mark_slot_result(slot_key, False, str(exc))
-        except Exception:
-            pass
+        except Exception as pool_exc:
+            logger.debug("[Failover] 记录失败状态到 key_pool 异常: %s", pool_exc)
         logger.warning(
             f"[Failover] {prev_name} 失败: {str(exc)[:120]}，" f"已降级到 → {name}"
         )
@@ -194,8 +194,8 @@ class RuntimeFailoverLLM:
 
             slot_key = name.split("|", 1)[0]
             mark_slot_result(slot_key, True)
-        except Exception:
-            pass
+        except Exception as pool_exc:
+            logger.debug("[Failover] 记录成功状态到 key_pool 异常: %s", pool_exc)
 
     @property
     def current_provider(self) -> str:

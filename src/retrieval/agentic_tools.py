@@ -213,8 +213,6 @@ class GraphSearchTool(RetrievalTool):
         """
         import re
 
-        import networkx as nx
-
         results = []
 
         # 简单实体提取：取query中的名词性词汇（2-20字符的中文/英文词组）
@@ -277,8 +275,8 @@ class GraphSearchTool(RetrievalTool):
                         },
                     )
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("[GraphSearchTool] 反向邻居检索跳过: %s", exc)
 
         return results
 
@@ -424,8 +422,8 @@ class KBStatsTool(RetrievalTool):
                 sections.append(
                     f"【文档目录】\n  路径: {DOCS_DIR}\n  文件数: {file_count}"
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("[KBStatsTool] 统计文档目录跳过: %s", exc)
 
         # 6. BM25 / 缓存状态
         try:
@@ -435,8 +433,8 @@ class KBStatsTool(RetrievalTool):
             sections.append(
                 f"【缓存】\n  文档缓存: {stats['doc_cache_size']} 项\n  BM25缓存: {stats['bm25_cache_size']} 项\n  LLM缓存: {stats['llm_cache_size']} 项\n  TTL: {stats['ttl_seconds']}秒"
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("[KBStatsTool] 读取缓存状态跳过: %s", exc)
 
         return "\n\n".join(sections)
 

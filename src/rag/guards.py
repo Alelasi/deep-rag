@@ -149,8 +149,7 @@ def _query_realtime_web(
     """
     import time as _time
 
-    from src.agents.generator import generate_answer, generate_direct_answer
-    from src.agents.query_analyzer import make_refuse_answer
+    from src.agents.generator import generate_answer
     from src.pipeline_routing import filter_real_web_results
     from src.retrieval.web_fallback import (
         filter_today_results,

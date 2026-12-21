@@ -17,7 +17,6 @@
 反而更啰嗦。改成按信息量打分成本更高，当前取简单规则。
 """
 
-import json
 import logging
 import re
 import time
@@ -118,8 +117,8 @@ def _build_context(question: str, docs: list[GradedDocument], max_docs: int = 3)
         compressed = compressor.compress(question, sorted_docs, max_tokens=300)
         if compressed:
             return compressed
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("[DualAgent] 上下文压缩跳过，回落截断: %s", exc)
 
     # 降级到原始截断
     parts = []
@@ -776,8 +775,8 @@ def precision_generate(
             a2a_task.status = TaskStatus.COMPLETED
             a2a_task.completed_at = time.time()
             history.append(f"[A2A] 任务完成: {a2a_task.task_id}")
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("[DualAgent] 更新 A2A 任务完成状态跳过: %s", exc)
 
     return {
         "answer": final_answer,

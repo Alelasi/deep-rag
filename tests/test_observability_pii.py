@@ -337,7 +337,8 @@ def test_log_filter_never_raises_when_redactor_explodes():
     flt = PIIRedactingFilter(redactor=_Boom())  # type: ignore[arg-type]
     record = _make_record(f"{EMAIL}")
     assert flt.filter(record) is True
-    assert record.msg == EMAIL  # 出错则原样放行，不丢日志
+    assert record.msg == "[PII_REDACT_FAILED]"  # 强失败闭环：保留日志条目且绝不放行未脱敏原文
+    assert record.args is None
 
 
 # ========== 7. 环境变量开关 ==========

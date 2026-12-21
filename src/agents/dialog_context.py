@@ -37,7 +37,6 @@ def extract_stacks(text: str) -> Dict[str, str]:
     out: Dict[str, str] = {}
     for m in _STACK_RE.finditer(text or ""):
         code = m.group(1).upper()
-        stack = "-".join(g.capitalize() if len(g) == 2 else g for g in m.groups()[1:])
         # 规范化 Ni/Te 大小写：第一位大写第二位小写
         parts = []
         for g in m.groups()[1:]:

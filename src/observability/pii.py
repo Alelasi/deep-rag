@@ -491,8 +491,12 @@ class PIIRedactingFilter(logging.Filter):
                     self.redactor.redact(a) if isinstance(a, str) else a for a in args
                 )
         except Exception:
-            # 绝不因脱敏失败而丢日志
-            pass
+            # 强失败闭环：保留日志条目避免打挂链路，但绝不放行可能含敏感信息的原文
+            try:
+                record.msg = "[PII_REDACT_FAILED]"
+                record.args = None
+            except Exception:
+                pass
         return True
 
 

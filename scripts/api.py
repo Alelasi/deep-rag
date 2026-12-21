@@ -735,10 +735,14 @@ def get_backend_models(backend: str = "", include_small: bool = False,
 def get_llm_settings(request_id: str = Depends(require_access)):
     from src.config import LLM_REGISTRY, get_runtime_llm_info, llm_fallback_chain
     from src.security.api_auth import get_configured_api_key  # noqa: F401
-
+    from src.llm.auto_selector import get_last_choice, get_latency_snapshot
     from src.llm.key_pool import get_env_key_pool, get_pool_status
 
     info = get_runtime_llm_info()
+    # 先快照最近一次实际路由决策与活跃模型标签，再算 chain，防止 GET /settings/llm 自己把 last_choice 刷回默认档
+    saved_last = get_last_choice()
+    active_label = _active_model_label(prefer_last_used=True)
+    chain_list = llm_fallback_chain()
     pool_providers = {e.provider for e in get_env_key_pool()}
     keys = {
         "zhipu": bool(os.getenv("ZHIPU_API_KEY")) or ("zhipu" in pool_providers),
@@ -757,7 +761,6 @@ def get_llm_settings(request_id: str = Depends(require_access)):
         "auto": True,
         "none": True,
     }
-    from src.llm.auto_selector import get_last_choice, get_latency_snapshot
 
     return {
         "current": info,
@@ -765,10 +768,10 @@ def get_llm_settings(request_id: str = Depends(require_access)):
             {"name": b, "key_configured": keys.get(b, False)}
             for b in sorted(LLM_REGISTRY) + ["auto"]
         ],
-        "chain": llm_fallback_chain(),
-        "active": _active_model_label(),
+        "chain": chain_list,
+        "active": active_label,
         "key_pool": get_pool_status(),
-        "auto_smart_last": get_last_choice(),
+        "auto_smart_last": saved_last,
         "latency_ttft_avg": get_latency_snapshot(),
     }
 
@@ -1447,16 +1450,45 @@ _PROFILE_PRESETS = {
 }
 
 
-def _active_model_label() -> str:
-    """当前真正出字的模型名；发生降级时带 (降级) 后缀，前端直接显示。"""
+def _format_provider_label(raw: str) -> str:
+    """将内部 `provider:model|model` 槽位名格式化为简洁可读标签（如 `zhipu/glm-4-flash-250414`）。"""
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    if "|" in text:
+        left, right = text.split("|", 1)
+        prov = left.split(":", 1)[0].strip() if ":" in left else left.strip()
+        model = right.strip()
+        if prov and model:
+            return f"{prov}/{model}"
+        return model or left.strip()
+    return text
+
+
+def _active_model_label(prefer_last_used: bool = False) -> str:
+    """当前真正出字的模型名；优先读取实测首字回写标签，避免 /settings/llm 触发重排覆盖。"""
     try:
-        from src.config import LLM_MODEL, get_llm
+        from src.config import LLM_BACKEND, LLM_MODEL, get_llm
+        from src.llm.auto_selector import get_last_choice
+
+        if LLM_BACKEND == "auto_smart" or prefer_last_used:
+            last = get_last_choice()
+            raw_slot = str(last.get("slot") or "")
+            raw_model = str(last.get("model") or "")
+            raw_prov = str(last.get("provider") or "")
+            if raw_slot and raw_model:
+                return _format_provider_label(f"{raw_slot}|{raw_model}")
+            if raw_prov and raw_model:
+                return f"{raw_prov}/{raw_model}"
+            if raw_model:
+                return raw_model
 
         llm = get_llm(0.3)
-        name = getattr(llm, "current_provider", None) or LLM_MODEL or ""
-        if LLM_MODEL and name and name != LLM_MODEL:
+        raw_name = str(getattr(llm, "current_provider", None) or LLM_MODEL or "")
+        name = _format_provider_label(raw_name)
+        if LLM_MODEL and raw_name and raw_name != LLM_MODEL and LLM_MODEL not in raw_name:
             return f"{name} (降级)"
-        return str(name)
+        return name
     except Exception:
         return ""
 
@@ -1488,7 +1520,7 @@ def _answer_payload(
         "warnings": warnings or [],
         "request_id": uuid.uuid4().hex[:16],
         "elapsed_ms": int(elapsed * 1000),
-        "model": _active_model_label(),
+        "model": _active_model_label(prefer_last_used=True),
     }
 
 

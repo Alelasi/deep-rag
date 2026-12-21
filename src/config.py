@@ -589,8 +589,8 @@ def _resolve_backend(backend: str) -> str:
             if p0 in LLM_REGISTRY:
                 return p0
             return "pool"
-    except Exception:
-        pass
+    except Exception as exc:
+        _cfg_log.debug("[LLM] auto 解析 LLM_KEY_POOL 失败: %s", exc)
     if OPENAI_API_KEY:
         return "openai"
     if LLM_MODEL and (
@@ -675,8 +675,8 @@ def _load_runtime_llm() -> None:
             if model:
                 LLM_MODEL = model
                 _RUNTIME_LLM["model"] = model
-    except Exception:
-        pass
+    except Exception as exc:
+        _cfg_log.warning("[LLM] 读取 runtime_llm.json 失败，使用默认配置: %s", exc)
 
 
 def get_runtime_llm_info() -> Dict[str, str]:
@@ -688,7 +688,7 @@ def llm_fallback_chain() -> list:
     if LLM_BACKEND == "auto_smart":
         from .llm.auto_selector import rank_candidates
 
-        return [f"{c.provider}/{c.model}" for c in rank_candidates()]
+        return [f"{c.provider}/{c.model}" for c in rank_candidates(record_choice=False)]
     if LLM_BACKEND == "pool":
         from .llm.key_pool import get_env_key_pool, is_slot_available
 
@@ -717,8 +717,8 @@ def llm_fallback_chain() -> list:
             if label not in seen and e.model not in seen:
                 base.append(label)
                 seen.add(label)
-    except Exception:
-        pass
+    except Exception as exc:
+        _cfg_log.debug("[LLM] 拼接 LLM_KEY_POOL 降级链失败: %s", exc)
     return base
 
 
@@ -742,6 +742,12 @@ def set_runtime_llm(backend: str, model: str = "") -> tuple:
         # qwen3.5:2b 这种名字带给 zhipu，直接 404（已实测踩过）。
         LLM_MODEL = ""
         _RUNTIME_LLM.pop("model", None)
+    try:
+        from .llm.auto_selector import clear_last_choice
+
+        clear_last_choice()
+    except Exception as exc:
+        _cfg_log.debug("[LLM] 清理上次出字槽位失败: %s", exc)
     return True, ""
 
 
@@ -794,13 +800,13 @@ def get_llm(
             for m in ("glm-4.5-flash", "glm-4-flash-250414", "glm-4-flash", "glm-4.7-flash")
             if m != model
         ]
-        chain: list = [(model, lambda: llm)]
+        chain: list = [(f"zhipu:{model}", lambda: llm)]
         for fallback in preference[1:]:
             if not ZHIPU_API_KEY:
                 continue
             chain.append(
                 (
-                    fallback,
+                    f"zhipu:{fallback}",
                     lambda m=fallback: _build_openai_compatible(
                         "zhipu",
                         temp,
@@ -888,8 +894,8 @@ def get_llm_with_fallback(temperature: float = None):
         from langchain_ollama import ChatOllama
 
         return ChatOllama(model="qwen2.5:7b", temperature=temp)
-    except Exception:
-        pass
+    except Exception as exc:
+        _cfg_log.debug("[LLM] 兜底本地 Ollama 不可用: %s", exc)
 
     _cfg_log.error("[LLM] 全部后端不可用，回落规则模式")
     return None

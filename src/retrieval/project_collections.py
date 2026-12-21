@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import os
 from typing import Dict, List, Optional
 
 # 逻辑项目名 → Qdrant collection

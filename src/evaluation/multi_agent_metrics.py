@@ -10,7 +10,7 @@ Multi-Agent 评测系统 - 协作效率、通信成本、决策准确率
 """
 
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Dict, List
 
 
 class CollaborationMetrics:

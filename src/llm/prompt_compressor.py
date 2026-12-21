@@ -234,7 +234,6 @@ class PromptCompressor:
         total = 0
         for i, doc in enumerate(docs, 1):
             content = doc.get("content", doc.get("text", ""))
-            source = doc.get("source", f"文档{i}")
             remaining = max_tokens - total
             if remaining <= 0:
                 break

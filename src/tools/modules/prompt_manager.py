@@ -12,7 +12,7 @@ v2.9 改进：
 import json
 import random
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Dict, Optional
 
 try:
     from src.logging_config import get_logger

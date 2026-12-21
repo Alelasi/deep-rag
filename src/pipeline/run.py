@@ -39,7 +39,6 @@ DeepRAG 编排入口（从 god-module src/graph.py 抽出）
 """
 
 import logging
-from typing import Optional
 
 from src.config import get_retrieval_mode
 from src.pipeline.build import create_app

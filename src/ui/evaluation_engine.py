@@ -14,8 +14,10 @@
 跟单次问答无关的维度会严重稀释真正重要的指标。
 """
 
-import time
-from typing import Dict, List, Optional
+import logging
+from typing import List
+
+_log = logging.getLogger(__name__)
 
 # 22 指标权重定义（百分比，总计100%）
 METRIC_WEIGHTS = {
@@ -128,8 +130,8 @@ class EvaluationEngine:
             metrics["conflict_resolution"] = (
                 0.0 if generation.get("has_conflicts") else 1.0
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.warning("[EvaluationEngine] 检索/生成基础指标计算失败: %s", exc)
 
         # === 2. RAGAS 指标（来自 ragas_evaluator.py）===
         try:
@@ -145,8 +147,8 @@ class EvaluationEngine:
             metrics["context_precision"] = ragas_result.get("context_precision", 0)
             metrics["context_relevancy"] = ragas_result.get("context_relevancy", 0)
             metrics["context_recall"] = ragas_result.get("context_recall", 0)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.warning("[EvaluationEngine] RAGAS 离线指标计算失败: %s", exc)
 
         # === 3. 响应时间评分（< 2s = 1.0, > 10s = 0.0）===
         if response_time > 0:
@@ -184,8 +186,8 @@ class EvaluationEngine:
             )
             metrics["communication_cost"] = ma_result.get("communication_cost", 0)
             metrics["decision_accuracy"] = ma_result.get("decision_accuracy", 0)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("[EvaluationEngine] Multi-Agent 指标计算跳过: %s", exc)
 
         # === 6. 意图识别 ===
         try:
@@ -194,8 +196,8 @@ class EvaluationEngine:
             ie = IntentEvaluator()
             intent_result = ie.evaluate(question, state.get("intent", ""))
             metrics["intent_accuracy"] = intent_result.get("accuracy", 0)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("[EvaluationEngine] 意图指标计算跳过: %s", exc)
 
         # === 计算加权综合评分 ===
         overall = self._weighted_score(metrics)

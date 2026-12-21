@@ -13,7 +13,7 @@ import json
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Dict, List, Optional, Tuple
+from typing import Tuple
 
 import httpx
 
@@ -370,7 +370,6 @@ class IntentClassifier:
         self, query: str, l1_intent: IntentL1
     ) -> Tuple[IntentL2, float, str]:
         """规则层：二级意图识别（优化版）"""
-        query_lower = query.lower()
 
         # 根据一级意图筛选候选
         if l1_intent == IntentL1.KNOWLEDGE_QUERY:
