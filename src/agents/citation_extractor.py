@@ -129,15 +129,23 @@ def _locator(doc: Any) -> str:
 _SNIPPET_TOKEN_RE = re.compile(r"[一-鿿]{2,}|[A-Za-z0-9_.-]+")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？.!?\n])\s*")
 
+try:
+    import zhconv as _zhconv  # type: ignore[import-untyped]
+except Exception:
+    _zhconv = None
 
-def _to_simp(text: str) -> str:
-    """将文本转为简体用于匹配评分（保留原文输出；未装 zhconv 时静默回退原文）。"""
+
+def to_simp(text: str) -> str:
+    """将文本转为简体用于匹配评分（保留原文输出；未装 zhconv 时回退原文）。"""
+    if _zhconv is None or not text:
+        return text
     try:
-        import zhconv
-
-        return zhconv.convert(text, "zh-cn")
+        return _zhconv.convert(text, "zh-cn")
     except Exception:
         return text
+
+
+_to_simp = to_simp
 
 
 def locate_best_snippet(

@@ -22,6 +22,7 @@ qdrant-client>=1.12.0,<2.0.0
 rank-bm25>=0.2.2
 jieba>=0.42.1
 zhconv>=1.4.3
+defusedxml>=0.7.1
 
 # ---- 轻量文档解析与系统指标 ----
 pypdf>=4.0

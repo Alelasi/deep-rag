@@ -375,13 +375,7 @@ def _sanitize_refuse_reason(reason: str) -> str:
     raw = (reason or "").strip()
     if not raw:
         return "问题超出当前知识库可证据范围，或属于虚构、不可核验细节"
-    if (
-        "不可答模式" in raw
-        or "(?:" in raw
-        or ".{" in raw
-        or "|" in raw
-        or "\\s" in raw
-    ):
+    if "不可答模式" in raw or "(?:" in raw or ".{" in raw or "|" in raw or "\\s" in raw:
         return "检测到越权指令、系统内部信息探测或当前知识库无法核验的问题"
     if raw.startswith("不可答:"):
         cleaned = raw[len("不可答:") :].strip()

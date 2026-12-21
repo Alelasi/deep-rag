@@ -16,10 +16,7 @@ import logging
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, StateGraph
 
-from src.config import (
-    ENABLE_AGENTIC_RAG,
-    USE_LLM_PIPELINE_NODES,
-)
+from src.config import ENABLE_AGENTIC_RAG, USE_LLM_PIPELINE_NODES
 
 # 可观测性模块（v2.3新增）
 from src.observability.tracer import performance_monitor, trace_node
@@ -249,7 +246,9 @@ def node_retrieve(state: RAGState) -> dict:
                                         "metadata": payload,
                                     }
                                 )
-                            if offset is None or (max_docs > 0 and len(bm25_docs) >= max_docs):
+                            if offset is None or (
+                                max_docs > 0 and len(bm25_docs) >= max_docs
+                            ):
                                 break
                     except Exception as e:
                         _log.warning(f"[Qdrant] 文档读取失败: {e}")

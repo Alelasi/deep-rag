@@ -78,7 +78,9 @@ def clear_last_choice() -> None:
         _last_choice.clear()
 
 
-def set_last_used_model(slot_or_model: str, question_type: str = "", profile: str = "") -> None:
+def set_last_used_model(
+    slot_or_model: str, question_type: str = "", profile: str = ""
+) -> None:
     """记录最近一次实际产出首字的模型槽位（用于 UI 与 /settings/llm 如实回显）。"""
     raw = (slot_or_model or "").strip()
     if not raw:
@@ -89,14 +91,19 @@ def set_last_used_model(slot_or_model: str, question_type: str = "", profile: st
     with _stats_lock:
         prev_slot = str(_last_choice.get("slot") or "")
         # 仅当无显式厂商前缀且槽位未变化时才沿用旧 provider，避免裸模型名继承上一个厂商
-        resolved_provider = provider or (_last_choice.get("provider", "") if prev_slot == slot_key else "")
+        resolved_provider = provider or (
+            _last_choice.get("provider", "") if prev_slot == slot_key else ""
+        )
         _last_choice.update(
             {
                 "slot": slot_key,
                 "provider": resolved_provider,
                 "model": model or _last_choice.get("model", ""),
-                "tier": _classify_tier(model) if model else _last_choice.get("tier", "fast"),
-                "question_type": question_type or _last_choice.get("question_type", "default"),
+                "tier": (
+                    _classify_tier(model) if model else _last_choice.get("tier", "fast")
+                ),
+                "question_type": question_type
+                or _last_choice.get("question_type", "default"),
                 "profile": profile or _last_choice.get("profile", "balanced"),
                 "updated_at": time.time(),
             }

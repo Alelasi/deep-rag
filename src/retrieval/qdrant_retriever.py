@@ -103,7 +103,9 @@ class QdrantRetriever:
         points = []
         for doc, emb, meta, doc_id in zip(documents, embeddings, metadatas, ids):
             # 稳定 int id，避免字符串 id 兼容问题
-            point_id = int(hashlib.md5(doc_id.encode()).hexdigest()[:15], 16)
+            point_id = int(
+                hashlib.md5(doc_id.encode(), usedforsecurity=False).hexdigest()[:15], 16
+            )
             points.append(
                 PointStruct(
                     id=point_id,

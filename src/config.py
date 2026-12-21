@@ -309,6 +309,7 @@ def get_retrieval_mode() -> str:
         return "enhanced"
     return mode
 
+
 # GPU 加速配置
 ENABLE_GPU_SEARCH = os.getenv("ENABLE_GPU_SEARCH", "false").lower() == "true"
 
@@ -464,7 +465,9 @@ def _build_amd(temp: float) -> Any:
     entries = get_env_key_pool("amd")
     key = os.getenv("AMD_API_KEY", "") or (entries[0].api_key if entries else "")
     model = LLM_MODEL or (entries[0].model if entries else "Qwen4-35B-A3B")
-    base_url = entries[0].base_url if entries else "https://developer.amd.com.cn/radeon/api/v1"
+    base_url = (
+        entries[0].base_url if entries else "https://developer.amd.com.cn/radeon/api/v1"
+    )
     return _build_openai_compatible("amd", temp, model, key, base_url)
 
 
@@ -476,11 +479,15 @@ def _build_modelscope(temp: float) -> Any:
     model = LLM_MODEL or (
         entries[0].model if entries else "deepseek-ai/DeepSeek-V4.1-Flash-1017"
     )
-    base_url = entries[0].base_url if entries else "https://api-inference.modelscope.cn/v1"
+    base_url = (
+        entries[0].base_url if entries else "https://api-inference.modelscope.cn/v1"
+    )
     return _build_openai_compatible("modelscope", temp, model, key, base_url)
 
 
-def _build_pool_chain(temp: float, primary_provider: str = "", primary_model: str = "") -> list:
+def _build_pool_chain(
+    temp: float, primary_provider: str = "", primary_model: str = ""
+) -> list:
     """从 LLM_KEY_POOL 与现有单环境变量组装有序故障转移链（自动跳过冷却槽位）。"""
     from .llm.key_pool import get_env_key_pool, is_slot_available
 
@@ -488,7 +495,9 @@ def _build_pool_chain(temp: float, primary_provider: str = "", primary_model: st
     entries = get_env_key_pool()
     # 先把匹配 primary_provider 的池条目排前面
     if primary_provider:
-        entries = sorted(entries, key=lambda e: 0 if e.provider == primary_provider else 1)
+        entries = sorted(
+            entries, key=lambda e: 0 if e.provider == primary_provider else 1
+        )
 
     for e in entries:
         if not is_slot_available(e.slot_id):
@@ -703,7 +712,12 @@ def llm_fallback_chain() -> list:
         model = LLM_MODEL or "glm-4.5-flash"
         base = [model] + [
             m
-            for m in ("glm-4.5-flash", "glm-4-flash-250414", "glm-4-flash", "glm-4.7-flash")
+            for m in (
+                "glm-4.5-flash",
+                "glm-4-flash-250414",
+                "glm-4-flash",
+                "glm-4.7-flash",
+            )
             if m != model
         ]
     try:
@@ -797,7 +811,12 @@ def get_llm(
         model = LLM_MODEL or "glm-4.5-flash"
         preference = [model] + [
             m
-            for m in ("glm-4.5-flash", "glm-4-flash-250414", "glm-4-flash", "glm-4.7-flash")
+            for m in (
+                "glm-4.5-flash",
+                "glm-4-flash-250414",
+                "glm-4-flash",
+                "glm-4.7-flash",
+            )
             if m != model
         ]
         chain: list = [(f"zhipu:{model}", lambda: llm)]
@@ -827,7 +846,9 @@ def get_llm(
         if pool_tail:
             from .llm.failover import RuntimeFailoverLLM
 
-            return RuntimeFailoverLLM([(f"{backend}:{LLM_MODEL or backend}", lambda: llm)] + pool_tail)
+            return RuntimeFailoverLLM(
+                [(f"{backend}:{LLM_MODEL or backend}", lambda: llm)] + pool_tail
+            )
     return llm
 
 

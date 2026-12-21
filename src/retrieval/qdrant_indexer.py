@@ -284,7 +284,9 @@ class QdrantIndexer:
                 if not text.strip():
                     continue
                 for chunk in self._splitter.split_text(text):
-                    doc_id = hashlib.md5(f"{filepath}:{i}".encode()).hexdigest()[:12]
+                    doc_id = hashlib.md5(
+                        f"{filepath}:{i}".encode(), usedforsecurity=False
+                    ).hexdigest()[:12]
                     result.append(
                         {
                             "doc_id": doc_id,
@@ -675,7 +677,12 @@ class QdrantIndexer:
 
         if all_chunks:
             new_point_ids = [
-                int(hashlib.md5(str(c["doc_id"]).encode()).hexdigest()[:15], 16)
+                int(
+                    hashlib.md5(
+                        str(c["doc_id"]).encode(), usedforsecurity=False
+                    ).hexdigest()[:15],
+                    16,
+                )
                 for c in all_chunks
                 if c.get("source") in new_sources and c.get("doc_id")
             ]
@@ -776,7 +783,9 @@ class QdrantIndexer:
             source = meta.get("source") or item.get("source") or f"text#{idx}"
             ext = meta.get("ext") or ".txt"
             for j, chunk in enumerate(self._splitter.split_text(content)):
-                doc_id = hashlib.md5(f"{source}:{idx}:{j}".encode()).hexdigest()[:12]
+                doc_id = hashlib.md5(
+                    f"{source}:{idx}:{j}".encode(), usedforsecurity=False
+                ).hexdigest()[:12]
                 chunks.append(
                     {
                         "doc_id": doc_id,

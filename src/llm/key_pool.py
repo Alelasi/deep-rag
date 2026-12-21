@@ -53,7 +53,10 @@ PROVIDER_DEFAULTS: Dict[str, Tuple[str, str]] = {
         "https://generativelanguage.googleapis.com/v1beta/openai/",
         "gemma-4-31b-it",
     ),
-    "requesty": ("https://router.requesty.ai/v1", "nvidia/nemotron-3.5-lightning-30b-a3b"),
+    "requesty": (
+        "https://router.requesty.ai/v1",
+        "nvidia/nemotron-3.5-lightning-30b-a3b",
+    ),
     "openai": ("https://api.openai.com/v1", "gpt-4o-mini"),
 }
 
@@ -246,10 +249,24 @@ def mark_slot_result(slot_id: str, ok: bool, reason: str = "") -> None:
                 "updated_at": now,
             }
             return
-        if any(m in low for m in ("401", "402", "invalid_api_key", "expired_api_key", "insufficient", "余额不足", "欠费")):
+        if any(
+            m in low
+            for m in (
+                "401",
+                "402",
+                "invalid_api_key",
+                "expired_api_key",
+                "insufficient",
+                "余额不足",
+                "欠费",
+            )
+        ):
             cd = 3600.0
             status = "isolated"
-        elif any(m in low for m in ("429", "1302", "1305", "rate_limit", "rate limit", "访问量过大")):
+        elif any(
+            m in low
+            for m in ("429", "1302", "1305", "rate_limit", "rate limit", "访问量过大")
+        ):
             cd = 45.0
             status = "cooldown"
         else:
@@ -301,7 +318,9 @@ def get_pool_status() -> List[Dict[str, object]]:
         for e in entries:
             st = _slot_state.get(e.slot_id) or {}
             raw_until = st.get("cooldown_until", 0.0)
-            until = float(raw_until) if isinstance(raw_until, (int, float, str)) else 0.0
+            until = (
+                float(raw_until) if isinstance(raw_until, (int, float, str)) else 0.0
+            )
             status = str(st.get("status") or "ready")
             if until > 0 and until <= now:
                 status = "ready"

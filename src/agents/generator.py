@@ -429,6 +429,14 @@ def generate_answer(
 
     try:
         answer = _invoke_llm()
+        try:
+            from src.llm.auto_selector import set_last_used_model
+
+            _prov = getattr(llm, "current_provider", "") or ""
+            if _prov:
+                set_last_used_model(_prov)
+        except Exception as _stat_exc:
+            logger.debug("[Generator] 同步回写活跃模型失败: %s", _stat_exc)
     except Exception as e:
         logger.error(f"[Generator] LLM 调用失败，触发离线降级: {e}")
         fallback = generate_answer_offline(question, relevant_docs)
@@ -681,7 +689,9 @@ def generate_answer_stream(
                                 _prov, question_type=question_type, profile=profile
                             )
                     except Exception as _stat_exc:
-                        logger.debug("[Generator] 记录 TTFT/活跃模型失败: %s", _stat_exc)
+                        logger.debug(
+                            "[Generator] 记录 TTFT/活跃模型失败: %s", _stat_exc
+                        )
                 yielded_chars += len(part)
                 yield part
             else:
@@ -775,10 +785,21 @@ def generate_direct_answer_stream(question: str) -> Generator[str, None, None]:
     ]
 
     yielded_chars = 0
+    _recorded_direct = False
     try:
         for chunk in llm.stream(messages):
             part = getattr(chunk, "content", None) or ""
             if part:
+                if not _recorded_direct:
+                    _recorded_direct = True
+                    try:
+                        from src.llm.auto_selector import set_last_used_model
+
+                        _prov = getattr(llm, "current_provider", "") or ""
+                        if _prov:
+                            set_last_used_model(_prov, question_type="chitchat")
+                    except Exception as _stat_exc:
+                        logger.debug("[Generator] 直答回写活跃模型失败: %s", _stat_exc)
                 yielded_chars += len(part)
                 yield part
         if yielded_chars > 0:

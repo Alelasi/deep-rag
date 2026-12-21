@@ -200,7 +200,9 @@ class Indexer:
             chunks = self._splitter.split_text(content)
             result = []
             for i, chunk in enumerate(chunks):
-                doc_id = hashlib.md5(f"{filepath}:{i}".encode()).hexdigest()[:12]
+                doc_id = hashlib.md5(
+                    f"{filepath}:{i}".encode(), usedforsecurity=False
+                ).hexdigest()[:12]
                 result.append(
                     {
                         "doc_id": doc_id,
@@ -330,9 +332,9 @@ class Indexer:
         collection = self._get_collection()
         chunks = []
         for i, t in enumerate(texts):
-            doc_id = hashlib.md5(f"{t.get('source', 'text')}:{i}".encode()).hexdigest()[
-                :12
-            ]
+            doc_id = hashlib.md5(
+                f"{t.get('source', 'text')}:{i}".encode(), usedforsecurity=False
+            ).hexdigest()[:12]
             chunks.append(
                 {
                     "doc_id": doc_id,
@@ -360,7 +362,9 @@ class Indexer:
         try:
             collection.delete(ids=[doc_id])
         except Exception as exc:
-            logger.debug(f"[Indexer] update_document 删除旧记录失败（可能尚不存在）: {doc_id} ({exc})")
+            logger.debug(
+                f"[Indexer] update_document 删除旧记录失败（可能尚不存在）: {doc_id} ({exc})"
+            )
         embedder = self._get_embedder()
         embedding = embedder.encode([new_text]).tolist()
         for attempt in range(1, _MAX_RETRIES + 1):
@@ -407,7 +411,9 @@ class Indexer:
                 if "content_hash" in meta:
                     existing[mid] = meta["content_hash"]
         except Exception as exc:
-            logger.warning(f"[Indexer] 读取既有 content_hash 失败，将按全量新增处理: {exc}")
+            logger.warning(
+                f"[Indexer] 读取既有 content_hash 失败，将按全量新增处理: {exc}"
+            )
 
         stats = {"added": 0, "updated": 0, "skipped": 0}
         embedder = self._get_embedder()
@@ -465,10 +471,14 @@ class Indexer:
                 if len(content) < 20:
                     continue
 
-                content_hash = hashlib.md5(content.encode()).hexdigest()
+                content_hash = hashlib.md5(
+                    content.encode(), usedforsecurity=False
+                ).hexdigest()
                 chunks = self._splitter.split_text(content)
                 for i, chunk in enumerate(chunks):
-                    doc_id = hashlib.md5(f"{filepath}:{i}".encode()).hexdigest()[:12]
+                    doc_id = hashlib.md5(
+                        f"{filepath}:{i}".encode(), usedforsecurity=False
+                    ).hexdigest()[:12]
                     old_hash = existing.get(doc_id)
                     if old_hash == content_hash:
                         stats["skipped"] += 1
@@ -477,7 +487,9 @@ class Indexer:
                         try:
                             collection.delete(ids=[doc_id])
                         except Exception as exc:
-                            logger.debug(f"[Indexer] 增量更新删除旧块失败: {doc_id} ({exc})")
+                            logger.debug(
+                                f"[Indexer] 增量更新删除旧块失败: {doc_id} ({exc})"
+                            )
                         stats["updated"] += 1
                     else:
                         stats["added"] += 1
@@ -527,7 +539,9 @@ class Indexer:
         try:
             self.client.delete_collection(self.collection_name)
         except Exception as exc:
-            logger.debug(f"[Indexer] clear 删除集合失败（可能尚不存在）: {self.collection_name} ({exc})")
+            logger.debug(
+                f"[Indexer] clear 删除集合失败（可能尚不存在）: {self.collection_name} ({exc})"
+            )
         self._collection = None
         self._bm25 = None
         self._bm25_docs = []

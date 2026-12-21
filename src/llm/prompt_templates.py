@@ -384,7 +384,7 @@ class PromptVersionControl:
 
         # 计算哈希
         content = template.render()
-        hash_val = hashlib.md5(content.encode()).hexdigest()[:8]
+        hash_val = hashlib.md5(content.encode(), usedforsecurity=False).hexdigest()[:8]
 
         version = PromptVersion(
             name=template.name,

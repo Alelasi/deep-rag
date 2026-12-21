@@ -466,7 +466,7 @@ _llm_cache: "TTLCache" = TTLCache(ttl=_CACHE_TTL, max_size=_MAX_CACHE_SIZE, lru=
 def _make_cache_key(question: str, context: str, model: str = "") -> str:
     """生成缓存键"""
     raw = f"{question}|||{context[:500]}|||{model}"
-    return hashlib.md5(raw.encode()).hexdigest()
+    return hashlib.md5(raw.encode(), usedforsecurity=False).hexdigest()
 
 
 def get_cached_llm_response(cache_key: str) -> Optional[str]:

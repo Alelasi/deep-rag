@@ -67,7 +67,7 @@ def file_fingerprint(path: Path) -> tuple[str, float]:
         （分块读取，恒定内存），mtime 为 ``st_mtime`` 秒级浮点。
     """
     p = Path(path)
-    h = hashlib.md5()
+    h = hashlib.md5(usedforsecurity=False)
     with open(p, "rb") as f:
         while True:
             chunk = f.read(_HASH_CHUNK)

@@ -193,7 +193,9 @@ class PromptCacheManager:
 
     def _check_cache_hit(self, system_prompt: str) -> None:
         """检查是否命中缓存（基于System Prompt哈希）；线程安全"""
-        current_hash = hashlib.md5(system_prompt.encode()).hexdigest()
+        current_hash = hashlib.md5(
+            system_prompt.encode(), usedforsecurity=False
+        ).hexdigest()
 
         with self._lock:
             if self._last_system_prompt_hash == current_hash:

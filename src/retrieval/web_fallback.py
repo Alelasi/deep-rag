@@ -19,7 +19,6 @@ import logging
 import os
 import re
 import threading
-import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import Dict, List, Optional
@@ -720,8 +719,13 @@ def _parse_rss_items(raw: bytes, limit: int = 20) -> List[Dict]:
     解析失败返回 []（记 warning），不抛异常：单个源格式坏掉不该炸整条级联链路。
     """
     try:
-        root = ET.fromstring(raw)
-    except ET.ParseError as e:
+        from defusedxml import ElementTree as _SafeET
+
+        root = _SafeET.fromstring(raw)
+    except ImportError:
+        log.warning("defusedxml unavailable, skip untrusted RSS XML parsing")
+        return []
+    except Exception as e:
         log.warning("RSS parse error: %s", e)
         return []
     out: List[Dict] = []

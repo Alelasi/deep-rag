@@ -660,7 +660,9 @@ def stream_query(
         "answer": answer,
         "citations": citations,
         "no_knowledge": no_knowledge,
-        "hallucination_score": 0.0 if no_knowledge else fact_result["hallucination_score"],
+        "hallucination_score": (
+            0.0 if no_knowledge else fact_result["hallucination_score"]
+        ),
         "fact_check_passed": True if no_knowledge else fact_result["passed"],
         "fact_check_skipped": bool(fact_result.get("skipped")) or no_knowledge,
         "unsupported_claims": [] if no_knowledge else fact_result["unsupported_claims"],

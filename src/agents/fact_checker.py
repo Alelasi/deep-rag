@@ -227,13 +227,7 @@ def check_facts_offline(answer: str, source_docs: list[GradedDocument]) -> dict:
     # 提取答案中的关键句（按句号/换行分割，剥离格式标签与引用编号以免污染词覆盖率）
     import re
 
-    def _to_simp(text: str) -> str:
-        try:
-            import zhconv
-
-            return zhconv.convert(text, "zh-cn")
-        except Exception:
-            return text
+    from src.agents.citation_extractor import to_simp as _to_simp
 
     def _tokenize(text: str) -> set[str]:
         return {

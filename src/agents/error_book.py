@@ -113,7 +113,9 @@ class ErrorBook:
             "fact_check_confidence": state.get("fact_check_confidence", None),
         }
 
-        rec_id = hashlib.md5(question.encode("utf-8")).hexdigest()[:16]
+        rec_id = hashlib.md5(
+            question.encode("utf-8"), usedforsecurity=False
+        ).hexdigest()[:16]
         record = {
             "id": rec_id,
             "timestamp": datetime.now().isoformat(timespec="seconds"),
