@@ -46,6 +46,7 @@
     保持一致**（见该模块顶部说明）：新增字段时三处一起改，否则客户端解析
     会因端点不同而行为不一致。
 """
+
 from __future__ import annotations
 
 import json
@@ -68,7 +69,12 @@ if str(_ROOT) not in sys.path:
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    PlainTextResponse,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -95,6 +101,7 @@ from src.security import (
 
 try:
     from src.logging_config import configure_logging
+
     _lvl = getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO)
     configure_logging(level=_lvl)  # 幂等：重复调用不会叠加 handler
 except Exception:
@@ -112,6 +119,7 @@ try:
         install_pii_log_filter,
         is_pii_redaction_enabled,
     )
+
     OBSERVABILITY_AVAILABLE = True
 except Exception as _obs_err:  # pragma: no cover - 取决于部署环境
     logger.warning("可观测模块不可用，/metrics 将退化为基础指标: %s", _obs_err)
@@ -132,6 +140,7 @@ try:
         reset_current_tenant,
         tenant_from_header,
     )
+
     MULTITENANT_AVAILABLE = True
 except Exception as _mt_err:  # pragma: no cover - 取决于部署环境
     logger.warning("多租户模块不可用，按单租户运行: %s", _mt_err)
@@ -149,10 +158,12 @@ except Exception as _mt_err:  # pragma: no cover - 取决于部署环境
 # 所以必须在装饰器执行前判定）。
 try:  # pragma: no cover - 依赖探测
     import python_multipart  # noqa: F401
+
     MULTIPART_AVAILABLE = True
 except Exception:  # pragma: no cover
     try:
         import multipart  # noqa: F401
+
         MULTIPART_AVAILABLE = True
     except Exception:
         MULTIPART_AVAILABLE = False
@@ -168,12 +179,15 @@ def _active_index_exts() -> List[str]:
     """当前实际可索引的扩展名（含解析器格式），排序后返回。"""
     try:
         from src.retrieval.qdrant_indexer import _active_exts
+
         return sorted(_active_exts())
     except Exception:
         return sorted({".md", ".txt", ".py", ".json", ".yaml", ".yml", ".html"})
 
 
-def _index_directory_ex(collection_name: str, directory: str, *, mode: str, prune: bool) -> Dict[str, int]:
+def _index_directory_ex(
+    collection_name: str, directory: str, *, mode: str, prune: bool
+) -> Dict[str, int]:
     """调用索引器的三态索引，统一返回 IndexStats.as_dict()。
 
     Raises:
@@ -189,6 +203,7 @@ def _index_directory_ex(collection_name: str, directory: str, *, mode: str, prun
     stats = indexer.index_directory_ex(directory, mode=mode, prune=prune)
     as_dict = getattr(stats, "as_dict", None)
     return as_dict() if callable(as_dict) else dict(stats or {})
+
 
 START_TIME = time.time()
 REQUEST_COUNT = {
@@ -275,7 +290,9 @@ async def _security_startup_check() -> None:
             except Exception as _je:
                 logger.debug("jieba 预热跳过: %s", _je)
 
-        _threading.Thread(target=_prewarm_jieba, name="jieba-prewarm", daemon=True).start()
+        _threading.Thread(
+            target=_prewarm_jieba, name="jieba-prewarm", daemon=True
+        ).start()
     except Exception:
         pass
 
@@ -286,7 +303,8 @@ async def _security_startup_check() -> None:
             if budget:
                 logger.info(
                     "LLM 预算：限额 $%.2f，强制拦截=%s",
-                    budget["limit_usd"], budget.get("enforce"),
+                    budget["limit_usd"],
+                    budget.get("enforce"),
                 )
             else:
                 logger.info("LLM 预算未配置；可通过 POST /budget 设置上限。")
@@ -304,7 +322,9 @@ async def _security_startup_check() -> None:
 
     def _warm():
         if lazy_embed:
-            logger.info("已启用 DEEP_RAG_LAZY_EMBED=1，跳过启动期 embedding 预热以节省内存。")
+            logger.info(
+                "已启用 DEEP_RAG_LAZY_EMBED=1，跳过启动期 embedding 预热以节省内存。"
+            )
         else:
             try:
                 from src.ui.model_cache import get_embedding_model
@@ -412,7 +432,9 @@ class IndexResponse(BaseModel):
 
 
 class IncrementalIndexRequest(BaseModel):
-    directory: str = Field(..., min_length=1, description="文档目录（须在 INDEX_ALLOWED_ROOTS 内）")
+    directory: str = Field(
+        ..., min_length=1, description="文档目录（须在 INDEX_ALLOWED_ROOTS 内）"
+    )
     collection: str = Field("default", min_length=1, description="目标集合名")
     mode: str = Field("incremental", description="skip | incremental | force")
     prune: bool = Field(False, description="清理磁盘上已删文件的残留向量")
@@ -670,27 +692,51 @@ def auth_register(payload: AuthRequest, request: Request, response: Response):
         raise HTTPException(status_code=status, detail=err)
     token = issue_token(payload.username)
     response.set_cookie(
-        COOKIE_NAME, token, max_age=SESSION_TTL, httponly=True, samesite="lax",
-        secure=(request.url.scheme == "https"), path="/",
+        COOKIE_NAME,
+        token,
+        max_age=SESSION_TTL,
+        httponly=True,
+        samesite="lax",
+        secure=(request.url.scheme == "https"),
+        path="/",
     )
-    audit_log("auth_register", request_id="", client=_client_ip(request),
-              detail={"user": payload.username})
+    audit_log(
+        "auth_register",
+        request_id="",
+        client=_client_ip(request),
+        detail={"user": payload.username},
+    )
     return {"authenticated": True, "username": payload.username}
 
 
 @app.post("/auth/login")
 def auth_login(payload: AuthRequest, request: Request, response: Response):
-    from src.security.web_auth import SESSION_TTL, COOKIE_NAME, authenticate, issue_token
+    from src.security.web_auth import (
+        SESSION_TTL,
+        COOKIE_NAME,
+        authenticate,
+        issue_token,
+    )
 
     _login_throttle(_client_ip(request))
     if not authenticate(payload.username, payload.password):
-        audit_log("auth_login_failed", request_id="", client=_client_ip(request),
-                  detail={"user": payload.username}, level="warning")
+        audit_log(
+            "auth_login_failed",
+            request_id="",
+            client=_client_ip(request),
+            detail={"user": payload.username},
+            level="warning",
+        )
         raise HTTPException(status_code=401, detail="用户名或密码错误")
     token = issue_token(payload.username)
     response.set_cookie(
-        COOKIE_NAME, token, max_age=SESSION_TTL, httponly=True, samesite="lax",
-        secure=(request.url.scheme == "https"), path="/",
+        COOKIE_NAME,
+        token,
+        max_age=SESSION_TTL,
+        httponly=True,
+        samesite="lax",
+        secure=(request.url.scheme == "https"),
+        path="/",
     )
     return {"authenticated": True, "username": payload.username}
 
@@ -721,8 +767,11 @@ class LLMSettings(BaseModel):
 
 
 @app.get("/settings/models")
-def get_backend_models(backend: str = "", include_small: bool = False,
-                       request_id: str = Depends(require_access)):
+def get_backend_models(
+    backend: str = "",
+    include_small: bool = False,
+    request_id: str = Depends(require_access),
+):
     """某后端的可用模型列表。默认隐藏 <30B 的小模型（用户口径）。"""
     from src.config import LLM_BACKEND
     from src.llm.model_catalog import list_models
@@ -746,16 +795,23 @@ def get_llm_settings(request_id: str = Depends(require_access)):
     pool_providers = {e.provider for e in get_env_key_pool()}
     keys = {
         "zhipu": bool(os.getenv("ZHIPU_API_KEY")) or ("zhipu" in pool_providers),
-        "siliconcloud": bool(os.getenv("SILICONFLOW_API_KEY")) or ("siliconcloud" in pool_providers),
+        "siliconcloud": bool(os.getenv("SILICONFLOW_API_KEY"))
+        or ("siliconcloud" in pool_providers),
         "groq": bool(os.getenv("GROQ_API_KEY")) or ("groq" in pool_providers),
-        "cerebras": bool(os.getenv("CEREBRAS_API_KEY")) or ("cerebras" in pool_providers),
-        "openrouter": bool(os.getenv("OPENROUTER_API_KEY")) or ("openrouter" in pool_providers),
+        "cerebras": bool(os.getenv("CEREBRAS_API_KEY"))
+        or ("cerebras" in pool_providers),
+        "openrouter": bool(os.getenv("OPENROUTER_API_KEY"))
+        or ("openrouter" in pool_providers),
         "amd": bool(os.getenv("AMD_API_KEY")) or ("amd" in pool_providers),
-        "modelscope": bool(os.getenv("MODELSCOPE_API_KEY")) or ("modelscope" in pool_providers),
+        "modelscope": bool(os.getenv("MODELSCOPE_API_KEY"))
+        or ("modelscope" in pool_providers),
         "pool": bool(pool_providers),
-        "auto_smart": bool(pool_providers) or bool(os.getenv("ZHIPU_API_KEY")) or bool(os.getenv("OPENROUTER_API_KEY")),
+        "auto_smart": bool(pool_providers)
+        or bool(os.getenv("ZHIPU_API_KEY"))
+        or bool(os.getenv("OPENROUTER_API_KEY")),
         "openai": bool(os.getenv("OPENAI_API_KEY")) or ("openai" in pool_providers),
-        "anthropic": bool(os.getenv("ANTHROPIC_API_KEY")) or ("anthropic" in pool_providers),
+        "anthropic": bool(os.getenv("ANTHROPIC_API_KEY"))
+        or ("anthropic" in pool_providers),
         "ollama": True,
         "lmstudio": True,
         "auto": True,
@@ -788,12 +844,19 @@ def set_llm_settings(payload: LLMSettings, request_id: str = Depends(require_acc
 
         fp = _ROOT / "data" / "runtime_llm.json"
         fp.parent.mkdir(parents=True, exist_ok=True)
-        fp.write_text(_json.dumps({"backend": payload.backend, "model": payload.model},
-                                  ensure_ascii=False), encoding="utf-8")
+        fp.write_text(
+            _json.dumps(
+                {"backend": payload.backend, "model": payload.model}, ensure_ascii=False
+            ),
+            encoding="utf-8",
+        )
     except Exception:
         logger.warning("模型选择未能持久化（本次已生效）", exc_info=True)
-    audit_log("llm_switched", request_id=request_id,
-              detail={"backend": payload.backend, "model": payload.model})
+    audit_log(
+        "llm_switched",
+        request_id=request_id,
+        detail={"backend": payload.backend, "model": payload.model},
+    )
     return {"status": "ok", "backend": payload.backend, "model": payload.model}
 
 
@@ -895,6 +958,7 @@ async def metrics():
     uptime = int(time.time() - START_TIME)
     try:
         import psutil
+
         cpu_percent = psutil.cpu_percent(interval=0.05)
         memory = psutil.virtual_memory()
         mem_used = memory.used
@@ -904,7 +968,8 @@ async def metrics():
         mem_used = 0
         mem_pct = 0.0
 
-    return f"""# HELP deeprag_uptime_seconds Application uptime in seconds
+    return (
+        f"""# HELP deeprag_uptime_seconds Application uptime in seconds
 # TYPE deeprag_uptime_seconds gauge
 deeprag_uptime_seconds {uptime}
 
@@ -931,7 +996,9 @@ deeprag_memory_usage_percent {mem_pct}
 # HELP deeprag_info Application information
 # TYPE deeprag_info gauge
 deeprag_info{{version="{PACKAGE_VERSION}",capability="{CAPABILITY_VERSION}",vector_db="{VECTOR_DB}",agentic_rag="{ENABLE_AGENTIC_RAG}"}} 1
-""" + _render_extended_metrics()
+"""
+        + _render_extended_metrics()
+    )
 
 
 def _prom_label(value: Any) -> str:
@@ -940,12 +1007,7 @@ def _prom_label(value: Any) -> str:
     模型名/租户名来自外部输入，不转义会直接产出非法的 exposition 格式，
     导致 Prometheus 整个抓取失败（不是只丢一条指标）。
     """
-    return (
-        str(value)
-        .replace("\\", "\\\\")
-        .replace('"', '\\"')
-        .replace("\n", "\\n")
-    )
+    return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
 def _render_extended_metrics() -> str:
@@ -992,12 +1054,16 @@ def _render_extended_metrics() -> str:
                 )
 
         budget = summary.get("budget")
-        lines.append("\n# HELP deeprag_budget_limit_usd Configured budget limit (0=unset)")
+        lines.append(
+            "\n# HELP deeprag_budget_limit_usd Configured budget limit (0=unset)"
+        )
         lines.append("# TYPE deeprag_budget_limit_usd gauge")
         lines.append(f"deeprag_budget_limit_usd {budget['limit_usd'] if budget else 0}")
         lines.append("\n# HELP deeprag_budget_usage_ratio Budget usage ratio (0-1+)")
         lines.append("# TYPE deeprag_budget_usage_ratio gauge")
-        lines.append(f"deeprag_budget_usage_ratio {budget['usage_rate'] if budget else 0}")
+        lines.append(
+            f"deeprag_budget_usage_ratio {budget['usage_rate'] if budget else 0}"
+        )
         lines.append("\n# HELP deeprag_budget_tripped Budget circuit breaker state")
         lines.append("# TYPE deeprag_budget_tripped gauge")
         lines.append(
@@ -1016,7 +1082,7 @@ def _render_extended_metrics() -> str:
                 for q in ("p50", "p90", "p99"):
                     lines.append(
                         f'deeprag_node_latency_ms{{node="{label}",quantile="{q}"}} '
-                        f'{stats.get(q, 0):.3f}'
+                        f"{stats.get(q, 0):.3f}"
                     )
             lines.append("\n# HELP deeprag_node_calls_total Node invocation count")
             lines.append("# TYPE deeprag_node_calls_total counter")
@@ -1034,13 +1100,12 @@ def _render_extended_metrics() -> str:
 
 class BudgetRequest(BaseModel):
     """预算设置请求体"""
+
     budget_usd: float = Field(..., gt=0, description="预算上限（美元）")
     warning_threshold: float = Field(
         0.8, gt=0, le=1, description="告警阈值（0-1），达到即打 WARNING 日志"
     )
-    enforce: bool = Field(
-        False, description="是否硬拦截：超限时 /query 直接返回 429"
-    )
+    enforce: bool = Field(False, description="是否硬拦截：超限时 /query 直接返回 429")
 
 
 @app.get("/budget")
@@ -1110,7 +1175,9 @@ async def list_collections(request_id: str = Depends(require_access)):
 
 
 @app.post("/index", response_model=IndexResponse)
-async def index_docs(req: IndexRequest, request: Request, request_id: str = Depends(require_access)):
+async def index_docs(
+    req: IndexRequest, request: Request, request_id: str = Depends(require_access)
+):
     """索引一个文档目录（服务端路径，不是上传）。
 
     🔒 安全关键：docs_dir 必须过 `validate_index_path` 沙箱校验。这个校验
@@ -1133,7 +1200,13 @@ async def index_docs(req: IndexRequest, request: Request, request_id: str = Depe
         docs_path = validate_index_path(req.docs_dir)
     except PermissionError as e:
         REQUEST_COUNT["errors"] += 1
-        audit_log("index_denied", request_id=request_id, client=client, detail={"err": str(e)}, level="warning")
+        audit_log(
+            "index_denied",
+            request_id=request_id,
+            client=client,
+            detail={"err": str(e)},
+            level="warning",
+        )
         raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
         REQUEST_COUNT["errors"] += 1
@@ -1145,14 +1218,24 @@ async def index_docs(req: IndexRequest, request: Request, request_id: str = Depe
     except Exception as e:
         REQUEST_COUNT["errors"] += 1
         logger.exception("Index failed")
-        audit_log("index_error", request_id=request_id, client=client, detail={"err": str(e)}, level="error")
+        audit_log(
+            "index_error",
+            request_id=request_id,
+            client=client,
+            detail={"err": str(e)},
+            level="error",
+        )
         raise HTTPException(status_code=500, detail="Index failed")
 
     audit_log(
         "index_ok",
         request_id=request_id,
         client=client,
-        detail={"collection": req.collection_name, "chunks": count, "path": str(docs_path)},
+        detail={
+            "collection": req.collection_name,
+            "chunks": count,
+            "path": str(docs_path),
+        },
     )
     return IndexResponse(
         collection_name=req.collection_name,
@@ -1174,20 +1257,30 @@ async def index_incremental(
     mode = (req.mode or "incremental").strip().lower()
     if mode not in INDEX_MODES:
         REQUEST_COUNT["errors"] += 1
-        raise HTTPException(status_code=400, detail=f"未知 mode={req.mode!r}，可选 {list(INDEX_MODES)}")
+        raise HTTPException(
+            status_code=400, detail=f"未知 mode={req.mode!r}，可选 {list(INDEX_MODES)}"
+        )
 
     try:
         docs_path = validate_index_path(req.directory)
     except PermissionError as e:
         REQUEST_COUNT["errors"] += 1
-        audit_log("index_denied", request_id=request_id, client=client, detail={"err": str(e)}, level="warning")
+        audit_log(
+            "index_denied",
+            request_id=request_id,
+            client=client,
+            detail={"err": str(e)},
+            level="warning",
+        )
         raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
         REQUEST_COUNT["errors"] += 1
         raise HTTPException(status_code=400, detail=str(e))
 
     try:
-        stats = _index_directory_ex(req.collection, str(docs_path), mode=mode, prune=req.prune)
+        stats = _index_directory_ex(
+            req.collection, str(docs_path), mode=mode, prune=req.prune
+        )
     except PermissionError as e:
         REQUEST_COUNT["errors"] += 1
         audit_log(
@@ -1206,14 +1299,25 @@ async def index_incremental(
     except Exception as e:
         REQUEST_COUNT["errors"] += 1
         logger.exception("Incremental index failed")
-        audit_log("index_error", request_id=request_id, client=client, detail={"err": str(e)[:300]}, level="error")
+        audit_log(
+            "index_error",
+            request_id=request_id,
+            client=client,
+            detail={"err": str(e)[:300]},
+            level="error",
+        )
         raise HTTPException(status_code=500, detail="Index failed")
 
     audit_log(
         "index_incremental_ok",
         request_id=request_id,
         client=client,
-        detail={"collection": req.collection, "mode": mode, "prune": req.prune, "stats": stats},
+        detail={
+            "collection": req.collection,
+            "mode": mode,
+            "prune": req.prune,
+            "stats": stats,
+        },
     )
     return IncrementalIndexResponse(
         collection_name=req.collection,
@@ -1249,7 +1353,9 @@ if MULTIPART_AVAILABLE:
                 raw_name = upload.filename or ""
                 safe_name = Path(raw_name).name  # 防目录穿越
                 if not safe_name:
-                    rejected.append(RejectedFile(filename=raw_name, reason="文件名为空"))
+                    rejected.append(
+                        RejectedFile(filename=raw_name, reason="文件名为空")
+                    )
                     continue
                 ext = Path(safe_name).suffix.lower()
                 if ext not in active_exts:
@@ -1265,7 +1371,12 @@ if MULTIPART_AVAILABLE:
                     with open(target, "wb") as fh:
                         shutil.copyfileobj(upload.file, fh)
                 except Exception as e:  # noqa: BLE001 - 单文件落盘失败不应中断整批
-                    rejected.append(RejectedFile(filename=safe_name, reason=f"写入临时目录失败: {str(e)[:120]}"))
+                    rejected.append(
+                        RejectedFile(
+                            filename=safe_name,
+                            reason=f"写入临时目录失败: {str(e)[:120]}",
+                        )
+                    )
                     continue
                 finally:
                     try:
@@ -1280,13 +1391,22 @@ if MULTIPART_AVAILABLE:
                     mode="incremental",
                     accepted=[],
                     rejected=rejected,
-                    stats={"added": 0, "updated": 0, "skipped": 0, "deleted": 0, "files": 0, "errors": 0},
+                    stats={
+                        "added": 0,
+                        "updated": 0,
+                        "skipped": 0,
+                        "deleted": 0,
+                        "files": 0,
+                        "errors": 0,
+                    },
                     supported_exts=active_exts,
                     request_id=request_id,
                 )
 
             try:
-                stats = _index_directory_ex(collection, tmpdir, mode="incremental", prune=False)
+                stats = _index_directory_ex(
+                    collection, tmpdir, mode="incremental", prune=False
+                )
             except PermissionError as e:
                 REQUEST_COUNT["errors"] += 1
                 audit_log(
@@ -1296,13 +1416,21 @@ if MULTIPART_AVAILABLE:
                     detail={"collection": collection, "err": str(e)[:300]},
                     level="warning",
                 )
-                raise HTTPException(status_code=403, detail=f"{WRITE_PROTECTED_HINT}。{e}")
+                raise HTTPException(
+                    status_code=403, detail=f"{WRITE_PROTECTED_HINT}。{e}"
+                )
             except HTTPException:
                 raise
             except Exception as e:
                 REQUEST_COUNT["errors"] += 1
                 logger.exception("Upload index failed")
-                audit_log("upload_error", request_id=request_id, client=client, detail={"err": str(e)[:300]}, level="error")
+                audit_log(
+                    "upload_error",
+                    request_id=request_id,
+                    client=client,
+                    detail={"err": str(e)[:300]},
+                    level="error",
+                )
                 raise HTTPException(status_code=500, detail="Upload index failed")
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
@@ -1311,7 +1439,12 @@ if MULTIPART_AVAILABLE:
             "upload_ok",
             request_id=request_id,
             client=client,
-            detail={"collection": collection, "accepted": len(accepted), "rejected": len(rejected), "stats": stats},
+            detail={
+                "collection": collection,
+                "accepted": len(accepted),
+                "rejected": len(rejected),
+                "stats": stats,
+            },
         )
         return UploadResponse(
             collection_name=collection,
@@ -1339,15 +1472,20 @@ else:  # pragma: no cover - 依赖缺失时的降级分支
 
 
 @app.get("/collections/{name}/stats", response_model=CollectionStatsResponse)
-async def collection_stats_endpoint(name: str, request_id: str = Depends(require_access)):
+async def collection_stats_endpoint(
+    name: str, request_id: str = Depends(require_access)
+):
     """集合采样统计：向量数、schema 版本分布、写保护状态、样本 source。"""
     try:
         from src.ui.vector_db_manager import collection_stats
+
         data = collection_stats(name, sample_limit=200, source_limit=20)
     except Exception as e:
         REQUEST_COUNT["errors"] += 1
         logger.exception("Collection stats failed")
-        raise HTTPException(status_code=500, detail=f"Collection stats failed: {str(e)[:200]}")
+        raise HTTPException(
+            status_code=500, detail=f"Collection stats failed: {str(e)[:200]}"
+        )
 
     if not data.get("exists"):
         raise HTTPException(status_code=404, detail=f"Collection not found: {name}")
@@ -1360,11 +1498,13 @@ async def list_parsers(request_id: str = Depends(require_access)):
     """当前实际可用的解析扩展名（供前端提示可上传格式）。"""
     try:
         from src.retrieval.qdrant_indexer import BASE_EXTS
+
         base = sorted(BASE_EXTS)
     except Exception:
         base = []
     try:
         from src.retrieval import parsers
+
         parser_exts = sorted(parsers.supported_exts())
     except Exception:
         parser_exts = []
@@ -1441,12 +1581,33 @@ def _enforce_budget_or_429(request_id: str, client: str) -> None:
 # 速度档：参数是真实生效的，不是 UI 装饰。
 # fast 跳过事实校验与冲突检测，答案会标注 skipped，不会假装校验通过。
 _PROFILE_PRESETS = {
-    "fast": {"top_k": 4, "checks": False, "web": False, "retries": 0, "mode": "simple",
-             "label": "快速", "note": "简化检索，跳过事实校验与冲突检测"},
-    "balanced": {"top_k": 8, "checks": True, "web": True, "retries": 1, "mode": "auto",
-                 "label": "均衡", "note": "默认链路"},
-    "precise": {"top_k": 12, "checks": True, "web": True, "retries": 2, "mode": "auto",
-                "label": "精准", "note": "更多召回 + 两轮纠错"},
+    "fast": {
+        "top_k": 4,
+        "checks": False,
+        "web": False,
+        "retries": 0,
+        "mode": "simple",
+        "label": "快速",
+        "note": "简化检索，跳过事实校验与冲突检测",
+    },
+    "balanced": {
+        "top_k": 8,
+        "checks": True,
+        "web": True,
+        "retries": 1,
+        "mode": "auto",
+        "label": "均衡",
+        "note": "默认链路",
+    },
+    "precise": {
+        "top_k": 12,
+        "checks": True,
+        "web": True,
+        "retries": 2,
+        "mode": "auto",
+        "label": "精准",
+        "note": "更多召回 + 两轮纠错",
+    },
 }
 
 
@@ -1486,7 +1647,12 @@ def _active_model_label(prefer_last_used: bool = False) -> str:
         llm = get_llm(0.3)
         raw_name = str(getattr(llm, "current_provider", None) or LLM_MODEL or "")
         name = _format_provider_label(raw_name)
-        if LLM_MODEL and raw_name and raw_name != LLM_MODEL and LLM_MODEL not in raw_name:
+        if (
+            LLM_MODEL
+            and raw_name
+            and raw_name != LLM_MODEL
+            and LLM_MODEL not in raw_name
+        ):
             return f"{name} (降级)"
         return name
     except Exception:
@@ -1524,7 +1690,9 @@ def _answer_payload(
     }
 
 
-def _persist_history(question: str, result: Dict[str, Any], mode: str, user: str = "local") -> None:
+def _persist_history(
+    question: str, result: Dict[str, Any], mode: str, user: str = "local"
+) -> None:
     """把成功的问答追加进 data/chat_history.json（与 Streamlit 版共用一份）。
 
     历史是附加能力：任何失败只记 warning，绝不能让查询本身返回 500
@@ -1548,19 +1716,34 @@ def _persist_history(question: str, result: Dict[str, Any], mode: str, user: str
             # 单用户本地模式沿用旧的全局历史文件，保持与 Streamlit 版一致
             from src.ui.history_manager import save_qa
 
-            save_qa(question, result.get("answer", ""), mode=mode,
-                    metrics=metrics, citations=cites, agent_trace=trace)
+            save_qa(
+                question,
+                result.get("answer", ""),
+                mode=mode,
+                metrics=metrics,
+                citations=cites,
+                agent_trace=trace,
+            )
         else:
             from src.ui.user_history import add
 
-            add(user, question, result.get("answer", ""), mode=mode,
-                metrics=metrics, citations=cites, agent_trace=trace)
+            add(
+                user,
+                question,
+                result.get("answer", ""),
+                mode=mode,
+                metrics=metrics,
+                citations=cites,
+                agent_trace=trace,
+            )
     except Exception as e:  # pragma: no cover - 取决于部署环境是否可写
         logger.warning("历史写入失败（不影响本次查询）: %s", e)
 
 
 @app.post("/query", response_model=QueryResponse)
-def query_endpoint(req: QueryRequest, request: Request, request_id: str = Depends(require_access)):
+def query_endpoint(
+    req: QueryRequest, request: Request, request_id: str = Depends(require_access)
+):
     """单次 RAG 查询（非流式）。要逐字输出请用 /query/stream。
 
     执行顺序（每一步都可能提前返回，顺序有意如此）：
@@ -1616,7 +1799,9 @@ def query_endpoint(req: QueryRequest, request: Request, request_id: str = Depend
         },
     )
 
-    _persist_history(question, result, str(result.get("mode") or get_retrieval_mode()), request_id)
+    _persist_history(
+        question, result, str(result.get("mode") or get_retrieval_mode()), request_id
+    )
 
     return QueryResponse(
         question=question,
@@ -1636,7 +1821,9 @@ def query_endpoint(req: QueryRequest, request: Request, request_id: str = Depend
 
 
 @app.post("/query/stream")
-def query_stream(req: QueryRequest, request: Request, user: str = Depends(require_access)):
+def query_stream(
+    req: QueryRequest, request: Request, user: str = Depends(require_access)
+):
     """流式查询：token 逐字下发，metadata 收尾。
 
     与旧实现的区别：不再先跑完 LangGraph 再一次性吐结果，而是直接走
@@ -1653,9 +1840,13 @@ def query_stream(req: QueryRequest, request: Request, user: str = Depends(requir
 
     _enforce_budget_or_429(request_id="", client=client)
 
-    profile = _PROFILE_PRESETS.get((req.profile or "balanced").lower(), _PROFILE_PRESETS["balanced"])
+    profile = _PROFILE_PRESETS.get(
+        (req.profile or "balanced").lower(), _PROFILE_PRESETS["balanced"]
+    )
     # 最近连续变慢时自动降到最省的一档；显式选精准的不动，那是用户在拿速度换质量
-    auto_downgraded = latency_guard.is_degraded() and (req.profile or "balanced").lower() != "precise"
+    auto_downgraded = (
+        latency_guard.is_degraded() and (req.profile or "balanced").lower() != "precise"
+    )
     if auto_downgraded:
         profile = _PROFILE_PRESETS["fast"]
     top_k = int(req.top_k or profile["top_k"])
@@ -1665,9 +1856,15 @@ def query_stream(req: QueryRequest, request: Request, user: str = Depends(requir
 
     def event_stream():
         t0 = time.time()
-        yield sse({"type": "accepted", "profile": "fast" if auto_downgraded else (req.profile or "balanced"),
-                   "top_k": top_k, "collection": req.collection_name,
-                   "degraded": auto_downgraded})
+        yield sse(
+            {
+                "type": "accepted",
+                "profile": "fast" if auto_downgraded else (req.profile or "balanced"),
+                "top_k": top_k,
+                "collection": req.collection_name,
+                "degraded": auto_downgraded,
+            }
+        )
         try:
             if warnings:
                 yield sse({"type": "warning", "content": warnings})
@@ -1689,11 +1886,13 @@ def query_stream(req: QueryRequest, request: Request, user: str = Depends(requir
                 if ev.get("type") == "token":
                     yield sse({"type": "token", "content": ev.get("content", "")})
                 elif ev.get("type") == "stage":
-                    collected_stages.append({
-                        "name": ev.get("name", ""),
-                        "label": ev.get("label") or ev.get("name", ""),
-                        "elapsed_ms": int(ev.get("elapsed_ms") or 0),
-                    })
+                    collected_stages.append(
+                        {
+                            "name": ev.get("name", ""),
+                            "label": ev.get("label") or ev.get("name", ""),
+                            "elapsed_ms": int(ev.get("elapsed_ms") or 0),
+                        }
+                    )
                     yield sse(ev)
                 elif ev.get("type") == "metadata":
                     final = ev.get("state") or {}
@@ -1704,25 +1903,40 @@ def query_stream(req: QueryRequest, request: Request, user: str = Depends(requir
             for step in final.get("history") or []:
                 yield sse({"type": "step", "content": step})
 
-            payload = _answer_payload(final, question, warnings, time.time() - t0, stages=collected_stages)
+            payload = _answer_payload(
+                final, question, warnings, time.time() - t0, stages=collected_stages
+            )
             # 先落历史再发收尾事件：客户端收到 done 后立刻断开时，生成器可能被取消，
             # 写在两个 yield 之后的历史就会丢（"为什么没有历史记录"的直接成因之一）。
             _persist_history(question, final, payload["mode"], user)
             latency_guard.record(time.time() - t0)
             yield sse(payload)
-            yield sse({"type": "done", "request_id": payload["request_id"], "mode": payload["mode"]})
+            yield sse(
+                {
+                    "type": "done",
+                    "request_id": payload["request_id"],
+                    "mode": payload["mode"],
+                }
+            )
 
-            audit_log("query_stream_ok", request_id=payload["request_id"], client=client,
-                      detail={"no_knowledge": payload["no_knowledge"],
-                              "hallucination_score": payload["hallucination_score"]})
+            audit_log(
+                "query_stream_ok",
+                request_id=payload["request_id"],
+                client=client,
+                detail={
+                    "no_knowledge": payload["no_knowledge"],
+                    "hallucination_score": payload["hallucination_score"],
+                },
+            )
         except GeneratorExit:
             logger.info("Stream client disconnected early")
             return
         except Exception as e:
             REQUEST_COUNT["errors"] += 1
             logger.exception("Stream query failed")
-            yield sse({"type": "error", "message": "Query failed",
-                       "detail": str(e)[:200]})
+            yield sse(
+                {"type": "error", "message": "Query failed", "detail": str(e)[:200]}
+            )
 
     return StreamingResponse(
         event_stream(),
@@ -1754,8 +1968,12 @@ def frontend_index():
     """返回前端单页。找不到文件时给可读的 404，而不是神秘空白页。"""
     index = FRONTEND_DIR / "index.html"
     if not index.is_file():
-        raise HTTPException(status_code=404, detail="前端未安装：frontend/index.html 不存在")
-    return FileResponse(str(index), media_type="text/html", headers={"Cache-Control": "no-store"})
+        raise HTTPException(
+            status_code=404, detail="前端未安装：frontend/index.html 不存在"
+        )
+    return FileResponse(
+        str(index), media_type="text/html", headers={"Cache-Control": "no-store"}
+    )
 
 
 # 页面用相对路径引用资源（file:// 预览、反代改前缀都不至于 404）。
@@ -1766,7 +1984,9 @@ def frontend_css():
     if not fp.is_file():
         raise HTTPException(status_code=404, detail="样式文件不存在")
     # 开发期频繁改前端，禁掉强缓存，免得刷新看不到变化
-    return FileResponse(str(fp), media_type="text/css", headers={"Cache-Control": "no-store"})
+    return FileResponse(
+        str(fp), media_type="text/css", headers={"Cache-Control": "no-store"}
+    )
 
 
 @app.get("/app.js", include_in_schema=False)
@@ -1774,7 +1994,11 @@ def frontend_js():
     fp = FRONTEND_DIR / "app.js"
     if not fp.is_file():
         raise HTTPException(status_code=404, detail="脚本文件不存在")
-    return FileResponse(str(fp), media_type="application/javascript", headers={"Cache-Control": "no-store"})
+    return FileResponse(
+        str(fp),
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/history")
@@ -1786,24 +2010,42 @@ def history_endpoint(
     """只读问答历史。q 存在时走关键词检索，否则按时间倒序取最近 limit 条。"""
     limit = max(1, min(int(limit or 50), 200))
     if request_id == "api":
-        return {"available": True, "query": q or "", "total": 0, "items": [],
-                "stats": {"user": "api", "note": "服务账号无个人历史"}}
+        return {
+            "available": True,
+            "query": q or "",
+            "total": 0,
+            "items": [],
+            "stats": {"user": "api", "note": "服务账号无个人历史"},
+        }
 
     try:
         if request_id == "local":
             # 单用户本地模式：沿用旧的全局历史文件
-            from src.ui.history_manager import get_history_stats, load_history, search_history
+            from src.ui.history_manager import (
+                get_history_stats,
+                load_history,
+                search_history,
+            )
 
             items = search_history(q) if q else load_history(limit=limit)
             stats = get_history_stats()
         else:
-            from src.ui.user_history import load as uh_load, search as uh_search, stats as uh_stats
+            from src.ui.user_history import (
+                load as uh_load,
+                search as uh_search,
+                stats as uh_stats,
+            )
 
             items = uh_search(request_id, q, limit) if q else uh_load(request_id, limit)
             stats = uh_stats(request_id)
     except Exception as e:
         logger.warning("历史读取失败: %s", e)
-        return {"available": False, "reason": f"历史读取失败：{type(e).__name__}", "items": [], "stats": {}}
+        return {
+            "available": False,
+            "reason": f"历史读取失败：{type(e).__name__}",
+            "items": [],
+            "stats": {},
+        }
 
     items = list(items or [])[:limit]
     # 登录用户首次进来时，提示"旧版单机历史"可导入：老数据没有归属账号，不能自动塞给谁
@@ -1815,9 +2057,15 @@ def history_endpoint(
             legacy_total = int(get_history_stats().get("total") or 0)
         except Exception:
             legacy_total = 0
-    return {"available": True, "query": q or "", "total": len(items),
-            "items": items, "stats": stats, "owner": request_id,
-            "legacy_total": legacy_total}
+    return {
+        "available": True,
+        "query": q or "",
+        "total": len(items),
+        "items": items,
+        "stats": stats,
+        "owner": request_id,
+        "legacy_total": legacy_total,
+    }
 
 
 @app.post("/history/import-legacy")
@@ -1832,7 +2080,9 @@ def import_legacy_history(request_id: str = Depends(require_access)):
     from src.ui.history_manager import load_history
     from src.ui.user_history import add as uh_add, load as uh_load
 
-    existing = {(it.get("timestamp"), it.get("question")) for it in uh_load(request_id, 500)}
+    existing = {
+        (it.get("timestamp"), it.get("question")) for it in uh_load(request_id, 500)
+    }
     imported = 0
     for it in reversed(load_history(limit=500)):
         key = (it.get("timestamp"), it.get("question"))
@@ -1861,7 +2111,10 @@ def collections_all(request_id: str = Depends(require_access)):
     """
     try:
         from src.config import QDRANT_COLLECTION
-        from src.retrieval.qdrant_retriever import _resolve_vector_size, list_collection_stats
+        from src.retrieval.qdrant_retriever import (
+            _resolve_vector_size,
+            list_collection_stats,
+        )
 
         target_dim = int(_resolve_vector_size())
         items = list_collection_stats()
@@ -1881,14 +2134,18 @@ def collections_all(request_id: str = Depends(require_access)):
         )
         picked = default_col
         compat_nonempty = [
-            i["name"] for i in items if int(i.get("points") or 0) > 0 and i.get("compatible")
+            i["name"]
+            for i in items
+            if int(i.get("points") or 0) > 0 and i.get("compatible")
         ]
         if compat_nonempty and picked not in compat_nonempty:
             picked = compat_nonempty[0]
         elif not picked and items:
             picked = items[0]["name"]
 
-        total = sum(int(i.get("points") or 0) for i in items if int(i.get("points") or 0) > 0)
+        total = sum(
+            int(i.get("points") or 0) for i in items if int(i.get("points") or 0) > 0
+        )
         return {
             "degraded": False,
             "collections": items,
@@ -1907,7 +2164,9 @@ def collections_all(request_id: str = Depends(require_access)):
 
 
 @app.get("/collections/{name}/docs")
-def collection_docs(name: str, limit: int = 10, request_id: str = Depends(require_access)):
+def collection_docs(
+    name: str, limit: int = 10, request_id: str = Depends(require_access)
+):
     """抽样查看集合内文档（payload 里的 content 与元数据）。只读。"""
     if not re.match(r"^[A-Za-z0-9_.\-]{1,128}$", name or ""):
         raise HTTPException(status_code=400, detail="非法的集合名")
@@ -1981,11 +2240,18 @@ def collection_search(
             s = str(src or "")
             return "字幕" in s or "教程精校" in s
 
-        kw_docs = hybrid._bm25_search(query, top_k=limit * 2) if bm25 is not None else []
+        kw_docs = (
+            hybrid._bm25_search(query, top_k=limit * 2) if bm25 is not None else []
+        )
         # 字幕整理稿词频高，容易把结构化文档挤下去；同类里保持 BM25 原序，只把字幕挪后
         kw_docs.sort(key=lambda d: 1 if _is_transcript(d.get("source")) else 0)
         vec_docs = hybrid._vector_search(query, top_k=limit * 4)
-        vec_docs.sort(key=lambda d: (1 if _is_transcript(d.get("source")) else 0, -(d.get("_score") or 0)))
+        vec_docs.sort(
+            key=lambda d: (
+                1 if _is_transcript(d.get("source")) else 0,
+                -(d.get("_score") or 0),
+            )
+        )
 
         items = []
         per_source: dict = {}
@@ -2004,7 +2270,9 @@ def collection_search(
             if jieba is None:
                 return 1
             content = str(d.get("content") or "")
-            terms = [t for t in jieba.cut(query) if len(t.strip()) > 1 and t not in _STOP]
+            terms = [
+                t for t in jieba.cut(query) if len(t.strip()) > 1 and t not in _STOP
+            ]
             return sum(1 for t in terms if t in content)
 
         def _push(d: dict, match: str) -> bool:
@@ -2063,7 +2331,9 @@ def collection_search(
         }
 
 
-_REPORT_NAME_RE = re.compile(r"^[A-Za-z0-9\u4e00-\u9fff][A-Za-z0-9._\u4e00-\u9fff-]*\.(md|json|txt)$")
+_REPORT_NAME_RE = re.compile(
+    r"^[A-Za-z0-9\u4e00-\u9fff][A-Za-z0-9._\u4e00-\u9fff-]*\.(md|json|txt)$"
+)
 _DATASET_FILES = (
     "e2e_20.json",
     "golden_test_set.json",
@@ -2086,8 +2356,13 @@ def get_runtime_settings(request_id: str = Depends(require_access)):
 
     return {
         "profiles": [
-            {"name": k, "label": v["label"], "top_k": v["top_k"],
-             "checks": v["checks"], "note": v["note"]}
+            {
+                "name": k,
+                "label": v["label"],
+                "top_k": v["top_k"],
+                "checks": v["checks"],
+                "note": v["note"],
+            }
             for k, v in _PROFILE_PRESETS.items()
         ],
         "reranker": bool(ENABLE_RERANKER),
@@ -2098,7 +2373,9 @@ def get_runtime_settings(request_id: str = Depends(require_access)):
 
 
 @app.post("/settings/runtime")
-def set_runtime_settings(payload: RuntimeSettings, request_id: str = Depends(require_access)):
+def set_runtime_settings(
+    payload: RuntimeSettings, request_id: str = Depends(require_access)
+):
     import src.config as cfg
 
     if payload.reranker is not None:
@@ -2108,8 +2385,11 @@ def set_runtime_settings(payload: RuntimeSettings, request_id: str = Depends(req
         if mode not in {"enhanced", "hybrid", "agentic", "agentic_react"}:
             raise HTTPException(status_code=400, detail="未知检索模式")
         cfg.RETRIEVAL_MODE = mode
-    audit_log("runtime_settings", request_id=request_id,
-              detail={"reranker": payload.reranker, "mode": payload.retrieval_mode})
+    audit_log(
+        "runtime_settings",
+        request_id=request_id,
+        detail={"reranker": payload.reranker, "mode": payload.retrieval_mode},
+    )
     return {"status": "ok"}
 
 
@@ -2119,7 +2399,9 @@ def evaluation_reports(request_id: str = Depends(require_access)):
     if not REPORTS_DIR.is_dir():
         return {"available": False, "reason": "reports 目录不存在", "items": []}
     items = []
-    for fp in sorted(REPORTS_DIR.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
+    for fp in sorted(
+        REPORTS_DIR.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True
+    ):
         if not fp.is_file() or fp.suffix.lower() not in {".md", ".json", ".txt"}:
             continue
         st = fp.stat()
@@ -2127,10 +2409,17 @@ def evaluation_reports(request_id: str = Depends(require_access)):
             {
                 "name": fp.name,
                 "size": st.st_size,
-                "mtime": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(),
+                "mtime": datetime.fromtimestamp(
+                    st.st_mtime, tz=timezone.utc
+                ).isoformat(),
             }
         )
-    return {"available": True, "dir": "evaluation/reports", "total": len(items), "items": items[:200]}
+    return {
+        "available": True,
+        "dir": "evaluation/reports",
+        "total": len(items),
+        "items": items[:200],
+    }
 
 
 @app.get("/evaluation/reports/{name}")
@@ -2186,7 +2475,9 @@ def evaluation_datasets(request_id: str = Depends(require_access)):
 
 
 @app.get("/evaluation/datasets/{name}")
-def evaluation_dataset_detail(name: str, limit: int = 200, request_id: str = Depends(require_access)):
+def evaluation_dataset_detail(
+    name: str, limit: int = 200, request_id: str = Depends(require_access)
+):
     """读取单个测试集的用例（最多 limit 条），供前端"一键填入问答台"。"""
     if name not in _DATASET_FILES:
         raise HTTPException(status_code=400, detail="不在允许的数据集白名单内")
@@ -2206,8 +2497,12 @@ def evaluation_dataset_detail(name: str, limit: int = 200, request_id: str = Dep
                 cases.append(
                     {
                         "question": str(q)[:500],
-                        "answer": str(row.get("answer") or row.get("expected") or "")[:300],
-                        "category": str(row.get("category") or row.get("type") or "")[:60],
+                        "answer": str(row.get("answer") or row.get("expected") or "")[
+                            :300
+                        ],
+                        "category": str(row.get("category") or row.get("type") or "")[
+                            :60
+                        ],
                     }
                 )
             elif isinstance(row, str):
@@ -2232,4 +2527,9 @@ if __name__ == "__main__":
     from src.config import assert_gpu_ready
 
     assert_gpu_ready("api")
-    uvicorn.run(app, host=os.getenv("API_HOST", "0.0.0.0"), port=int(os.getenv("API_PORT", "8000")))
+    # 默认仅绑定本机回环；容器部署通过 Dockerfile CMD 显式传 --host 0.0.0.0。
+    uvicorn.run(
+        app,
+        host=os.getenv("API_HOST", "127.0.0.1"),
+        port=int(os.getenv("API_PORT", "8000")),
+    )

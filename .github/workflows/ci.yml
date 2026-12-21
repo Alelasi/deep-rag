@@ -8,6 +8,9 @@ on:
   # 手动触发：用于按需跑真机集成（如 Cerebras 真 LLM 链路），避免日常 CI 烧配额。
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -43,12 +46,22 @@ jobs:
         pip install -e ".[dev,llm,api,ui,qdrant]"
         pip install langchain-openai langchain-ollama psutil pytest pytest-cov
 
+    - name: Run L1 offline coverage gate (Python 3.12)
+      if: matrix.python-version == '3.12'
+      run: |
+        # L1 离线单测受 pytest-socket 禁外网哨兵保护；固化 80% 覆盖率下限（当前实测 83.51%）
+        pytest tests -m L1 --cov=src --cov-fail-under=80 -p no:cacheprovider
+      env:
+        GITHUB_ACTIONS: "true"
+        LLM_BACKEND: none
+        VECTOR_DB: qdrant
+
     - name: Run tests
       run: |
-        # 收集 tests/ 下全部 test_*.py（含 tests/unit/ 等子目录），排除脚本/demo
+        # 收集 tests/ 下全部 test_*.py（含 tests/unit/ 等子目录），不再静默跳过收集错误
         # conftest.py 自动跳过依赖外部服务的测试与硬编码模拟套件
         pytest tests/ -v --cov=src --cov-report=xml --cov-report=term \
-          --continue-on-collection-errors -p no:cacheprovider
+          -p no:cacheprovider
       env:
         GITHUB_ACTIONS: "true"
         SILICONFLOW_API_KEY: mock-key-for-testing
@@ -98,8 +111,7 @@ jobs:
       run: |
         # 只跑真机集成测试文件；其余外部依赖测试由 conftest 在 CI 自动跳过。
         # 本 job 真正拉起 Qdrant 服务容器，验证生产 server 模式代码路径。
-        pytest tests/test_qdrant_server_integration.py -v \
-          --continue-on-collection-errors -p no:cacheprovider
+        pytest tests/test_qdrant_server_integration.py -v -p no:cacheprovider
       env:
         QDRANT_INTEGRATION: "1"
         QDRANT_MODE: server
@@ -143,6 +155,7 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
     - uses: actions/checkout@v4
@@ -155,7 +168,8 @@ jobs:
     - name: Install linting tools
       run: |
         python -m pip install --upgrade pip
-        pip install flake8 black isort mypy
+        # 固定 black==25.9.0 避免上游大版本（如 26.12）改写三引号风格导致 CI 无故漂移
+        pip install flake8 "black==25.9.0" isort mypy
 
     - name: Check code formatting with black
       run: black --check --diff src/
@@ -165,11 +179,13 @@ jobs:
 
     - name: Lint with flake8
       run: |
-        # 只扫描 src/，tests/ 有历史遗留语法问题
-        # F-class 错误（未定义名称等）必须为 0，否则失败
-        flake8 src/ --count --select=E9,F63,F7,F82 --show-source --statistics
+        # Fatal 错误（未定义名称/语法错等）覆盖 src/ 与生产 API 入口 scripts/api.py
+        flake8 src/ scripts/api.py --count --select=E9,F63,F7,F82 --show-source --statistics
         # 风格问题仅报告，不阻断 CI
         flake8 src/ --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+
+    - name: Check frontend JavaScript syntax
+      run: node --check frontend/app.js
 
     - name: Type check with mypy
       continue-on-error: true
@@ -180,6 +196,7 @@ jobs:
 
   security:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
     - uses: actions/checkout@v4
@@ -192,25 +209,25 @@ jobs:
     - name: Install security tools
       run: |
         python -m pip install --upgrade pip
-        # 分步安装，避免依赖冲突导致整个 job 失败
-        pip install bandit || true
-        pip install safety || true
-        pip install pip-audit || true
+        # 安全扫描工具安装失败不再静默吞错
+        pip install bandit safety pip-audit
 
     - name: Run Bandit security scan
       run: |
-        bandit -r src/ -ll -f json -o bandit-report.json
-        bandit -r src/ -ll
+        bandit -r src/ scripts/api.py -ll -f json -o bandit-report.json
+        bandit -r src/ scripts/api.py -ll
 
     - name: Check for known vulnerabilities
+      continue-on-error: true
       run: |
-        safety check --json || true
-        safety check || true
+        safety check --json
+        safety check
 
     - name: Audit dependencies
+      continue-on-error: true
       run: |
-        pip-audit --format json || true
-        pip-audit || true
+        pip-audit --format json
+        pip-audit
 
     - name: Upload security reports
       uses: actions/upload-artifact@v7
@@ -223,6 +240,7 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    needs: [test, lint]
 
     steps:
     - uses: actions/checkout@v4
@@ -243,7 +261,7 @@ jobs:
 
     - name: Test Docker image
       run: |
-        docker run --rm deep-rag:test python -c "import src; print('Import successful')"
+        docker run --rm -e DEEP_RAG_ALLOW_CPU=1 deep-rag:test python -c "import src, api; assert api.app.routes; print('Import successful:', len(api.app.routes))"
 
   # 真机 LLM 集成：仅在手动触发(workflow_dispatch)时运行。
   # GitHub Actions 禁止在 job 级 `if:` 里引用 `secrets.*` 上下文（会导致整个 workflow 解析失败、jobs=0），

@@ -932,6 +932,47 @@ def test_run_stream_query_branches_and_no_docs_fallback(monkeypatch):
     assert events_react[0]["content"] == "sync react"
     assert events_react[-1]["type"] == "metadata"
 
+    # 6) generate_answer_stream 零 token 异常 -> 回落离线答案且 metadata 记录 errors
+    monkeypatch.setattr(run_mod, "query", run_mod.query)
+
+    def _boom_before_token(*args, **kwargs):
+        raise RuntimeError("upstream stream timeout")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(gen_mod, "generate_answer_stream", _boom_before_token)
+    events_err0 = list(
+        run_mod.stream_query(
+            "什么是向量索引分片机制？",
+            mode="enhanced",
+            run_checks=False,
+            allow_web=False,
+            prior_context="",
+        )
+    )
+    assert events_err0[-1]["type"] == "metadata"
+    assert events_err0[-1]["state"]["answer"] == "离线兜底答案"
+    assert events_err0[-1]["state"]["errors"] == ["upstream stream timeout"]
+
+    # 7) generate_answer_stream 输出部分 token 后异常 -> 保留片段、补提示并记录 errors
+    def _boom_after_token(*args, **kwargs):
+        yield "部分正文"
+        raise RuntimeError("stream reset")
+
+    monkeypatch.setattr(gen_mod, "generate_answer_stream", _boom_after_token)
+    events_err1 = list(
+        run_mod.stream_query(
+            "什么是向量索引分片机制？",
+            mode="enhanced",
+            run_checks=False,
+            allow_web=False,
+            prior_context="",
+        )
+    )
+    assert events_err1[-1]["type"] == "metadata"
+    assert "部分正文" in events_err1[-1]["state"]["answer"]
+    assert "中途中断" in events_err1[-1]["state"]["answer"]
+    assert events_err1[-1]["state"]["errors"] == ["stream reset"]
+
 
 def test_run_batch_and_precision_query(monkeypatch):
     import src.agents.conflict_resolver as conf_mod
@@ -1059,6 +1100,15 @@ def test_react_summarize_parse_and_route():
     fenced = '思考中...\n```json\n{"action": "web_search", "reason": "need", "query": "q"}\n```'
     parsed = react._parse_json_response(fenced)
     assert parsed["action"] == "web_search" and parsed["query"] == "q"
+    nested = '前导说明 {"action": "vector_search", "params": {"top_k": 5, "filter": {"lang": "zh"}}, "reason": "nested"} 尾注'
+    parsed_nested = react._parse_json_response(nested)
+    assert parsed_nested["action"] == "vector_search"
+    assert parsed_nested["params"]["filter"]["lang"] == "zh"
+    # 前面存在非法 '{' 时仍应继续定位后续合法 dict
+    prefixed_bad = '说明 {非JSON} 后面才是 {"action": "kb_stats", "reason": "ok"}'
+    assert react._parse_json_response(prefixed_bad)["action"] == "kb_stats"
+    # 非 dict JSON（如数组）不应被当作决策对象
+    assert react._parse_json_response("[1, 2, 3]")["reason"] == "parse_error"
     assert react._parse_json_response("{bad json}")["reason"] == "parse_error"
     assert react._parse_json_response("完全没有 JSON")["action"] == "generate"
 

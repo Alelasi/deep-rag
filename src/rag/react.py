@@ -83,23 +83,29 @@ def _summarize_docs(docs: list, max_chars: int = 500) -> str:
 
 
 def _parse_json_response(text: str) -> dict:
-    """解析LLM返回的JSON决策"""
+    """解析LLM返回的JSON决策（支持带前后说明文字及嵌套花括号的 JSON 对象）。"""
     import json
-    import re
 
-    # 尝试直接解析
+    stripped = (text or "").strip()
+    # 1. 尝试直接解析
     try:
-        return json.loads(text.strip())
+        parsed = json.loads(stripped)
+        if isinstance(parsed, dict):
+            return parsed
     except json.JSONDecodeError:
         pass
-    # 尝试提取JSON块
-    match = re.search(r"\{[^}]+\}", text, re.DOTALL)
-    if match:
+    # 2. 用标准库 raw_decode 逐个扫描 '{'，避免正则 [^}]+ 在嵌套对象上截断
+    decoder = json.JSONDecoder()
+    idx = stripped.find("{")
+    while idx != -1:
         try:
-            return json.loads(match.group())
+            obj, _ = decoder.raw_decode(stripped, idx)
+            if isinstance(obj, dict):
+                return obj
         except json.JSONDecodeError:
             pass
-    # 兜底
+        idx = stripped.find("{", idx + 1)
+    # 3. 兜底
     return {"action": "generate", "reason": "parse_error", "query": ""}
 
 

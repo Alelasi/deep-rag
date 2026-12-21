@@ -582,18 +582,26 @@ def stream_query(
     }
     answer_parts = []
     _tok_n = 0
-    for token in generate_answer_stream(
-        question,
-        source_docs,
-        prior_context=prior_context,
-        question_type=str(analyze_result.get("question_type") or ""),
-        profile=profile,
-    ):
-        answer_parts.append(token)
-        _tok_n += 1
-        if _tok_n % 5 == 0:
-            _stage(f"GEN_TOKEN {_tok_n}")
-        yield {"type": "token", "content": token}
+    _stream_err = ""
+    try:
+        for token in generate_answer_stream(
+            question,
+            source_docs,
+            prior_context=prior_context,
+            question_type=str(analyze_result.get("question_type") or ""),
+            profile=profile,
+        ):
+            answer_parts.append(token)
+            _tok_n += 1
+            if _tok_n % 5 == 0:
+                _stage(f"GEN_TOKEN {_tok_n}")
+            yield {"type": "token", "content": token}
+    except Exception as exc:
+        _stream_err = str(exc)
+        log.warning(
+            "[Stream] generate_answer_stream failed, falling back to offline answer: %s",
+            exc,
+        )
 
     answer = "".join(answer_parts)
     if not answer.strip():
@@ -605,6 +613,11 @@ def stream_query(
         )
         answer = fallback_text
         yield {"type": "token", "content": fallback_text}
+    elif _stream_err:
+        # 流已输出部分正文后中途异常：补齐提示，仍继续落到下方校验与终态 metadata。
+        _tail = "\n\n（注：生成流中途中断，以上为已返回片段及上方检索参考。）"
+        answer += _tail
+        yield {"type": "token", "content": _tail}
     _stage("GENERATE_DONE")
     log.info(f"[Stream] Answer generated ({len(answer)} chars)")
 
@@ -672,7 +685,7 @@ def stream_query(
         "retry_count": 0,
         "max_retries": max_retries,
         "need_human_review": check_confidence(graded),
-        "errors": [],
+        "errors": [_stream_err] if _stream_err else [],
         "mode": actual_mode,
         "history": [
             f"Query type: {analyze_result.get('question_type', 'unknown')}",
