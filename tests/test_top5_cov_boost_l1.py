@@ -651,11 +651,12 @@ def test_config_builders_runtime_and_fallback(monkeypatch, tmp_path):
     )
     assert llm_or_think.kwargs["extra_body"] == {"reasoning": {"effort": "low"}}
 
-    # Zhipu glm-4.5+ 关闭思考
+    # Zhipu glm-4.5+ 关闭思考且默认显式禁用内部 retries，把切模权收口给 RuntimeFailoverLLM
     llm_zp = cfg._build_openai_compatible(
         "zhipu", 0.2, "glm-4.5-flash", "k", "http://z"
     )
     assert llm_zp.kwargs["extra_body"] == {"thinking": {"type": "disabled"}}
+    assert llm_zp.kwargs["max_retries"] == 0
 
     # AMD / ModelScope reasoning_effort=none
     monkeypatch.setattr(kp, "get_env_key_pool", lambda provider=None: [])

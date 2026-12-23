@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""DeepRAG 一键中文提交与绕代理直推工具（供 quick_commit_push.bat 调用）。
+"""DeepRAG 一键中文提交与智能推送工具（供 quick_commit_push.bat 调用）。
 
 为什么不在 .bat 里直接写中文或 `git add -A -- . ":!.env"`：
 1. Windows cmd.exe 按字节偏移解析 `.bat`，混写 `chcp 65001` 与 UTF-8 中文容易闪退。
 2. Git 在 `.env` 已被 `.gitignore` 忽略时，对显式 pathspec `":!.env"` 会把 `.gitignore`
    命中项当报错返回非零，导致 `git add` 整体失败（2026-12-19 实测复现）。
-本脚本改用逐文件过滤方式跳过 `test_rag_results.json` 与敏感文件，只暂存安全改动，
-并清空 `HTTP_PROXY`/`HTTPS_PROXY` 绕过本地 7890 代理直推 `origin/main`。
+本脚本改用逐文件过滤方式跳过 `test_rag_results.json` 与敏感文件，只暂存安全改动；
+推送时优先绕过代理直推 `origin/main`，直连失败或超时则自动回退使用 `.git/config` 或环境代理重试。
 """
 from __future__ import annotations
 
@@ -82,6 +82,30 @@ def _load_default_msg() -> str:
     return "chore: update deep-rag"
 
 
+def _push_with_fallback(direct_timeout: int = 35, proxy_timeout: int = 120) -> bool:
+    """先清代理直推；若直连超时或失败，自动回退用 .git/config 或环境代理再推一次。"""
+    push_env = os.environ.copy()
+    for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+        push_env.pop(k, None)
+    try:
+        push_proc = _git(
+            ["-c", "http.proxy=", "-c", "https.proxy=", "push"],
+            env=push_env,
+            timeout=direct_timeout,
+        )
+        if push_proc.returncode == 0:
+            return True
+    except subprocess.TimeoutExpired:
+        print("\n[提示] 绕代理直推超时，准备回退代理重试...")
+
+    print("\n[提示] 绕代理直推失败，自动回退使用本地/仓库代理重试推送...")
+    try:
+        proxy_proc = _git(["push"], env=os.environ.copy(), timeout=proxy_timeout)
+        return proxy_proc.returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
 def main() -> int:
     if any(arg in ("-h", "--help", "--dry-run") for arg in sys.argv[1:]):
         print(
@@ -146,12 +170,8 @@ def main() -> int:
             return 1
 
     print("\n正在绕过本地代理直推到 GitHub origin...")
-    push_env = os.environ.copy()
-    for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
-        push_env.pop(k, None)
-    push_proc = _git(["-c", "http.proxy=", "-c", "https.proxy=", "push"], env=push_env)
-    if push_proc.returncode != 0:
-        print("\n[错误] 推送失败，请检查网络或 GitHub 凭据。")
+    if not _push_with_fallback():
+        print("\n[错误] 直推与代理回退推送均失败，请检查网络、本地代理或 GitHub 凭据。")
         return 1
 
     if MSG_FILE.is_file():

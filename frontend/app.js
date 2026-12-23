@@ -525,9 +525,9 @@ function newTurn(question) {
     <div class="ask">${esc(question)}</div>
     <div class="reply">
       <div class="reply-head"><span class="st">检索中</span><span class="live"><b>0.0s</b> · 检索</span></div>
-      <div class="progress-wrap" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="8" aria-label="回答生成进度">
-        <div class="progress-bar"><i class="progress-fill" style="width:8%"></i></div>
-        <span class="progress-pct">8%</span>
+      <div class="progress-wrap" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="4" aria-label="回答生成进度">
+        <div class="progress-bar"><i class="progress-fill" style="width:4%"></i></div>
+        <span class="progress-pct">4%</span>
         <span class="progress-msg">正在连接并分析问题…</span>
       </div>
       <div class="stages"></div>
@@ -536,7 +536,7 @@ function newTurn(question) {
     </div>`;
   $("#chat").appendChild(turn);
   turn.dataset.t0 = String(Date.now());
-  turn._prog = { pct: 8, cap: 20, msg: "正在连接并分析问题…" };
+  turn._prog = { pct: 4, cap: 8, msg: "正在连接并分析问题…", rate: 0.06, floorStep: 0.12 };
   const t0 = Date.now();
   turn._timer = setInterval(() => {
     const elapsed = (Date.now() - t0) / 1000;
@@ -544,10 +544,12 @@ function newTurn(question) {
     if (live) live.innerHTML = `<b>${elapsed.toFixed(1)}s</b> · ${esc(live.dataset.phase || "检索")}`;
     const pg = turn._prog;
     if (pg && pg.pct < pg.cap) {
-      pg.pct = Math.min(pg.cap, pg.pct + (pg.cap - pg.pct) * 0.08 + 0.15);
+      const rate = pg.rate != null ? pg.rate : 0.04;
+      const floorStep = pg.floorStep != null ? pg.floorStep : 0.08;
+      pg.pct = Math.min(pg.cap, pg.pct + (pg.cap - pg.pct) * rate + floorStep);
       applyProgress(turn, pg.pct, pg.msg);
     }
-    if (pg && elapsed >= 12 && pg.pct < 78) {
+    if (pg && elapsed >= 12 && pg.pct < 76 && !String(pg.msg || "").includes("排队")) {
       applyProgress(turn, pg.pct, `${pg.msg}（云端免费模型高峰期可能排队，可点右侧停止）`);
     }
   }, 250);
@@ -571,10 +573,18 @@ function applyProgress(turn, pct, msg, stateClass = "") {
   if (msgEl && msg) msgEl.textContent = msg;
 }
 
-function setProgressStage(turn, pct, cap, msg) {
+function setProgressStage(turn, pct, cap, msg, opts = {}) {
   if (!turn) return;
-  turn._prog = { pct, cap, msg };
-  applyProgress(turn, pct, msg);
+  const curPct = (turn._prog && typeof turn._prog.pct === "number") ? turn._prog.pct : 0;
+  const nextPct = Math.max(curPct, pct);
+  turn._prog = {
+    pct: nextPct,
+    cap: Math.max(nextPct, cap),
+    msg,
+    rate: opts.rate != null ? opts.rate : 0.035,
+    floorStep: opts.floorStep != null ? opts.floorStep : 0.08,
+  };
+  applyProgress(turn, nextPct, msg);
 }
 
 function renderStages(box, stages) {
@@ -671,6 +681,16 @@ function finishTurn(turn, payload, record = true) {
   const { head, live, body, extra } = turnParts(turn);
   const cites = payload.citations || [];
   const stages = (turn._stages && turn._stages.length) ? turn._stages : (payload.stages || []);
+  // 若流式结束走 fallback 没触发 ev.type==="answer" 结算，也要把运行态胶囊转回完成态
+  if (turn._genEl && turn._genEl.classList.contains("running")) {
+    const genMs = payload.elapsed_ms && turn._stageMs != null
+      ? Math.max(0, payload.elapsed_ms - turn._stageMs)
+      : Math.max(0, Date.now() - Number(turn.dataset.t0 || Date.now()) - Number(turn._stageMs || 0));
+    turn._genEl.className = "stage done";
+    turn._genEl.innerHTML = `<b>${(genMs / 1000).toFixed(1)}s</b>生成答案`;
+    const lastGen = stages.find((x) => x.name === "generate");
+    if (lastGen && lastGen.delta_ms == null) lastGen.delta_ms = genMs;
+  }
   const stagesBox = turn.querySelector(".stages");
   if (stagesBox && !stagesBox.children.length && stages.length) {
     renderStages(stagesBox, stages);
@@ -695,6 +715,10 @@ function finishTurn(turn, payload, record = true) {
 
 function failTurn(turn, msg) {
   clearInterval(turn._timer);
+  if (turn._genEl && turn._genEl.classList.contains("running")) {
+    turn._genEl.className = "stage error";
+    turn._genEl.innerHTML = `<b>中断</b>生成答案`;
+  }
   const { head, live, body } = turnParts(turn);
   head.textContent = "失败";
   applyProgress(turn, 100, "请求中断或失败", "error");
@@ -809,49 +833,59 @@ async function askOnce(question, turn) {
 
       if (ev.type === "accepted") {
         if (live) { live.dataset.phase = "检索"; }
-        setProgressStage(turn, 12, 24, "已接收请求，准备分析问题…");
+        setProgressStage(turn, 6, 10, "已接收请求，准备分析问题…", { rate: 0.05, floorStep: 0.1 });
       } else if (ev.type === "stage") {
         const box = turn.querySelector(".stages");
         const prev = turn._stageMs || 0;
         const delta = Math.max(0, (ev.elapsed_ms || 0) - prev);
         turn._stageMs = ev.elapsed_ms || 0;
         turn._stages = turn._stages || [];
-        const stg = { name: ev.name || "", label: ev.label || ev.name || "", elapsed_ms: turn._stageMs, delta_ms: delta };
+        const isPendingGen = ev.name === "generate";
+        const stg = {
+          name: ev.name || "",
+          label: ev.label || ev.name || "",
+          elapsed_ms: turn._stageMs,
+          delta_ms: isPendingGen ? null : delta,
+        };
         turn._stages.push(stg);
         if (box) {
           const el = document.createElement("span");
-          el.className = "stage done";
+          el.className = isPendingGen ? "stage running" : "stage done";
           el.dataset.t0 = String(turn._stageMs);
-          el.innerHTML = `<b>${(delta / 1000).toFixed(1)}s</b>${esc(stg.label)}`;
+          el.innerHTML = isPendingGen
+            ? `<b>生成中</b>${esc(stg.label)}`
+            : `<b>${(delta / 1000).toFixed(1)}s</b>${esc(stg.label)}`;
           box.appendChild(el);
-          if (ev.name === "generate") turn._genEl = el;
+          if (isPendingGen) turn._genEl = el;
         }
         if (ev.name === "analyze") {
-          setProgressStage(turn, 26, 40, "正在向量与关键词检索…");
+          setProgressStage(turn, 12, 18, "正在向量与关键词检索…", { rate: 0.05, floorStep: 0.1 });
         } else if (ev.name === "retrieve") {
-          setProgressStage(turn, 44, 56, `${stg.label}，正在筛选相关性…`);
+          setProgressStage(turn, 20, 26, `${stg.label}，正在筛选相关性…`, { rate: 0.05, floorStep: 0.1 });
         } else if (ev.name === "grade") {
-          setProgressStage(turn, 60, 74, `${stg.label}，准备调用模型生成…`);
+          setProgressStage(turn, 28, 34, `${stg.label}，准备调用模型生成…`, { rate: 0.05, floorStep: 0.1 });
         } else if (ev.name === "generate") {
-          setProgressStage(turn, 70, 88, "等待模型返回首字…");
+          // 大模型首字通常最慢，把中间大段（32%→72%）按慢速率留给等首字，避免前 1s 冲到 88%
+          setProgressStage(turn, 32, 72, "等待模型返回首字…", { rate: 0.015, floorStep: 0.08 });
         }
-        if (live) live.dataset.phase = ev.name === "generate" ? "生成" : "检索";
+        if (live) live.dataset.phase = isPendingGen ? "生成" : "检索";
       } else if (ev.type === "token") {
         if (live) live.dataset.phase = "生成";
         answer += ev.content || "";
-        const estPct = Math.min(94, 78 + answer.length / 25);
-        setProgressStage(turn, estPct, 94, `正在流式生成（已收 ${answer.length} 字）…`);
+        const estPct = Math.min(92, 62 + answer.length / 18);
+        setProgressStage(turn, estPct, 93, `正在流式生成（已收 ${answer.length} 字）…`, { rate: 0.04, floorStep: 0.08 });
         // 按帧合并渲染：逐 token 写 DOM 会卡，纯文本铺又避免半截 markdown 被包成空段落
         queueAnswerRender(bodyEl, answer);
       } else if (ev.type === "step") {
         if (live) live.dataset.phase = "校验";
-        setProgressStage(turn, 95, 98, "正在提取引用并整理校验结果…");
+        setProgressStage(turn, 94, 98, "正在提取引用并整理校验结果…", { rate: 0.06, floorStep: 0.1 });
       } else if (ev.type === "warning") {
         toast("输入被清洗：" + [].concat(ev.content).join("；"), 3200);
       } else if (ev.type === "answer") {
         final = ev;
         if (turn._genEl && ev.elapsed_ms && turn._stageMs != null) {
           const genMs = Math.max(0, ev.elapsed_ms - turn._stageMs);
+          turn._genEl.className = "stage done";
           turn._genEl.innerHTML = `<b>${(genMs / 1000).toFixed(1)}s</b>生成答案`;
           const lastGen = (turn._stages || []).find((x) => x.name === "generate");
           if (lastGen) lastGen.delta_ms = genMs;
@@ -905,6 +939,10 @@ async function sendQuestion(question) {
   } catch (e) {
     if (e && (e.name === "AbortError" || String(e).includes("aborted"))) {
       clearInterval(turn._timer);
+      if (turn._genEl && turn._genEl.classList.contains("running")) {
+        turn._genEl.className = "stage stopped";
+        turn._genEl.innerHTML = `<b>已停</b>生成答案`;
+      }
       const parts = turnParts(turn);
       parts.head.textContent = "已停止";
       applyProgress(turn, (turn._prog && turn._prog.pct) || 0, "已手动停止，保留当前已收到内容", "stopped");

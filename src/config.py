@@ -334,6 +334,10 @@ def _build_openai_compatible(
             kwargs["base_url"] = base_url
         # 显式请求超时：避免后端挂起导致整条 failover 链卡死。默认压至 15s（可配）。
         kwargs["request_timeout"] = float(os.getenv("LLM_REQUEST_TIMEOUT", "15"))
+        # 关闭 ChatOpenAI/openai SDK 隐藏的默认 2 次内部重试：
+        # 否则单个慢/限流模型在 15s 超时后还会原地重试 2 轮（拖成 35-45s），
+        # 阻塞 RuntimeFailoverLLM 及时切换到备用快模型。可通过 LLM_MAX_RETRIES 覆盖。
+        kwargs["max_retries"] = int(os.getenv("LLM_MAX_RETRIES", "0"))
         max_out = int(os.getenv("LLM_MAX_TOKENS", "512") or "512")
         if max_out > 0:
             kwargs["max_tokens"] = max_out
@@ -884,6 +888,8 @@ def get_llm_with_fallback(temperature: float = None):
     # 2026-12-10 实测 Cerebras 402、SiliconFlow 402、Groq 401，三条路径已失效，摘除。
     chain = []
     if ChatOpenAI is not None and ZHIPU_API_KEY and primary != "zhipu":
+        _fb_timeout = float(os.getenv("LLM_REQUEST_TIMEOUT", "15"))
+        _fb_retries = int(os.getenv("LLM_MAX_RETRIES", "0"))
         chain.append(
             (
                 "zhipu",
@@ -892,10 +898,14 @@ def get_llm_with_fallback(temperature: float = None):
                     temperature=temp,
                     api_key=ZHIPU_API_KEY,
                     base_url="https://open.bigmodel.cn/api/paas/v4",
+                    request_timeout=_fb_timeout,
+                    max_retries=_fb_retries,
                 ),
             )
         )
     if ChatOpenAI is not None and OPENROUTER_API_KEY and primary != "openrouter":
+        _fb_timeout = float(os.getenv("LLM_REQUEST_TIMEOUT", "15"))
+        _fb_retries = int(os.getenv("LLM_MAX_RETRIES", "0"))
         chain.append(
             (
                 "openrouter",
@@ -904,6 +914,8 @@ def get_llm_with_fallback(temperature: float = None):
                     temperature=temp,
                     api_key=OPENROUTER_API_KEY,
                     base_url="https://openrouter.ai/api/v1",
+                    request_timeout=_fb_timeout,
+                    max_retries=_fb_retries,
                 ),
             )
         )

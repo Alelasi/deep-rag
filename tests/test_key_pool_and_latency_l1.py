@@ -207,3 +207,23 @@ class TestFailoverAndDefaults:
             assert sel.get_last_choice() == {}
         finally:
             cfg.set_runtime_llm(old_backend, old_model)
+
+    def test_quick_commit_push_proxy_fallback(self, monkeypatch):
+        from types import SimpleNamespace
+        import scripts.quick_commit_push as qcp
+
+        calls = []
+
+        def _fake_git(args, *, capture=False, env=None, timeout=120):
+            calls.append((list(args), dict(env or {}), timeout))
+            if args and args[0] == "-c":
+                return SimpleNamespace(returncode=1)
+            return SimpleNamespace(returncode=0)
+
+        monkeypatch.setattr(qcp, "_git", _fake_git)
+        monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:7890")
+        assert qcp._push_with_fallback(direct_timeout=5, proxy_timeout=10) is True
+        assert len(calls) == 2
+        assert "HTTPS_PROXY" not in calls[0][1]
+        assert calls[1][0] == ["push"]
+        assert calls[1][1].get("HTTPS_PROXY") == "http://127.0.0.1:7890"

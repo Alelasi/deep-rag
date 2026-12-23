@@ -18,6 +18,7 @@
 """
 
 import logging
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -134,6 +135,8 @@ def _get_llm_for_model(model_name: str, temperature: float = 0.3):
     """根据模型名直接创建LLM实例"""
     from langchain_openai import ChatOpenAI
 
+    req_timeout = float(os.getenv("LLM_REQUEST_TIMEOUT", "15"))
+    max_retries = int(os.getenv("LLM_MAX_RETRIES", "0"))
     if (
         model_name
         and model_name.startswith("glm-")
@@ -144,6 +147,8 @@ def _get_llm_for_model(model_name: str, temperature: float = 0.3):
             temperature=temperature,
             api_key=ZHIPU_API_KEY,
             base_url="https://open.bigmodel.cn/api/paas/v4",
+            request_timeout=req_timeout,
+            max_retries=max_retries,
         )
     else:
         actual_model = model_name or "THUDM/GLM-Z1-9B-0414"
@@ -152,6 +157,8 @@ def _get_llm_for_model(model_name: str, temperature: float = 0.3):
             temperature=temperature,
             api_key=SILICONFLOW_API_KEY,
             base_url="https://api.siliconflow.cn/v1",
+            request_timeout=req_timeout,
+            max_retries=max_retries,
         )
 
 

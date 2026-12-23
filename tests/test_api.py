@@ -270,6 +270,7 @@ def test_frontend_assets_contract():
             "for (const tok of ['vec 0.875','BM25 3.20','RRF 0.0156','第 4 页','同源折叠+2','参考文献降权','认知功能']) {"
             "  if (!cHtml.includes(tok)) throw new Error('missing citation badge ' + tok + ': ' + cHtml);"
             "}"
+            "if (!code.includes('stage running') || !code.includes('setProgressStage(turn, 32, 72')) throw new Error('progress stage contract missing');"
         )
         run_js = subprocess.run(
             [node, "-e", script],

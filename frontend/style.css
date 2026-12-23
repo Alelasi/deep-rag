@@ -714,6 +714,10 @@ html[data-theme="light"] .auth { background: rgba(28, 27, 25, .35); }
 }
 .stage b { color: var(--accent); font-family: var(--mono); font-weight: 500; font-size: 10.5px; }
 .stage.done::before { content: "✓"; color: var(--ok); font-size: 10px; }
+.stage.running { border-color: var(--accent); color: var(--ink); }
+.stage.running::before { content: "◌"; color: var(--accent); font-size: 10px; }
+.stage.stopped::before { content: "■"; color: var(--warn); font-size: 9px; }
+.stage.error::before { content: "✕"; color: var(--bad); font-size: 10px; }
 
 /* 实时阶段进度条：把等待拆成可见步骤与等待提示 */
 .progress-wrap {
@@ -734,7 +738,7 @@ html[data-theme="light"] .auth { background: rgba(28, 27, 25, .35); }
 .progress-fill {
   display: block;
   height: 100%;
-  width: 8%;
+  width: 4%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--accent), var(--ok));
   transition: width 0.35s ease;
