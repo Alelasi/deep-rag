@@ -9,7 +9,9 @@
   L3 — 端到端测试（完整 RAG 管道）
   L4 — 性能基准（响应时间、吞吐量、召回率）
 """
+
 import os
+
 import pytest
 
 # 接口/界面测试不验登录层：关掉网页鉴权，否则每个用例先吃 401，断言全被冲掉。
@@ -33,8 +35,13 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "L2: 集成测试（需要外部服务）")
     config.addinivalue_line("markers", "L3: 端到端测试（完整RAG管道）")
     config.addinivalue_line("markers", "L4: 性能基准（响应时间/吞吐量/召回率）")
-    config.addinivalue_line("markers", "requires_internet: 测试体直接发 HTTP 请求，离线跑用 -m 'not requires_internet' 排除")
-    config.addinivalue_line("markers", "socket_enabled: 显式放行该测试联网（pytest-socket 哨兵）")
+    config.addinivalue_line(
+        "markers",
+        "requires_internet: 测试体直接发 HTTP 请求，离线跑用 -m 'not requires_internet' 排除",
+    )
+    config.addinivalue_line(
+        "markers", "socket_enabled: 显式放行该测试联网（pytest-socket 哨兵）"
+    )
 
 
 # ── L1 禁网哨兵（2026-11-22，pytest-socket 仲裁后固化）────────────────────────
@@ -46,6 +53,7 @@ try:
     import pytest_socket as _socket_guard
 except ImportError:
     import warnings as _warnings
+
     _socket_guard = None
     _warnings.warn(
         "pytest-socket 未安装，L1 离线禁网哨兵已降级禁用（pip install pytest-socket）。",
@@ -59,12 +67,16 @@ def pytest_runtest_setup(item):
     if _socket_guard is None:
         return
     # 显式标 requires_internet / socket_enabled 的测试留网；只管 L1 层
-    if item.get_closest_marker("requires_internet") or item.get_closest_marker("socket_enabled"):
+    if item.get_closest_marker("requires_internet") or item.get_closest_marker(
+        "socket_enabled"
+    ):
         return
     if item.get_closest_marker("L1") is None:
         return
+    # socket_allow_hosts 已通过替换 socket.socket.connect 拦截一切外网连接并放行回环；
+    # 不可紧接着再调 disable_socket()，否则后者会用 GuardedSocket 覆写 socket.socket
+    # 导致 localhost 白名单失效并引发 SocketBlockedError。
     _socket_guard.socket_allow_hosts(["localhost", "127.0.0.1", "::1"])
-    _socket_guard.disable_socket()
 
 
 def pytest_runtest_teardown(item):
@@ -182,6 +194,14 @@ def pytest_collection_modifyitems(config, items):
         "test_app_features",
         "test_v2_4_react",
         "test_integration_v2_2",
+        "test_agentic_tools",
+        "test_agent_router",
+        "test_intent_comparison",
+        "test_streamlit_ui",
+        "test_e2e_benchmark",
+        "test_e2e_comprehensive",
+        # 注意：test_qdrant_server_integration 与 test_cerebras_real_smoke 自带环境变量闸门
+        # （QDRANT_INTEGRATION / RUN_REAL_LLM），且专用 CI job 仍设 GITHUB_ACTIONS=true，不能放进此处。
         # 依赖 Chroma HttpClient 服务（本地/CI 无服务时连接拒绝）
         "test_ragas",
     ]
@@ -192,11 +212,17 @@ def pytest_collection_modifyitems(config, items):
         module_name = item.module.__name__.split(".")[-1]
         # 本地没起 LM Studio 时，这些用例连的是 1234，直接 skip
         if module_name in LM_STUDIO_DEPENDENT and not lm_up:
-            item.add_marker(pytest.mark.skip(reason="LM Studio 未启动（默认 1234），跳过"))
+            item.add_marker(
+                pytest.mark.skip(reason="LM Studio 未启动（默认 1234），跳过")
+            )
             continue
         # 演示模拟套件（数字硬编码）不计入绿层，显式跳过
         if module_name in DEMO_FAKE_GREEN:
-            item.add_marker(pytest.mark.skip(reason="演示模拟套件，数字为硬编码假设，不计入测试绿层"))
+            item.add_marker(
+                pytest.mark.skip(
+                    reason="演示模拟套件，数字为硬编码假设，不计入测试绿层"
+                )
+            )
             continue
         # 真外网测试统一打 requires_internet 标记，便于 -m 'not requires_internet' 确定性排除
         if module_name in INTERNET_DEPENDENT:

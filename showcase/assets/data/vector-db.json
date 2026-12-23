@@ -9,7 +9,7 @@
       "memory": 1.5,
       "rating": 5,
       "use_case": "热数据缓存",
-      "note": "纯内存操作，亚毫秒级响应"
+      "note": "早期 384 维随机向量合成基准，项目主链路未启用该后端"
     },
     {
       "name": "LanceDB",
@@ -17,8 +17,8 @@
       "search_speed": 21.44,
       "memory": 8.7,
       "rating": 4,
-      "use_case": "冷数据存储",
-      "note": "列式存储，压缩效率高"
+      "use_case": "冷数据存储（预留）",
+      "note": "仅 2026-05 合成基准测试，项目主链路未上线"
     },
     {
       "name": "ChromaDB",

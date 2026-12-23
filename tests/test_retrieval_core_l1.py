@@ -22,8 +22,20 @@ class TestBM25Retriever:
         assert r.search("空索引") == []
 
         docs = [
-            {"doc_id": "d1", "content": "Python 向量检索与 BM25 混合搜索", "source": "a.md", "page": 1, "metadata": {}},
-            {"doc_id": "d2", "content": "红烧肉烹饪教程与火候控制", "source": "b.md", "page": 1, "metadata": {}},
+            {
+                "doc_id": "d1",
+                "content": "Python 向量检索与 BM25 混合搜索",
+                "source": "a.md",
+                "page": 1,
+                "metadata": {},
+            },
+            {
+                "doc_id": "d2",
+                "content": "红烧肉烹饪教程与火候控制",
+                "source": "b.md",
+                "page": 1,
+                "metadata": {},
+            },
         ]
         r.update(docs)
         hits = r.search("向量检索 BM25", top_k=2)
@@ -34,10 +46,24 @@ class TestBM25Retriever:
         assert r.search("的 了 和 是") == []
 
         # 同批次重复 doc_id 应覆盖而非重复追加
-        r.update([
-            {"doc_id": "d3", "content": "Qdrant 集合持久化方案", "source": "c.md", "page": 1, "metadata": {}},
-            {"doc_id": "d3", "content": "Qdrant 集合持久化方案修订版", "source": "c.md", "page": 1, "metadata": {}},
-        ])
+        r.update(
+            [
+                {
+                    "doc_id": "d3",
+                    "content": "Qdrant 集合持久化方案",
+                    "source": "c.md",
+                    "page": 1,
+                    "metadata": {},
+                },
+                {
+                    "doc_id": "d3",
+                    "content": "Qdrant 集合持久化方案修订版",
+                    "source": "c.md",
+                    "page": 1,
+                    "metadata": {},
+                },
+            ]
+        )
         assert len([d for d in r.documents if d["doc_id"] == "d3"]) == 1
         assert "修订版" in [d for d in r.documents if d["doc_id"] == "d3"][0]["content"]
 
@@ -92,7 +118,9 @@ class TestChunkSchemaFusionFilter:
             read_meta,
         )
 
-        meta = build_metadata(source="doc.pdf", page=3, chunk_index=2, file_page=10, ext=".pdf")
+        meta = build_metadata(
+            source="doc.pdf", page=3, chunk_index=2, file_page=10, ext=".pdf"
+        )
         assert meta["schema_v"] == PAYLOAD_SCHEMA_VERSION
         assert is_legacy(meta) is False
         assert is_legacy({"source": "old.txt", "page": 1}) is True
@@ -115,7 +143,12 @@ class TestChunkSchemaFusionFilter:
         with caplog.at_level(logging.WARNING):
             out = reciprocal_rank_fusion(
                 {
-                    "vec": [{"doc_id": "d1"}, {"doc_id": "d1"}, "bad-item", {"doc_id": ""}],
+                    "vec": [
+                        {"doc_id": "d1"},
+                        {"doc_id": "d1"},
+                        "bad-item",
+                        {"doc_id": ""},
+                    ],
                     "bm25": [{"doc_id": "d2"}, {"doc_id": "d1"}],
                 },
                 weights={"vec": 2.0, "bm25": "not-a-float"},  # type: ignore[dict-item]
@@ -187,7 +220,10 @@ class TestDocumentParsers:
         assert plain.parse(empty) == []
 
         html = tmp_path / "page.html"
-        html.write_text("<html><style>.a{}</style><script>alert(1)</script><body><h1>标题</h1><p>正文&amp;内容</p></body></html>", encoding="utf-8")
+        html.write_text(
+            "<html><style>.a{}</style><script>alert(1)</script><body><h1>标题</h1><p>正文&amp;内容</p></body></html>",
+            encoding="utf-8",
+        )
         hb = plain.parse(html)
         assert hb[0]["ext"] == ".html"
         assert "alert" not in hb[0]["text"] and "正文&内容" in hb[0]["text"]
@@ -196,11 +232,11 @@ class TestDocumentParsers:
         assert parse_file(tmp_path / "x.unknown_ext") == []
 
     def test_docx_and_xlsx_parsers(self, tmp_path):
+        # 必须在 import 对应解析器模块前做 importorskip，否则缺失可选依赖时会直接 ImportError
+        docx_mod = pytest.importorskip("docx")
         from src.retrieval.parsers import docx as docx_parser
-        from src.retrieval.parsers import xlsx as xlsx_parser
 
         # docx 段落 + 表格
-        docx_mod = pytest.importorskip("docx")
         dp = tmp_path / "doc.docx"
         d = docx_mod.Document()
         d.add_heading("总览", level=1)
@@ -213,11 +249,18 @@ class TestDocumentParsers:
         d.save(str(dp))
 
         d_blocks = docx_parser.parse(dp)
-        assert any(b["section"] == "总览" and "第一段内容" in b["text"] for b in d_blocks)
-        assert any("| 指标 | 值 |" in b["text"] and "| 召回 | 90% |" in b["text"] for b in d_blocks)
+        assert any(
+            b["section"] == "总览" and "第一段内容" in b["text"] for b in d_blocks
+        )
+        assert any(
+            "| 指标 | 值 |" in b["text"] and "| 召回 | 90% |" in b["text"]
+            for b in d_blocks
+        )
 
         # xlsx 多 sheet + 空行跳过
         ox = pytest.importorskip("openpyxl")
+        from src.retrieval.parsers import xlsx as xlsx_parser
+
         xp = tmp_path / "book.xlsx"
         wb = ox.Workbook()
         ws = wb.active
@@ -240,15 +283,22 @@ class TestDocumentParsers:
 # 5. HallucinationAwareRetriever（mock embedder + qdrant / chroma）
 # ---------------------------------------------------------------------------
 class TestHallucinationAwareRetriever:
-    def _make_retriever(self, monkeypatch, backend: str = "qdrant", qdrant=None, chroma_col=None):
+    def _make_retriever(
+        self, monkeypatch, backend: str = "qdrant", qdrant=None, chroma_col=None
+    ):
         import src.retrieval.hallucination_aware_retriever as har
 
         fake_model = MagicMock()
         fake_model.encode.return_value = [MagicMock(tolist=lambda: [0.1, 0.2])]
-        monkeypatch.setattr("src.ui.model_cache.get_embedding_model", lambda *_a, **_k: fake_model)
+        monkeypatch.setattr(
+            "src.ui.model_cache.get_embedding_model", lambda *_a, **_k: fake_model
+        )
         monkeypatch.setattr(har, "VECTOR_DB", backend)
         if backend == "qdrant":
-            monkeypatch.setattr("src.retrieval.qdrant_retriever.get_qdrant_retriever", lambda _name: qdrant)
+            monkeypatch.setattr(
+                "src.retrieval.qdrant_retriever.get_qdrant_retriever",
+                lambda _name: qdrant,
+            )
         else:
             r = har.HallucinationAwareRetriever.__new__(har.HallucinationAwareRetriever)
             r.model = fake_model
@@ -258,13 +308,21 @@ class TestHallucinationAwareRetriever:
             r.collection = chroma_col
             r._qdrant = None
             return r
-        return har.HallucinationAwareRetriever(collection_name="c", similarity_threshold=0.5)
+        return har.HallucinationAwareRetriever(
+            collection_name="c", similarity_threshold=0.5
+        )
 
     def test_qdrant_path_confidence_and_explanation(self, monkeypatch):
         q = MagicMock()
         q.search.return_value = [
-            {"score": 0.85, "payload": {"content": "高分文档", "source": "a.md", "page": 1}},
-            {"score": 0.40, "payload": {"content": "低分文档", "source": "b.md", "page": 2}},
+            {
+                "score": 0.85,
+                "payload": {"content": "高分文档", "source": "a.md", "page": 1},
+            },
+            {
+                "score": 0.40,
+                "payload": {"content": "低分文档", "source": "b.md", "page": 2},
+            },
         ]
         r = self._make_retriever(monkeypatch, backend="qdrant", qdrant=q)
         out = r.retrieve_with_explanation("问题", top_k=2)
@@ -292,4 +350,6 @@ class TestHallucinationAwareRetriever:
         assert res == [] and conf == "low_confidence"
 
         batch = r.batch_retrieve(["q1", "q2"], top_k=1)
-        assert len(batch) == 2 and all(x["confidence"] == "low_confidence" for x in batch)
+        assert len(batch) == 2 and all(
+            x["confidence"] == "low_confidence" for x in batch
+        )

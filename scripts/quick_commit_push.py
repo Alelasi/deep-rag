@@ -27,7 +27,13 @@ SENSITIVE_RE = re.compile(
 )
 
 
-def _git(args: list[str], *, capture: bool = False, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+def _git(
+    args: list[str],
+    *,
+    capture: bool = False,
+    env: dict[str, str] | None = None,
+    timeout: int = 120,
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["git", "--no-pager", *args],
         cwd=str(ROOT),
@@ -36,6 +42,7 @@ def _git(args: list[str], *, capture: bool = False, env: dict[str, str] | None =
         text=True,
         encoding="utf-8",
         errors="replace",
+        timeout=timeout,
     )
 
 
@@ -76,13 +83,18 @@ def _load_default_msg() -> str:
 
 
 def main() -> int:
+    if any(arg in ("-h", "--help", "--dry-run") for arg in sys.argv[1:]):
+        print(
+            "用法：python scripts/quick_commit_push.py  （交互确认后暂存、提交并绕代理直推；暂不支持非交互参数）"
+        )
+        return 0
     os.chdir(ROOT)
     reconf = getattr(sys.stdout, "reconfigure", None)
     if callable(reconf):
         reconf(encoding="utf-8", errors="replace")
     # 切换控制台代码页到 UTF-8，确保中文打印与输入不乱码（在子进程内调用不影响 .bat 解析）
     if os.name == "nt":
-        subprocess.run(["cmd", "/c", "chcp 65001 >nul"], check=False)
+        subprocess.run(["cmd", "/c", "chcp 65001 >nul"], check=False, timeout=10)
 
     print("=" * 60)
     print("  DeepRAG 一键中文提交与直推（直接回车 = 确认执行）")
@@ -100,9 +112,12 @@ def main() -> int:
     print()
 
     try:
-        user_input = input("直接按回车 = 暂存+提交+直推（输入新文字可替换说明，输入 q 取消）: ").strip()
+        user_input = input(
+            "直接按回车 = 暂存+提交+直推（输入新文字可替换说明，输入 q 取消）: "
+        ).strip()
     except EOFError:
-        user_input = ""
+        print("\n[已取消] 检测到非交互 stdin，拒绝自动提交或推送。")
+        return 0
 
     if user_input.lower() == "q":
         print("\n[已取消] 未做任何提交或推送。")

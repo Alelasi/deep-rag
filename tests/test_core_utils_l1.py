@@ -26,7 +26,9 @@ class TestA2AProtocol:
     def test_agent_card_skill_matching_and_json(self):
         from src.agents.a2a_protocol import AgentCard, AgentSkill
 
-        s_search = AgentSkill(name="deep_search", description="multi round vector search")
+        s_search = AgentSkill(
+            name="deep_search", description="multi round vector search"
+        )
         s_check = AgentSkill(name="fact_check", description="verify claim accuracy")
         card = AgentCard(
             name="research_agent",
@@ -45,7 +47,12 @@ class TestA2AProtocol:
         assert [s["name"] for s in exported["skills"]] == ["deep_search", "fact_check"]
 
     def test_delegate_execute_failure_and_cancel_lifecycle(self):
-        from src.agents.a2a_protocol import A2AProtocol, AgentCard, AgentSkill, TaskStatus
+        from src.agents.a2a_protocol import (
+            A2AProtocol,
+            AgentCard,
+            AgentSkill,
+            TaskStatus,
+        )
 
         proto = A2AProtocol()
         card = AgentCard(
@@ -78,7 +85,9 @@ class TestA2AProtocol:
         assert t_default.status == TaskStatus.COMPLETED
 
         # 处理器抛异常标记 FAILED
-        proto.register_handler("worker", "boom", lambda _p: (_ for _ in ()).throw(RuntimeError("crash")))
+        proto.register_handler(
+            "worker", "boom", lambda _p: (_ for _ in ()).throw(RuntimeError("crash"))
+        )
         t_fail = proto.delegate_task("coord", "worker", "boom", {})
         assert proto.execute_task(t_fail) is None
         assert t_fail.status == TaskStatus.FAILED
@@ -125,7 +134,8 @@ class TestToolRegistry:
             description="只读查询本地笔记内容",
             category=ToolCategory.SEARCH,
             risk=ToolRisk.SAFE,
-            function=fn or (lambda query, collection_name="default": f"{collection_name}:{query}"),
+            function=fn
+            or (lambda query, collection_name="default": f"{collection_name}:{query}"),
             parameters={"type": "object", "properties": {"query": {"type": "string"}}},
             examples=["search_notes(query='RAG')"],
         )
@@ -175,7 +185,13 @@ class TestToolRegistry:
             reg.register(no_readonly_desc)
 
     def test_register_list_schemas_and_execute_with_sql_guard(self):
-        from src.tools.tool_registry import Tool, ToolCategory, ToolRegistry, ToolRisk, get_registry
+        from src.tools.tool_registry import (
+            Tool,
+            ToolCategory,
+            ToolRegistry,
+            ToolRisk,
+            get_registry,
+        )
 
         assert isinstance(get_registry(), ToolRegistry)
         reg = ToolRegistry()
@@ -191,7 +207,10 @@ class TestToolRegistry:
         assert schemas[0]["function"]["name"] == "search_notes"
 
         # collection_name 自动注入给需要的函数，且不传给不声明它的函数
-        assert reg.execute("search_notes", query="向量", collection_name="proj_work") == "proj_work:向量"
+        assert (
+            reg.execute("search_notes", query="向量", collection_name="proj_work")
+            == "proj_work:向量"
+        )
 
         no_col_tool = Tool(
             name="query_count",
@@ -225,7 +244,11 @@ class TestToolRegistry:
 # ---------------------------------------------------------------------------
 class TestPromptCacheManager:
     def test_build_messages_order_and_cache_hit_stats(self):
-        from src.llm.prompt_cache import CacheFriendlyPrompts, PromptCacheManager, get_prompt_cache_manager
+        from src.llm.prompt_cache import (
+            CacheFriendlyPrompts,
+            PromptCacheManager,
+            get_prompt_cache_manager,
+        )
 
         assert get_prompt_cache_manager() is get_prompt_cache_manager()
 
@@ -282,7 +305,12 @@ class TestHistoryManager:
         monkeypatch.setattr(hm, "HISTORY_FILE", hist_file)
 
         assert hm.load_history() == []
-        hm.save_qa("Q1 向量检索", "A1 答案一", mode="enhanced", metrics={"score": 0.8, "note": "bad"})
+        hm.save_qa(
+            "Q1 向量检索",
+            "A1 答案一",
+            mode="enhanced",
+            metrics={"score": 0.8, "note": "bad"},
+        )
         hm.save_qa("Q2 知识图谱", "A2 答案二", mode="agentic", metrics={"score": 0.6})
 
         loaded = hm.load_history(limit=10)
@@ -391,7 +419,10 @@ class TestParsersOfflineEdges:
         blocks = parsers.parse_file(f_mix)
         assert blocks == [{"text": "有效正文", "file_page": 1, "ext": ".mixed"}]
 
-    def test_pdf_parse_ligatures_blank_and_bad_page_with_stub_reader(self, tmp_path, monkeypatch):
+    def test_pdf_parse_ligatures_blank_and_bad_page_with_stub_reader(
+        self, tmp_path, monkeypatch
+    ):
+        pytest.importorskip("pypdf")
         from src.retrieval.parsers import pdf as pdf_parser
 
         class _PageOK:
@@ -411,7 +442,12 @@ class TestParsersOfflineEdges:
 
         class _FakeReader:
             def __init__(self, _path: str):
-                self.pages = [_PageOK("efﬁcient ﬂow"), _PageBlank(), _PageBad(), _PageOK("page4")]
+                self.pages = [
+                    _PageOK("efﬁcient ﬂow"),
+                    _PageBlank(),
+                    _PageBad(),
+                    _PageOK("page4"),
+                ]
 
         monkeypatch.setattr(pdf_parser.pypdf, "PdfReader", _FakeReader)
         monkeypatch.setattr(pdf_parser, "MAX_PAGES", 3)

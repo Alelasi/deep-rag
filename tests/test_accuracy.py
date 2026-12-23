@@ -1,8 +1,9 @@
 """准确率评测 — 运行测试集，对比答案相似度"""
+
 import json
 import time
 from pathlib import Path
-from typing import List, Dict
+from typing import Dict, List
 
 
 class AccuracyTester:
@@ -15,8 +16,9 @@ class AccuracyTester:
     def _get_embedder(self):
         """懒加载 embedding 模型"""
         if self._embedder is None:
-            from src.config import EMBEDDING_MODEL, DEVICE
+            from src.config import DEVICE, EMBEDDING_MODEL
             from src.ui.model_cache import get_embedding_model
+
             self._embedder = get_embedding_model(EMBEDDING_MODEL, DEVICE)
         return self._embedder
 
@@ -33,6 +35,7 @@ class AccuracyTester:
         if not answer1 or not answer2:
             return 0.0
         import numpy as np
+
         embedder = self._get_embedder()
         embeddings = embedder.encode([answer1, answer2])
         # 余弦相似度
@@ -41,8 +44,13 @@ class AccuracyTester:
         similarity = np.dot(vec1, vec2) / (np.linalg.norm(vec1) * np.linalg.norm(vec2))
         return float(similarity)
 
-    def run_test_set(self, test_file: str = None, mode: str = "enhanced",
-                     subset: str = "validation", limit: int = None) -> dict:
+    def run_test_set(
+        self,
+        test_file: str = None,
+        mode: str = "enhanced",
+        subset: str = "validation",
+        limit: int = None,
+    ) -> dict:
         """运行测试集
 
         Args:
@@ -94,28 +102,36 @@ class AccuracyTester:
                 if is_passed:
                     passed += 1
                 else:
-                    failures.append({
-                        "question": q,
-                        "expected": expected[:200],
-                        "actual": answer[:200],
-                        "similarity": round(similarity, 3),
-                    })
+                    failures.append(
+                        {
+                            "question": q,
+                            "expected": expected[:200],
+                            "actual": answer[:200],
+                            "similarity": round(similarity, 3),
+                        }
+                    )
 
-                results.append({
-                    "question": q,
-                    "similarity": round(similarity, 3),
-                    "time": round(elapsed, 2),
-                    "passed": is_passed,
-                })
+                results.append(
+                    {
+                        "question": q,
+                        "similarity": round(similarity, 3),
+                        "time": round(elapsed, 2),
+                        "passed": is_passed,
+                    }
+                )
 
                 if (i + 1) % 10 == 0:
-                    print(f"  进度: {i + 1}/{len(questions)}, 通过率: {passed / (i + 1) * 100:.1f}%")
+                    print(
+                        f"  进度: {i + 1}/{len(questions)}, 通过率: {passed / (i + 1) * 100:.1f}%"
+                    )
 
             except Exception as e:
-                failures.append({
-                    "question": q,
-                    "error": str(e),
-                })
+                failures.append(
+                    {
+                        "question": q,
+                        "error": str(e),
+                    }
+                )
 
         total = len(questions)
         return {
@@ -146,15 +162,22 @@ if __name__ == "__main__":
             print(f"  相似度: {f.get('similarity', 'N/A')}")
 
 import pytest
+
 pytestmark = pytest.mark.L1
+
 
 def test_answer_similarity_ranks_related_higher():
     """相似度口径的护栏：同一句话趋近 1，不相关句子明显更低。
 
     这条用例不需要跑整个测试集，只验证 AccuracyTester 打分逻辑本身没被改坏。
     """
+    pytest.importorskip("sentence_transformers")
     tester = AccuracyTester()
     same = tester._compute_similarity("牛顿第二定律：F=ma", "牛顿第二定律：F=ma")
-    other = tester._compute_similarity("牛顿第二定律：F=ma", "光合作用把二氧化碳变成氧气")
+    other = tester._compute_similarity(
+        "牛顿第二定律：F=ma", "光合作用把二氧化碳变成氧气"
+    )
     assert same > 0.99, f"identical answers should score ~1, got {same}"
-    assert other < same - 0.1, f"unrelated answers should score much lower, got {other} vs {same}"
+    assert (
+        other < same - 0.1
+    ), f"unrelated answers should score much lower, got {other} vs {same}"

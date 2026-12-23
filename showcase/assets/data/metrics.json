@@ -11,7 +11,7 @@
     "source": "evaluation/reports/e2e_20_20260722_qdrant_up.json · multidim_latest.json · docs/审计真相表_P0.md",
     "note": "全部为离线启发式口径（关键词命中），非官方 RAGAS 云分数、非生产 SLA。说数字前必须说题集规模与口径。",
     "data": [
-      {"name": "e2e_20 主路径回归", "accuracy": 95.0, "color": "#6366f1", "detail": "20 题 · 离线启发式"},
+      {"name": "e2e_20 主路径回归", "accuracy": 95.0, "color": "#6366f1", "detail": "20 题 · 单次最好 19/20（2026-07-22），最近重跑 12/20 · 离线启发式"},
       {"name": "多学科自建题集", "accuracy": 97.4, "color": "#8b5cf6", "detail": "39 题 · 综合分 7.16/10"},
       {"name": "意图专项 L1", "accuracy": 72.0, "color": "#ec4899", "detail": "150 题 · 仅意图分类"}
     ]
@@ -47,12 +47,12 @@
     ]
   },
   "engineering_scale": {
-    "source": "2026-12-16 实测 src/**/*.py（不含 __init__.py）",
-    "note": "随 2026-12 仓库精简更新为当前实测值：src 下 85 个非 __init__.py 文件 / 24,902 行；测试层以 pytest -m L1（332 passed, 7 skipped）为离线主回归口径。",
+    "source": "2026-12-23 实测 src/**/*.py（不含 __init__.py）及 scripts/api.py",
+    "note": "截至 2026-12-23 实测：src 下 104 个文件（不含 __init__.py 为 87 个）/ 28,518 行（不含 __init__.py 28,157 行）；测试层 58 个文件 / 659 个 AST 函数，L1 离线 584 passed, 2 skipped（行覆盖率 96.76%）。",
     "data": [
-      {"name": "src 代码行数", "value": 24902, "unit": "行"},
-      {"name": "src 文件数", "value": 85, "unit": "个"},
-      {"name": "运行时业务路由", "value": 14, "unit": "条"},
+      {"name": "src 代码行数", "value": 28518, "unit": "行"},
+      {"name": "src 文件数", "value": 87, "unit": "个"},
+      {"name": "运行时业务路由", "value": 36, "unit": "条"},
       {"name": "LangGraph 节点", "value": 9, "unit": "个"}
     ]
   },

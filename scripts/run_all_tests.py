@@ -13,6 +13,7 @@
 ⚠️ L1 层里的 test_v2_4_react.py 描述写着"免费LLM"，说明该套件会真的
    调用外部 LLM 接口。无网络或未配 Key 时会失败——那属于环境问题。
 """
+
 import subprocess
 import sys
 from pathlib import Path
@@ -21,15 +22,15 @@ PROJECT_ROOT = Path(__file__).parent.parent
 
 TEST_SUITES = [
     # (test_file, description, level)
-    ("tests/test_agentic_tools.py",  "Agentic RAG工具箱", "L1"),
-    ("tests/test_agent_router.py",   "Agent决策路由器",  "L1"),
-    ("tests/test_v2_4_react.py",     "v2.4 ReAct循环+免费LLM", "L1"),
-    ("tests/test_qdrant_retriever.py", "Qdrant检索器",     "L1"),
-    ("tests/test_reranker.py",       "Reranker重排序",   "L1"),
-    ("tests/test_mcp_server.py",     "MCP Server",       "L1"),
-    ("tests/test_e2e.py",            "端到端Pipeline",   "L2"),
-    ("tests/test_agentic_integration.py", "Agentic集成",  "L2"),
-    ("tests/test_api.py",            "FastAPI接口",      "L2"),
+    ("tests/test_agentic_tools.py", "Agentic RAG工具箱", "L1"),
+    ("tests/test_agent_router.py", "Agent决策路由器", "L1"),
+    ("tests/test_v2_4_react.py", "v2.4 ReAct循环+免费LLM", "L1"),
+    ("tests/test_qdrant_retriever.py", "Qdrant检索器", "L1"),
+    ("tests/test_reranker.py", "Reranker重排序", "L1"),
+    ("tests/test_mcp_server.py", "MCP Server", "L1"),
+    ("tests/test_e2e.py", "端到端Pipeline", "L2"),
+    ("tests/test_agentic_integration.py", "Agentic集成", "L2"),
+    ("tests/test_api.py", "FastAPI接口", "L2"),
 ]
 
 
@@ -48,6 +49,7 @@ def run_suite(test_file, description, level):
         text=True,
         encoding="utf-8",
         errors="replace",
+        timeout=300,
     )
 
     output = (result.stdout or "") + (result.stderr or "")

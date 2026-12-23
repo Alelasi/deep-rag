@@ -24,9 +24,8 @@ import json
 import socket
 import subprocess
 import sys
-import os
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
 
 # 项目根目录
 ROOT = Path(__file__).parent.parent
@@ -38,13 +37,20 @@ PYRAMID_LEVELS = {
         "name": "单元测试",
         "desc": "无外部依赖，纯逻辑验证",
         "marker": "L1",
-        "paths": ["tests/test_chunker.py", "tests/test_graph_nodes.py", "tests/test_config.py"],
+        "paths": [
+            "tests/test_chunker.py",
+            "tests/test_graph_nodes.py",
+            "tests/test_config.py",
+        ],
     },
     "L2": {
         "name": "集成测试",
         "desc": "需要外部服务（Qdrant/Ollama/API）",
         "marker": "L2",
-        "paths": ["tests/test_qdrant_retriever.py", "tests/test_qdrant_real_integration.py"],
+        "paths": [
+            "tests/test_qdrant_retriever.py",
+            "tests/test_qdrant_real_integration.py",
+        ],
     },
     "L3": {
         "name": "端到端测试",
@@ -59,6 +65,7 @@ PYRAMID_LEVELS = {
         "paths": ["tests/test_e2e_benchmark.py"],
     },
 }
+
 
 # ============================================================
 # ANSI 颜色码
@@ -84,6 +91,7 @@ def colorize(text: str, color: str) -> str:
 # 外部服务检查
 # ============================================================
 
+
 def check_port(host: str, port: int, timeout: float = 2.0) -> bool:
     """检查指定端口是否可连接"""
     try:
@@ -108,6 +116,7 @@ def check_external_services() -> dict:
 # ============================================================
 # 单层运行
 # ============================================================
+
 
 def run_level(level_key: str, args: argparse.Namespace) -> dict:
     """运行指定层级的测试
@@ -167,10 +176,19 @@ def run_level(level_key: str, args: argparse.Namespace) -> dict:
             result["message"] = f"外部服务不可用: {', '.join(unavailable)}"
             print(colorize(f"  [SKIP] 外部服务不可用:", Color.YELLOW))
             for name, ok in services.items():
-                status = colorize("OK", Color.GREEN) if ok else colorize("OFFLINE", Color.RED)
+                status = (
+                    colorize("OK", Color.GREEN)
+                    if ok
+                    else colorize("OFFLINE", Color.RED)
+                )
                 port = 6333 if name == "qdrant" else 11434
                 print(f"    {name:>8} (:{port})  {status}")
-            print(colorize(f"  跳过 {level_key} 测试。请先启动 Qdrant 和 Ollama。", Color.YELLOW))
+            print(
+                colorize(
+                    f"  跳过 {level_key} 测试。请先启动 Qdrant 和 Ollama。",
+                    Color.YELLOW,
+                )
+            )
             return result
         else:
             print(colorize("  外部服务检查:", Color.GREEN))
@@ -211,8 +229,9 @@ def run_level(level_key: str, args: argparse.Namespace) -> dict:
 
     # --- 执行 ---
     import time
+
     start = time.time()
-    proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=False)
+    proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=False, timeout=900)
     elapsed = time.time() - start
     result["duration"] = round(elapsed, 2)
 
@@ -230,22 +249,36 @@ def run_level(level_key: str, args: argparse.Namespace) -> dict:
 
     # 尝试从 JUnit XML 获取精确数字（如果可用）
     # 这里用简化方式：通过 --co 收集计数
-    collect_cmd = [sys.executable, "-m", "pytest"] + existing_paths + ["-m", cfg["marker"], "--co", "-q"]
+    collect_cmd = (
+        [sys.executable, "-m", "pytest"]
+        + existing_paths
+        + ["-m", cfg["marker"], "--co", "-q"]
+    )
     try:
         collect_proc = subprocess.run(
             collect_cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=30
         )
-        lines = collect_proc.stdout.strip().split("\n") if collect_proc.stdout.strip() else []
+        lines = (
+            collect_proc.stdout.strip().split("\n")
+            if collect_proc.stdout.strip()
+            else []
+        )
         # 最后几行通常有 "X tests selected" 或错误信息
         for line in lines[-5:]:
             line = line.strip()
-            if "test" in line.lower() and ("selected" in line.lower() or "error" in line.lower()):
+            if "test" in line.lower() and (
+                "selected" in line.lower() or "error" in line.lower()
+            ):
                 # 尝试提取数字
                 parts = line.split()
                 for part in parts:
                     if part.isdigit():
                         if "selected" in line.lower():
-                            result["passed"] = int(part) if result["status"] == "passed" else result["passed"]
+                            result["passed"] = (
+                                int(part)
+                                if result["status"] == "passed"
+                                else result["passed"]
+                            )
                         break
     except (subprocess.TimeoutExpired, Exception):
         pass
@@ -264,6 +297,7 @@ def run_level(level_key: str, args: argparse.Namespace) -> dict:
 # ============================================================
 # 汇总输出
 # ============================================================
+
 
 def print_summary(results: list):
     """打印彩色汇总表"""
@@ -336,6 +370,7 @@ def print_summary(results: list):
 # 保存 JSON 报告
 # ============================================================
 
+
 def save_json_report(results: list):
     """保存 JSON 格式的测试结果到 tests/reports/"""
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -362,6 +397,7 @@ def save_json_report(results: list):
 # ============================================================
 # 主入口
 # ============================================================
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -404,9 +440,15 @@ def main():
 
     print(colorize("\n" + "=" * 70, Color.BOLD + Color.MAGENTA))
     print(colorize("  DeepRAG 测试金字塔运行器", Color.BOLD + Color.MAGENTA))
-    print(colorize(f"  时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", Color.GRAY))
-    print(colorize(f"  层级: {args.level}  |  HTML: {args.html}  |  覆盖率: {args.cov}  |  快速失败: {args.failfast}",
-                   Color.GRAY))
+    print(
+        colorize(f"  时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", Color.GRAY)
+    )
+    print(
+        colorize(
+            f"  层级: {args.level}  |  HTML: {args.html}  |  覆盖率: {args.cov}  |  快速失败: {args.failfast}",
+            Color.GRAY,
+        )
+    )
     print(colorize("=" * 70, Color.BOLD + Color.MAGENTA))
 
     # 确定要运行的层级

@@ -27,7 +27,12 @@ def test_is_realtime_negative():
         "Python list 去重",
     ]
     # 明确非新闻
-    for q in ("INTJ的主导功能是什么？", "什么是RAG？", "如何实现混合检索", "Python list 去重"):
+    for q in (
+        "INTJ的主导功能是什么？",
+        "什么是RAG？",
+        "如何实现混合检索",
+        "Python list 去重",
+    ):
         ok, why = is_realtime_query(q)
         assert not ok, f"should not realtime: {q} got {why}"
 
@@ -44,11 +49,14 @@ def test_stream_and_query_share_branch():
     """
     from pathlib import Path
 
-    text = Path("src/pipeline/run.py").read_text(encoding="utf-8")
+    run_py = Path(__file__).resolve().parents[1] / "src" / "pipeline" / "run.py"
+    text = run_py.read_text(encoding="utf-8")
     assert "is_realtime_query(question)" in text
     # stream 与 query 至少各出现一次调用
     assert text.count("is_realtime_query(question)") >= 2
     assert "_query_realtime_web" in text
 
+
 import pytest
+
 pytestmark = pytest.mark.L2

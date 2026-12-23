@@ -93,12 +93,25 @@ class HallucinationAwareRetriever:
                 return [], "no_results"
             formatted = []
             for h in hits:
-                # Qdrant 分数多为 cosine 相似度或 distance，统一成 similarity
-                score = float(
-                    h.get("score") or h.get("_score") or h.get("similarity") or 0.0
-                )
-                if score > 1.0:
-                    score = 1.0 / (1.0 + score)
+                # 区分显式字段：distance 走反比转换，similarity/_score/_vector_distance
+                # 属 cosine 语义直接钳位至 [0, 1]；未标注语义且越界超过浮点误差的裸 score
+                # 保留兼容转换（兼容既有单测 test_cov_boost_wave2_l1.py:1398）。
+                if "similarity" in h and h.get("similarity") is not None:
+                    score = max(0.0, min(1.0, float(h["similarity"])))
+                elif "distance" in h and h.get("distance") is not None:
+                    score = 1.0 / (1.0 + max(0.0, float(h["distance"])))
+                elif "_score" in h and h.get("_score") is not None:
+                    score = max(0.0, min(1.0, float(h["_score"])))
+                elif "_vector_distance" in h and h.get("_vector_distance") is not None:
+                    score = max(0.0, min(1.0, 1.0 - float(h["_vector_distance"])))
+                else:
+                    raw_score = float(h.get("score") or 0.0)
+                    if 1.0 < raw_score <= 1.001:
+                        score = 1.0
+                    elif raw_score > 1.001:
+                        score = 1.0 / (1.0 + raw_score)
+                    else:
+                        score = raw_score
                 payload = h.get("payload") or h
                 formatted.append(
                     {

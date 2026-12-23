@@ -56,7 +56,9 @@ def _secret() -> bytes:
         return env.encode("utf-8")
     _ensure_dir()
     if SECRET_FILE.is_file():
-        return SECRET_FILE.read_bytes().strip()
+        raw = SECRET_FILE.read_bytes()
+        if raw:
+            return raw
     key = secrets.token_bytes(32)
     SECRET_FILE.write_bytes(key)
     try:

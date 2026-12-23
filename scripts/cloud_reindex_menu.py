@@ -75,9 +75,7 @@ def _validate_cf_account_id(acc: str) -> str:
             "（在 dash.cloudflare.com 任意页按 Ctrl+K 搜 Copy account ID）。"
         )
     if not _CF_ACCOUNT_ID_RE.match(s):
-        return (
-            f"Cloudflare Account ID 格式不对（当前长度 {len(s)}，应为 32 位 0-9/a-f 十六进制字符串）。"
-        )
+        return f"Cloudflare Account ID 格式不对（当前长度 {len(s)}，应为 32 位 0-9/a-f 十六进制字符串）。"
     return ""
 
 
@@ -121,7 +119,11 @@ def _prompt_with_default(
     allow_back: bool = False,
 ):
     hint = _mask(current) if secret else (current or "(空)")
-    tip = "回车保留，输入 < 回退上一项，输入 q 取消" if allow_back else "回车保留，输入 q 取消"
+    tip = (
+        "回车保留，输入 < 回退上一项，输入 q 取消"
+        if allow_back
+        else "回车保留，输入 q 取消"
+    )
     try:
         raw = input(f"{label} [当前: {hint}，{tip}]: ")
     except EOFError:
@@ -152,13 +154,43 @@ def _configure_fields(cfg: Dict[str, str]) -> list[tuple[str, str, str, bool]]:
     """返回可编辑配置项：(配置键, 显示名, 默认回退值, 是否密钥)。"""
     or_default = cfg.get("OPENROUTER_API_KEY") or _load_local_env_openrouter()
     return [
-        ("QDRANT_CLOUD_URL", "Qdrant Cloud URL", cfg.get("QDRANT_CLOUD_URL") or DEFAULT_QDRANT_URL, False),
-        ("QDRANT_CLOUD_KEY", "Qdrant Cloud API Key", cfg.get("QDRANT_CLOUD_KEY", ""), True),
-        ("CF_ACCOUNT_ID", "Cloudflare Account ID（选 [3] 时必填）", cfg.get("CF_ACCOUNT_ID", ""), False),
-        ("CF_API_TOKEN", "Cloudflare Workers AI Token（选 [3] 时必填）", cfg.get("CF_API_TOKEN", ""), True),
+        (
+            "QDRANT_CLOUD_URL",
+            "Qdrant Cloud URL",
+            cfg.get("QDRANT_CLOUD_URL") or DEFAULT_QDRANT_URL,
+            False,
+        ),
+        (
+            "QDRANT_CLOUD_KEY",
+            "Qdrant Cloud API Key",
+            cfg.get("QDRANT_CLOUD_KEY", ""),
+            True,
+        ),
+        (
+            "CF_ACCOUNT_ID",
+            "Cloudflare Account ID（选 [3] 时必填）",
+            cfg.get("CF_ACCOUNT_ID", ""),
+            False,
+        ),
+        (
+            "CF_API_TOKEN",
+            "Cloudflare Workers AI Token（选 [3] 时必填）",
+            cfg.get("CF_API_TOKEN", ""),
+            True,
+        ),
         ("OPENROUTER_API_KEY", "OpenRouter API Key（选 [4] 时使用）", or_default, True),
-        ("SOURCE_COLLECTION", "源集合名", cfg.get("SOURCE_COLLECTION") or "general_kb", False),
-        ("TARGET_COLLECTION", "目标新集合名", cfg.get("TARGET_COLLECTION") or "general_kb_m3", False),
+        (
+            "SOURCE_COLLECTION",
+            "源集合名",
+            cfg.get("SOURCE_COLLECTION") or "general_kb",
+            False,
+        ),
+        (
+            "TARGET_COLLECTION",
+            "目标新集合名",
+            cfg.get("TARGET_COLLECTION") or "general_kb_m3",
+            False,
+        ),
     ]
 
 
@@ -189,13 +221,15 @@ def _configure(cfg: Dict[str, str]) -> Dict[str, str]:
                 cur = draft.get(key, "") or (
                     DEFAULT_QDRANT_URL
                     if key == "QDRANT_CLOUD_URL"
-                    else _load_local_env_openrouter()
-                    if key == "OPENROUTER_API_KEY"
-                    else "general_kb"
-                    if key == "SOURCE_COLLECTION"
-                    else "general_kb_m3"
-                    if key == "TARGET_COLLECTION"
-                    else ""
+                    else (
+                        _load_local_env_openrouter()
+                        if key == "OPENROUTER_API_KEY"
+                        else (
+                            "general_kb"
+                            if key == "SOURCE_COLLECTION"
+                            else "general_kb_m3" if key == "TARGET_COLLECTION" else ""
+                        )
+                    )
                 )
                 res = _prompt_with_default(
                     f"{i + 1}) {label}", cur, secret=secret, allow_back=True
@@ -312,7 +346,9 @@ def _run_reindex(cfg: Dict[str, str], mode: str) -> None:
                 _save_cfg(cfg)
                 print(f"  [已保存账号 ID] {acc}，继续启动建库...\n")
         if not tok:
-            print("\n[已拦截 · 未启动建库] 请先按 [1] -> [4] 填写 Cloudflare Workers AI Token。")
+            print(
+                "\n[已拦截 · 未启动建库] 请先按 [1] -> [4] 填写 Cloudflare Workers AI Token。"
+            )
             try:
                 input("\n按回车返回主菜单...")
             except EOFError:
@@ -333,9 +369,11 @@ def _run_reindex(cfg: Dict[str, str], mode: str) -> None:
             ["--api-base", "https://openrouter.ai/api/v1", "--model", "baai/bge-m3"]
         )
         print(f"\n--- 开始写入 {dst}（OpenRouter baai/bge-m3）---")
-        print("（提醒：请先确认 OpenRouter Key 限额/余额 >= $0.05，否则会半路报 402/403）")
+        print(
+            "（提醒：请先确认 OpenRouter Key 限额/余额 >= $0.05，否则会半路报 402/403）"
+        )
 
-    rc = subprocess.run(cmd, cwd=str(ROOT), env=env).returncode
+    rc = subprocess.run(cmd, cwd=str(ROOT), env=env, timeout=3600).returncode
     print(f"\n[执行结束] 退出码={rc}")
     try:
         input("\n按回车返回主菜单...")
@@ -347,9 +385,13 @@ def _check_render() -> None:
     print(f"\n--- 探测 Render 线上状态：{DEFAULT_RENDER_URL} ---")
     for path in ("/health", "/version", "/ready"):
         url = f"{DEFAULT_RENDER_URL}{path}"
+        if not url.startswith(("https://", "http://")):
+            print(f"  {path} -> 跳过: 非法 URL 协议")
+            continue
         req = urllib.request.Request(url, headers={"User-Agent": "DeepRAG-Check/1.0"})
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            # DEFAULT_RENDER_URL 经上面 http/https 白名单校验，仅用于只读健康探测
+            with urllib.request.urlopen(req, timeout=20) as resp:  # nosec B310
                 body = resp.read().decode("utf-8", errors="replace")
                 print(f"  {path} -> HTTP {resp.status} | {body[:220]}")
         except urllib.error.HTTPError as e:
@@ -361,7 +403,7 @@ def _check_render() -> None:
 
 def _run_commit_push() -> None:
     print("\n--- 启动一键中文提交与直推工具 ---")
-    subprocess.run([sys.executable, str(COMMIT_SCRIPT)], cwd=str(ROOT))
+    subprocess.run([sys.executable, str(COMMIT_SCRIPT)], cwd=str(ROOT), timeout=600)
 
 
 def _clear_cfg() -> Dict[str, str]:
@@ -379,7 +421,7 @@ def main() -> int:
     if callable(reconf):
         reconf(encoding="utf-8", errors="replace")
     if os.name == "nt":
-        subprocess.run(["cmd", "/c", "chcp 65001 >nul"], check=False)
+        subprocess.run(["cmd", "/c", "chcp 65001 >nul"], check=False, timeout=10)
 
     cfg = _load_cfg()
     while True:

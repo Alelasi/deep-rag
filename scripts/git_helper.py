@@ -1,4 +1,5 @@
 """DeepRAG Git 交互式助手（避免 Windows cmd.exe 解析 UTF-8 中文批处理的乱码与括号截断问题）。"""
+
 from __future__ import annotations
 
 import os
@@ -15,14 +16,14 @@ SENSITIVE_RE = re.compile(
 )
 
 
-def _run(args: list[str], *, check: bool = False) -> int:
-    proc = subprocess.run(["git", "--no-pager", *args], cwd=str(ROOT))
+def _run(args: list[str], *, check: bool = False, timeout: int = 120) -> int:
+    proc = subprocess.run(["git", "--no-pager", *args], cwd=str(ROOT), timeout=timeout)
     if check and proc.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} exited with {proc.returncode}")
     return proc.returncode
 
 
-def _capture(args: list[str]) -> str:
+def _capture(args: list[str], timeout: int = 60) -> str:
     proc = subprocess.run(
         ["git", "--no-pager", *args],
         cwd=str(ROOT),
@@ -30,6 +31,7 @@ def _capture(args: list[str]) -> str:
         text=True,
         encoding="utf-8",
         errors="replace",
+        timeout=timeout,
     )
     return proc.stdout.strip()
 
@@ -69,7 +71,9 @@ def _do_commit(*, also_push: bool) -> None:
         _pause()
         return
 
-    msg = input("\n请输入提交说明 (直接回车默认 'chore: update deep-rag', 输入 q 取消): ").strip()
+    msg = input(
+        "\n请输入提交说明 (直接回车默认 'chore: update deep-rag', 输入 q 取消): "
+    ).strip()
     if msg.lower() == "q":
         print("[已取消]")
         _pause()
@@ -84,7 +88,13 @@ def _do_commit(*, also_push: bool) -> None:
 
     print("\n--- 暂存区统计 ---")
     _run(["diff", "--cached", "--stat"])
-    confirm = input("\n确认提交" + ("并推送到远程" if also_push else "") + "？(Y/N，默认 Y): ").strip().lower()
+    confirm = (
+        input(
+            "\n确认提交" + ("并推送到远程" if also_push else "") + "？(Y/N，默认 Y): "
+        )
+        .strip()
+        .lower()
+    )
     if confirm not in ("", "y", "yes"):
         print("[提示] 已取消提交；改动保留在暂存区。")
         _pause()
@@ -112,7 +122,11 @@ def _do_push(*, ask_confirm: bool = True) -> None:
         print("[提示] 无待推送本地提交或尚未绑定上游分支。")
 
     if ask_confirm:
-        confirm = input("确认执行普通推送 git push（禁用 --force）？(Y/N，默认 Y): ").strip().lower()
+        confirm = (
+            input("确认执行普通推送 git push（禁用 --force）？(Y/N，默认 Y): ")
+            .strip()
+            .lower()
+        )
         if confirm not in ("", "y", "yes"):
             print("[已取消]")
             _pause()
@@ -184,8 +198,22 @@ def main() -> int:
         elif choice == "7":
             print()
             subprocess.run(
-                [sys.executable, "-m", "pytest", "-o", "addopts=", "-m", "L1", "--tb=line", "-W", "ignore", "-r", "s"],
+                [
+                    sys.executable,
+                    "-m",
+                    "pytest",
+                    "-o",
+                    "addopts=",
+                    "-m",
+                    "L1",
+                    "--tb=line",
+                    "-W",
+                    "ignore",
+                    "-r",
+                    "s",
+                ],
                 cwd=str(ROOT),
+                timeout=600,
             )
             _pause()
         elif choice == "8":

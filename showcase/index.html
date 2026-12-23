@@ -312,7 +312,7 @@
 · 中文分词改用 jieba/bigram（英文分词器对中文失效已修复）
 · 三种索引模式：skip / incremental（md5 指纹）/ force
 · 无证据拒答 · 生成后事实校验 · 冲突检测
-· FastAPI 14 条运行时路由 + Streamlit 运维台
+· FastAPI 36 条业务路由 + 原生前端 / Streamlit 运维台
 · CI（GitHub Actions）+ Docker/compose + k8s 配置
 · 可一键跑通的演示探针（8/8 实测通过）</pre>
     </div>
@@ -322,8 +322,8 @@
 · 端到端延迟是双峰：中位数 1.2s，慢题 60–122s——瓶颈在本地推理与重排
 · RedisBackend 是预留 stub，调用抛 NotImplementedError
 · LanceDB / pgvector 是预留后端，未实测
-· Multi-Agent coordination 有设计+单测，未挂主链路
-· 440 个测试函数（45 个文件），部分依赖外部服务（Qdrant / LLM），离线跑不完
+· Multi-Agent coordination 已于 2026-12-13（d186446）移出 src/ 归档
+· 58 个测试文件 / 659 个 AST test_ 函数（2026-12-23 实测；L1 离线 584 passed, 2 skipped，行覆盖率 96.76%）
 · golden 60 题集在仓，最近一次未跑满量
 · 评测是自建题集 + 离线启发式，不是生产 SLA</pre>
     </div>

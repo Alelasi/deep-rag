@@ -541,7 +541,7 @@ function newTurn(question) {
   turn._timer = setInterval(() => {
     const elapsed = (Date.now() - t0) / 1000;
     const live = turn.querySelector(".live");
-    if (live) live.innerHTML = `<b>${elapsed.toFixed(1)}s</b> · ${live.dataset.phase || "检索"}`;
+    if (live) live.innerHTML = `<b>${elapsed.toFixed(1)}s</b> · ${esc(live.dataset.phase || "检索")}`;
     const pg = turn._prog;
     if (pg && pg.pct < pg.cap) {
       pg.pct = Math.min(pg.cap, pg.pct + (pg.cap - pg.pct) * 0.08 + 0.15);
@@ -1043,7 +1043,7 @@ async function loadHistory() {
     if (!data.available) { box.innerHTML = `<p class="muted">历史不可用：${esc(data.reason || "")}</p>`; return; }
     if (!data.items.length) {
       const legacy = Number(data.legacy_total || 0);
-      const who = state.user ? `当前账号 ${state.user} ` : "";
+      const who = state.user ? `当前账号 ${esc(state.user)} ` : "";
       box.innerHTML = `<p class="muted">${q ? "没有匹配的记录。" : `${who}还没有历史记录，去问答台问一句。`}</p>` +
         (legacy && !q ? `<div class="legacy-tip"><p>检测到旧版单机历史 ${num(legacy)} 条（未归属账号）。</p>
           <button class="btn" id="btn-import-legacy" type="button">导入到当前账号</button></div>` : "");

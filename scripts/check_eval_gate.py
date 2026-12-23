@@ -21,7 +21,9 @@ REPORTS = REPO / "evaluation" / "reports"
 
 def latest_e2e_report() -> Path | None:
     """取 reports/ 下最新的 e2e_20 报告（按文件名日期 + mtime 兜底）。"""
-    cands = sorted(REPORTS.glob("e2e_20*.md"), key=lambda p: (p.name, p.stat().st_mtime))
+    cands = sorted(
+        REPORTS.glob("e2e_20*.md"), key=lambda p: (p.name, p.stat().st_mtime)
+    )
     return cands[-1] if cands else None
 
 
@@ -37,12 +39,22 @@ def parse_hit_rate(text: str) -> float | None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--file", type=str, default=None, help="指定报告路径")
-    ap.add_argument("--threshold", type=float, default=0.90, help="通过阈值（默认 0.90）")
+    ap.add_argument(
+        "--threshold", type=float, default=0.90, help="通过阈值（默认 0.90）"
+    )
+    ap.add_argument(
+        "--require-disclaimer",
+        action="store_true",
+        help="缺少「启发式」或「RAGAS」口径声明时以非零退出码阻断",
+    )
     args = ap.parse_args()
 
     path = Path(args.file) if args.file else latest_e2e_report()
     if not path or not path.exists():
-        print("[gate] ✗ 未找到 e2e_20 报告——先跑 evaluation/run_e2e_20.py", file=sys.stderr)
+        print(
+            "[gate] ✗ 未找到 e2e_20 报告——先跑 evaluation/run_e2e_20.py",
+            file=sys.stderr,
+        )
         return 1
 
     # 自动选中的报告是"按文件名排序取最后一份"的启发式结果，未必是参照跑。
@@ -50,7 +62,6 @@ def main() -> int:
     # 所以 CI 里必须用 --file 显式指定；不带 --file 只用于本机快速自查。
     if not args.file:
         print(f"[gate] ⚠ 未指定 --file，自动选中 {path.name}（启发式，不保证是参照跑）")
-
 
     text = path.read_text(encoding="utf-8", errors="ignore")
     rate = parse_hit_rate(text)
@@ -65,7 +76,11 @@ def main() -> int:
     # 口径提醒：报告自带的口径声明必须在，否则只算"格式不合规"
     # 措辞兼容：报告里写的是「启发式关键词命中，非官方 RAGAS」，不是「离线启发式」
     if "启发式" not in text and "RAGAS" not in text:
-        print("[gate] ⚠ 报告缺少口径声明（应含「启发式」或「RAGAS」字样）——请检查报告来源")
+        print(
+            "[gate] ⚠ 报告缺少口径声明（应含「启发式」或「RAGAS」字样）——请检查报告来源"
+        )
+        if args.require_disclaimer:
+            return 1
     return 0 if ok else 1
 
 

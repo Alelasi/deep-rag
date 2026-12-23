@@ -40,16 +40,31 @@ class TestDualAgent:
         import src.agents.dual_agent as da
 
         docs = [
-            {"source": "a.md", "page": 1, "content": "准确率90%，由 Alpha 组件驱动", "relevance_score": 0.9},
-            {"source": "b.md", "page": 2, "content": "召回率80%", "relevance_score": 0.5},
+            {
+                "source": "a.md",
+                "page": 1,
+                "content": "准确率90%，由 Alpha 组件驱动",
+                "relevance_score": 0.9,
+            },
+            {
+                "source": "b.md",
+                "page": 2,
+                "content": "召回率80%",
+                "relevance_score": 0.5,
+            },
         ]
         # 强制跳过压缩器以覆盖截断降级分支
-        monkeypatch.setattr("src.llm.prompt_compressor.get_compressor", lambda: (_ for _ in ()).throw(RuntimeError("off")))
+        monkeypatch.setattr(
+            "src.llm.prompt_compressor.get_compressor",
+            lambda: (_ for _ in ()).throw(RuntimeError("off")),
+        )
         ctx = da._build_context("测试", docs, max_docs=2)
         assert "a.md" in ctx and "b.md" in ctx
 
         # 一致
-        agree = da._local_conflict_check("q", "系统使用 Qdrant 检索", "系统使用 Qdrant 检索")
+        agree = da._local_conflict_check(
+            "q", "系统使用 Qdrant 检索", "系统使用 Qdrant 检索"
+        )
         assert agree["verdict"] == "agree" and agree["recommendation"] == "merge"
 
         # 矛盾：数字 + 长度 + 肯定/否定 + 英文实体
@@ -74,56 +89,125 @@ class TestDualAgent:
                     raise RuntimeError("llm down")
                 return SimpleNamespace(content=self.content)
 
-        docs = [{"doc_id": "d1", "source": "s1.md", "page": 1, "content": "证据内容 s1.md", "relevance_score": 0.9}]
+        docs = [
+            {
+                "doc_id": "d1",
+                "source": "s1.md",
+                "page": 1,
+                "content": "证据内容 s1.md",
+                "relevance_score": 0.9,
+            }
+        ]
 
         # 无文档早退
         empty = da.precision_generate("q", [], use_a2a=False)
         assert empty["verdict"] == "no_docs"
 
         # 标准双 Agent + fast_mode agree
-        monkeypatch.setattr(da, "_get_llm_for_model", lambda *_a, **_k: _FakeLLM("同一答案 s1.md"))
+        monkeypatch.setattr(
+            da, "_get_llm_for_model", lambda *_a, **_k: _FakeLLM("同一答案 s1.md")
+        )
         res_fast = da.precision_generate("q", docs, fast_mode=True, use_a2a=False)
         assert res_fast["verdict"] == "agree" and res_fast["citations"]
 
         # Self-Consistency + show_both
-        monkeypatch.setattr(da, "self_consistency_generate", lambda *_a, **_k: {
-            "answer": "Alpha 10 不是", "samples": [{}], "vote_counts": {}, "consistency": 1.0, "total_samples": 2, "winning_votes": 2
-        })
-        monkeypatch.setattr(da, "_local_conflict_check", lambda *_a: {"verdict": "partial", "conflict_points": ["差异"], "recommendation": "show_both"})
-        res_sc = da.precision_generate("q", docs, use_self_consistency=True, sc_samples=2, use_a2a=False)
+        monkeypatch.setattr(
+            da,
+            "self_consistency_generate",
+            lambda *_a, **_k: {
+                "answer": "Alpha 10 不是",
+                "samples": [{}],
+                "vote_counts": {},
+                "consistency": 1.0,
+                "total_samples": 2,
+                "winning_votes": 2,
+            },
+        )
+        monkeypatch.setattr(
+            da,
+            "_local_conflict_check",
+            lambda *_a: {
+                "verdict": "partial",
+                "conflict_points": ["差异"],
+                "recommendation": "show_both",
+            },
+        )
+        res_sc = da.precision_generate(
+            "q", docs, use_self_consistency=True, sc_samples=2, use_a2a=False
+        )
         assert res_sc["show_both"] is True and "Agent A" in res_sc["answer"]
 
         # 真实 self_consistency_generate 投票
         monkeypatch.undo()
-        monkeypatch.setattr(da, "_get_llm_for_model", lambda *_a, **_k: _FakeLLM("共识结论文本"))
+        monkeypatch.setattr(
+            da, "_get_llm_for_model", lambda *_a, **_k: _FakeLLM("共识结论文本")
+        )
         sc = da.self_consistency_generate("q", docs, n_samples=2)
         assert sc["consistency"] == 1.0 and sc["winning_votes"] == 2
 
         # LLM compare + merge + arbitrate + re_search 分支
         monkeypatch.setattr(
             "src.llm.constrained_decoder.get_structured_llm",
-            lambda *_a, **_k: SimpleNamespace(invoke=lambda _m: {"verdict": "conflict", "conflict_points": ["p1"], "recommendation": "re_search"}),
+            lambda *_a, **_k: SimpleNamespace(
+                invoke=lambda _m: {
+                    "verdict": "conflict",
+                    "conflict_points": ["p1"],
+                    "recommendation": "re_search",
+                }
+            ),
         )
         res_rs = da.precision_generate(
-            "q", docs, fast_mode=False, show_both_on_conflict=False, use_a2a=False,
-            re_search_fn=lambda _q, _cp: [{"doc_id": "d2", "source": "s2.md", "page": 1, "content": "新证据"}],
+            "q",
+            docs,
+            fast_mode=False,
+            show_both_on_conflict=False,
+            use_a2a=False,
+            re_search_fn=lambda _q, _cp: [
+                {"doc_id": "d2", "source": "s2.md", "page": 1, "content": "新证据"}
+            ],
         )
         assert res_rs["re_searched"] is True
 
         # merge / prefer_a / prefer_b / 失败降级
-        monkeypatch.setattr(da, "_get_llm_for_model", lambda *_a, **_k: _FakeLLM("x", fail=True))
+        monkeypatch.setattr(
+            da, "_get_llm_for_model", lambda *_a, **_k: _FakeLLM("x", fail=True)
+        )
         assert da.merge_answers("q", "短", "更长的答案", docs) == "更长的答案"
         assert da.arbitrate_answer("q", "A答", "B答", ["c"], docs) == "A答"
-        assert da.compare_answers("q", "A", "B", docs)["verdict"] in ("agree", "conflict")
+        assert da.compare_answers("q", "A", "B", docs)["verdict"] in (
+            "agree",
+            "conflict",
+        )
 
         for rec, expect_fn in [
             ("merge", lambda r: r["answer"]),
             ("prefer_a", lambda r: r["answer"] == "A答"),
             ("prefer_b", lambda r: r["answer"] == "B答"),
         ]:
-            monkeypatch.setattr(da, "dual_generate", lambda *_a, **_k: {"answer_a": "A答", "answer_b": "B答", "elapsed_a": 0.1, "elapsed_b": 0.1, "strategy_a": "direct", "strategy_b": "analytical"})
-            monkeypatch.setattr(da, "compare_answers", lambda *_a, _rec=rec, **_k: {"verdict": "partial", "conflict_points": ["x"], "recommendation": _rec})
-            out = da.precision_generate("q", docs, fast_mode=False, show_both_on_conflict=False, use_a2a=False)
+            monkeypatch.setattr(
+                da,
+                "dual_generate",
+                lambda *_a, **_k: {
+                    "answer_a": "A答",
+                    "answer_b": "B答",
+                    "elapsed_a": 0.1,
+                    "elapsed_b": 0.1,
+                    "strategy_a": "direct",
+                    "strategy_b": "analytical",
+                },
+            )
+            monkeypatch.setattr(
+                da,
+                "compare_answers",
+                lambda *_a, _rec=rec, **_k: {
+                    "verdict": "partial",
+                    "conflict_points": ["x"],
+                    "recommendation": _rec,
+                },
+            )
+            out = da.precision_generate(
+                "q", docs, fast_mode=False, show_both_on_conflict=False, use_a2a=False
+            )
             assert expect_fn(out)
 
 
@@ -141,10 +225,16 @@ class TestRetrieversSuite:
         ]
         # 分支 1：有 search() 方法
         vec = MagicMock()
-        vec.search.return_value = [{"doc_id": "d1", "content": "vec命中", "source": "a.md", "page": 1}]
+        vec.search.return_value = [
+            {"doc_id": "d1", "content": "vec命中", "source": "a.md", "page": 1}
+        ]
         r = ParallelHybridRetriever(bm25, vec)
         out = r.search("测试", top_k=2)
-        assert out[0]["doc_id"] == "d1" and out[0]["bm25_rank"] == 1 and out[0]["vector_rank"] == 1
+        assert (
+            out[0]["doc_id"] == "d1"
+            and out[0]["bm25_rank"] == 1
+            and out[0]["vector_rank"] == 1
+        )
 
         # 分支 2：无 search() -> 回落 get_all_collections + _get_embedder
         col = MagicMock()
@@ -178,11 +268,15 @@ class TestRetrieversSuite:
             "confidence": "high",
             "explanation": "ok",
         }
+
         # expanded 会按同义词生成最多 5 个子查询，用函数按查询返回而非固定 2 项列表
         def _fake_retrieve(q, top_k=2):
             if "加速" in q:
                 return (
-                    [{"source": "a.md", "page": 1, "similarity": 0.85}, {"source": "b.md", "page": 2, "similarity": 0.55}],
+                    [
+                        {"source": "a.md", "page": 1, "similarity": 0.85},
+                        {"source": "b.md", "page": 2, "similarity": 0.55},
+                    ],
                     "high",
                 )
             return ([{"source": "a.md", "page": 1, "similarity": 0.6}], "medium")
@@ -212,7 +306,15 @@ class TestRetrieversSuite:
         emb.encode.return_value = MagicMock(tolist=lambda: [[0.1, 0.2]])
         indexer._get_embedder.return_value = emb
         indexer.retriever.search.return_value = [
-            {"doc_id": "v1", "content": "向量文档", "source": "v.md", "page": 1, "_score": 0.8, "_vector_distance": 0.2, "metadata": {"file_page": 3}},
+            {
+                "doc_id": "v1",
+                "content": "向量文档",
+                "source": "v.md",
+                "page": 1,
+                "_score": 0.8,
+                "_vector_distance": 0.2,
+                "metadata": {"file_page": 3},
+            },
         ]
         indexer.get_bm25.return_value = (None, None)
 
@@ -223,7 +325,15 @@ class TestRetrieversSuite:
 
         # 2) BM25Retriever 形态
         bm25_ret = MagicMock()
-        bm25_ret.search.return_value = [{"doc_id": "b1", "content": "BM25文档", "source": "b.md", "page": 1, "similarity": 0.9}]
+        bm25_ret.search.return_value = [
+            {
+                "doc_id": "b1",
+                "content": "BM25文档",
+                "source": "b.md",
+                "page": 1,
+                "similarity": 0.9,
+            }
+        ]
         qh1 = QdrantHybridRetriever(indexer, bm25=bm25_ret)
         out1 = qh1.retrieve("q", top_k=3)
         assert {d["doc_id"] for d in out1} == {"v1", "b1"}
@@ -273,14 +383,21 @@ class TestToolsRouterAndCache:
         hits = ex.search("帮我查 DOC-001 的内容")
         assert len(hits) == 1 and hits[0]["content"] == "精准内容"
 
-        # GraphSearchTool 出入边检索
-        gp = tmp_path / "g.pkl"
-        gt = GraphSearchTool(str(gp))
-        gt.add_relation("DeepRAG", "Qdrant", "依赖")
-        gt.add_relation("API", "DeepRAG", "调用")
-        g_hits = gt.search("DeepRAG 依赖谁")
-        assert len(g_hits) == 2
-        assert {h["metadata"]["direction"] for h in g_hits} == {"out", "in"}
+        # GraphSearchTool 出入边检索（networkx 为可选传递依赖，缺装时跳过该子段）
+        try:
+            import networkx  # noqa: F401
+        except ImportError:
+            networkx_ok = False
+        else:
+            networkx_ok = True
+        if networkx_ok:
+            gp = tmp_path / "g.pkl"
+            gt = GraphSearchTool(str(gp))
+            gt.add_relation("DeepRAG", "Qdrant", "依赖")
+            gt.add_relation("API", "DeepRAG", "调用")
+            g_hits = gt.search("DeepRAG 依赖谁")
+            assert len(g_hits) == 2
+            assert {h["metadata"]["direction"] for h in g_hits} == {"out", "in"}
 
         # KBStatsTool（已修 os.rglob -> Path.rglob）
         stats_doc = KBStatsTool().search("stats")
@@ -296,7 +413,12 @@ class TestToolsRouterAndCache:
             tb.execute_tool("missing", "q")
 
     def test_routers_and_agentic_retriever(self):
-        from src.retrieval.agent_router import AgenticRetriever, BaseRouter, LLMRouter, RuleBasedRouter
+        from src.retrieval.agent_router import (
+            AgenticRetriever,
+            BaseRouter,
+            LLMRouter,
+            RuleBasedRouter,
+        )
         from src.retrieval.agentic_tools import AgenticRAGToolbox
 
         with pytest.raises(NotImplementedError):
@@ -315,7 +437,10 @@ class TestToolsRouterAndCache:
         tb.register_tool("vector_search", tool)
         tb.register_tool("exact_match", tool)
 
-        lr_ok = LLMRouter(SimpleNamespace(invoke=lambda _p: SimpleNamespace(content="exact_match")), tb)
+        lr_ok = LLMRouter(
+            SimpleNamespace(invoke=lambda _p: SimpleNamespace(content="exact_match")),
+            tb,
+        )
         assert lr_ok.route("q") == "exact_match"
 
         lr_bad = LLMRouter(lambda _p: (_ for _ in ()).throw(RuntimeError("err")), tb)
@@ -323,7 +448,9 @@ class TestToolsRouterAndCache:
 
         ar = AgenticRetriever(tb, rr)
         pack = ar.retrieve_with_decision("q", top_k=2)
-        assert pack["tool"] == "vector_search" and pack["documents"] == [{"content": "ok"}]
+        assert pack["tool"] == "vector_search" and pack["documents"] == [
+            {"content": "ok"}
+        ]
 
     def test_ttl_cache_disk_cache_and_invalidation(self, monkeypatch, tmp_path):
         import src.retrieval.cache as cache
@@ -343,9 +470,11 @@ class TestToolsRouterAndCache:
 
         # 磁盘 + 内存 doc/bm25 缓存命中与失效
         calls = {"doc": 0, "bm25": 0}
+
         def fetch():
             calls["doc"] += 1
             return [{"content": "doc1"}]
+
         def build():
             calls["bm25"] += 1
             return {"bm25_obj": 1}
@@ -390,63 +519,147 @@ class TestRunnerReactAndOllama:
                 pass
 
         req_file = tmp_path / "req.json"
-        req_file.write_text(json.dumps({"question": "hi", "collection_name": "c", "stream": True}), encoding="utf-8")
+        req_file.write_text(
+            json.dumps({"question": "hi", "collection_name": "c", "stream": True}),
+            encoding="utf-8",
+        )
         monkeypatch.setattr(sys, "argv", ["query_runner", "--req", str(req_file)])
         raw_buf = _KeepOpenBytesIO()
-        fake_stdout = SimpleNamespace(buffer=raw_buf, flush=lambda: None, write=lambda _s: 0)
+        fake_stdout = SimpleNamespace(
+            buffer=raw_buf, flush=lambda: None, write=lambda _s: 0
+        )
         monkeypatch.setattr(sys, "stdout", fake_stdout)
-        monkeypatch.setattr("src.graph.stream_query", lambda *_a, **_k: iter([
-            {"type": "token", "content": "你"},
-            {"type": "metadata", "state": {"answer": "你好"}},
-        ]))
+        monkeypatch.setattr(
+            "src.graph.stream_query",
+            lambda *_a, **_k: iter(
+                [
+                    {"type": "token", "content": "你"},
+                    {"type": "metadata", "state": {"answer": "你好"}},
+                ]
+            ),
+        )
         qr.main()
-        lines = [json.loads(ln) for ln in raw_buf.getvalue().decode("utf-8").splitlines() if ln.strip()]
+        lines = [
+            json.loads(ln)
+            for ln in raw_buf.getvalue().decode("utf-8").splitlines()
+            if ln.strip()
+        ]
         assert lines[0] == {"type": "token", "content": "你"}
         assert lines[1]["type"] == "metadata"
 
-        req_file.write_text(json.dumps({"question": "hi", "stream": False}), encoding="utf-8")
+        req_file.write_text(
+            json.dumps({"question": "hi", "stream": False}), encoding="utf-8"
+        )
         raw_buf2 = _KeepOpenBytesIO()
-        monkeypatch.setattr(sys, "stdout", SimpleNamespace(buffer=raw_buf2, flush=lambda: None, write=lambda _s: 0))
+        monkeypatch.setattr(
+            sys,
+            "stdout",
+            SimpleNamespace(buffer=raw_buf2, flush=lambda: None, write=lambda _s: 0),
+        )
         monkeypatch.setattr("src.graph.query", lambda *_a, **_k: {"answer": "sync"})
         qr.main()
-        assert json.loads(raw_buf2.getvalue().decode("utf-8").strip())["state"]["answer"] == "sync"
+        assert (
+            json.loads(raw_buf2.getvalue().decode("utf-8").strip())["state"]["answer"]
+            == "sync"
+        )
 
     def test_react_nodes_and_routing(self, monkeypatch):
         import src.rag.react as rx
 
         assert rx._summarize_docs([]) == "（暂无文档）"
         assert "a.md" in rx._summarize_docs([{"source": "a.md", "content": "内容"}])
-        assert rx._parse_json_response('text {"action":"web_search"} tail')["action"] == "web_search"
+        assert (
+            rx._parse_json_response('text {"action":"web_search"} tail')["action"]
+            == "web_search"
+        )
         assert rx._parse_json_response("not json")["reason"] == "parse_error"
 
         # 首轮 0 文档强制 vector_search；向量后仍 0 文档强制 web_search
-        d1 = rx.node_agent_decision({"question": "q", "retrieved_docs": [], "used_tools": [], "retrieval_round": 0})
+        d1 = rx.node_agent_decision(
+            {
+                "question": "q",
+                "retrieved_docs": [],
+                "used_tools": [],
+                "retrieval_round": 0,
+            }
+        )
         assert d1["next_action"] == "vector_search"
-        d2 = rx.node_agent_decision({"question": "q", "retrieved_docs": [], "used_tools": ["vector_search"], "retrieval_round": 1})
+        d2 = rx.node_agent_decision(
+            {
+                "question": "q",
+                "retrieved_docs": [],
+                "used_tools": ["vector_search"],
+                "retrieval_round": 1,
+            }
+        )
         assert d2["next_action"] == "web_search"
 
         # 无 LLM 且有文档 -> generate
         monkeypatch.setattr("src.config.get_llm_with_fallback", lambda: None)
-        d3 = rx.node_agent_decision({"question": "q", "retrieved_docs": [{"content": "x"}], "used_tools": ["vector_search"], "retrieval_round": 1})
+        d3 = rx.node_agent_decision(
+            {
+                "question": "q",
+                "retrieved_docs": [{"content": "x"}],
+                "used_tools": ["vector_search"],
+                "retrieval_round": 1,
+            }
+        )
         assert d3["next_action"] == "generate"
 
         # 路由上限强制 generate，非法工具强制 generate
-        assert rx.route_react_agent({"next_action": "web_search", "retrieval_round": 3, "max_retries": 3}) == "generate"
-        assert rx.route_react_agent({"next_action": "bad_tool", "retrieval_round": 0, "max_retries": 3}) == "generate"
-        assert rx.route_react_agent({"next_action": "kb_stats", "retrieval_round": 0, "max_retries": 3}) == "kb_stats"
+        assert (
+            rx.route_react_agent(
+                {"next_action": "web_search", "retrieval_round": 3, "max_retries": 3}
+            )
+            == "generate"
+        )
+        assert (
+            rx.route_react_agent(
+                {"next_action": "bad_tool", "retrieval_round": 0, "max_retries": 3}
+            )
+            == "generate"
+        )
+        assert (
+            rx.route_react_agent(
+                {"next_action": "kb_stats", "retrieval_round": 0, "max_retries": 3}
+            )
+            == "kb_stats"
+        )
 
         # kb_stats 节点（兼容 dict 返回，已修 AttributeError）
-        monkeypatch.setattr("src.retrieval.agentic_tools.KBStatsTool.search", lambda _self, _q: [{"page_content": "统计文本", "metadata": {"source": "系统"}}])
-        ks = rx.node_react_kb_stats({"question": "统计", "retrieved_docs": [], "used_tools": [], "history": []})
+        monkeypatch.setattr(
+            "src.retrieval.agentic_tools.KBStatsTool.search",
+            lambda _self, _q: [
+                {"page_content": "统计文本", "metadata": {"source": "系统"}}
+            ],
+        )
+        ks = rx.node_react_kb_stats(
+            {"question": "统计", "retrieved_docs": [], "used_tools": [], "history": []}
+        )
         assert ks["retrieved_docs"][0]["content"] == "统计文本"
 
         # generate 节点带 prior_context
-        monkeypatch.setattr("src.graph.generate_answer", lambda *_a, **_k: {"answer": "答", "citations": [], "hallucination_score": 0.1})
-        gen = rx.node_react_generate({"question": "q", "retrieved_docs": [{"content": "x", "source": "a.md"}], "prior_context": "已确认事实", "history": []})
+        monkeypatch.setattr(
+            "src.graph.generate_answer",
+            lambda *_a, **_k: {
+                "answer": "答",
+                "citations": [],
+                "hallucination_score": 0.1,
+            },
+        )
+        gen = rx.node_react_generate(
+            {
+                "question": "q",
+                "retrieved_docs": [{"content": "x", "source": "a.md"}],
+                "prior_context": "已确认事实",
+                "history": [],
+            }
+        )
         assert gen["answer"] == "答" and "[prior_context]" in gen["history"][-1]
 
     def test_ollama_helper_mocked(self, monkeypatch):
         import urllib.request
+
         import src.llm.ollama_helper as oh
 
         oh.set_think_mode(True)
@@ -458,21 +671,33 @@ class TestRunnerReactAndOllama:
         class _Resp:
             def __enter__(self):
                 return self
+
             def __exit__(self, *_a):
                 return False
+
             def read(self):
-                return json.dumps({"message": {"content": "最终答案", "thinking": "思考过程"}}).encode("utf-8")
+                return json.dumps(
+                    {"message": {"content": "最终答案", "thinking": "思考过程"}}
+                ).encode("utf-8")
 
         def fake_urlopen(req, timeout=60):
             captured["body"] = json.loads(req.data.decode("utf-8"))
             return _Resp()
 
         monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
-        content, thinking = oh.ollama_chat([{"role": "user", "content": "hi"}], model="qwen3:4b", think=True)
-        assert content == "最终答案" and thinking == "思考过程" and captured["body"]["think"] is True
+        content, thinking = oh.ollama_chat(
+            [{"role": "user", "content": "hi"}], model="qwen3:4b", think=True
+        )
+        assert (
+            content == "最终答案"
+            and thinking == "思考过程"
+            and captured["body"]["think"] is True
+        )
 
         # 非 qwen3 强制关 think
-        oh.ollama_chat([{"role": "user", "content": "hi"}], model="llama3:8b", think=True)
+        oh.ollama_chat(
+            [{"role": "user", "content": "hi"}], model="llama3:8b", think=True
+        )
         assert captured["body"]["think"] is False
 
         # 回退 langchain
@@ -480,7 +705,9 @@ class TestRunnerReactAndOllama:
         res = oh.ollama_chat_or_fallback(
             [{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}],
             model="qwen3:4b",
-            llm=SimpleNamespace(invoke=lambda _m: SimpleNamespace(content="fallback_ok")),
+            llm=SimpleNamespace(
+                invoke=lambda _m: SimpleNamespace(content="fallback_ok")
+            ),
         )
         assert res == "fallback_ok"
 
@@ -505,16 +732,28 @@ class TestUIModules:
 
         monkeypatch.setattr(uh, "HISTORY_DIR", tmp_path / "hist")
         assert uh.load("u1") == [] and uh.stats("u1") == {"total": 0, "user": "u1"}
-        uh.add("u1", "什么是RAG", "检索增强生成", mode="enhanced", timestamp="2026-12-19T10:00:00")
-        uh.add("u1", "什么是Qdrant", "向量库", mode="enhanced", timestamp="2026-12-19T10:01:00")
+        uh.add(
+            "u1",
+            "什么是RAG",
+            "检索增强生成",
+            mode="enhanced",
+            timestamp="2026-12-19T10:00:00",
+        )
+        uh.add(
+            "u1",
+            "什么是Qdrant",
+            "向量库",
+            mode="enhanced",
+            timestamp="2026-12-19T10:01:00",
+        )
         assert uh.stats("u1")["total"] == 2
         assert uh.load("u1", limit=1)[0]["question"] == "什么是Qdrant"
         assert len(uh.search("u1", "rag")) == 1
         assert len(uh.search("u1", "")) == 2
 
     def test_evaluation_engine_and_vector_db_manager(self, monkeypatch):
-        from src.ui.evaluation_engine import EvaluationEngine
         import src.ui.vector_db_manager as vdb
+        from src.ui.evaluation_engine import EvaluationEngine
 
         eng = EvaluationEngine()
         out = eng.evaluate(
@@ -545,9 +784,19 @@ class TestUIModules:
         fake_q = MagicMock()
         fake_q.count.return_value = 99
         fake_col = SimpleNamespace(name="demo_kb")
-        fake_q.client.get_collections.return_value = SimpleNamespace(collections=[fake_col])
+        fake_q.client.get_collections.return_value = SimpleNamespace(
+            collections=[fake_col]
+        )
         fake_q.client.get_collection.return_value = SimpleNamespace(points_count=10)
-        fake_pt = SimpleNamespace(id="1", payload={"doc_id": "d1", "content": "你好世界", "source": "a.md", "schema_v": 2})
+        fake_pt = SimpleNamespace(
+            id="1",
+            payload={
+                "doc_id": "d1",
+                "content": "你好世界",
+                "source": "a.md",
+                "schema_v": 2,
+            },
+        )
         fake_q.client.scroll.return_value = ([fake_pt], None)
         monkeypatch.setattr(vdb, "_get_qdrant_client", lambda: fake_q)
 
@@ -555,15 +804,27 @@ class TestUIModules:
         assert vdb.list_collections()[0]["name"] == "demo_kb"
         assert vdb.get_collection_docs("demo_kb")[0]["id"] == "d1"
         st = vdb.collection_stats("demo_kb")
-        assert st["backend"] == "qdrant" and st["schema_current"] == 1 and st["schema_legacy"] == 0
+        assert (
+            st["backend"] == "qdrant"
+            and st["schema_current"] == 1
+            and st["schema_legacy"] == 0
+        )
         assert vdb.delete_collection("demo_kb") is True
 
         # Qdrant 故障回退 Chroma
-        monkeypatch.setattr(vdb, "_get_qdrant_client", lambda: (_ for _ in ()).throw(RuntimeError("no qdrant")))
+        monkeypatch.setattr(
+            vdb,
+            "_get_qdrant_client",
+            lambda: (_ for _ in ()).throw(RuntimeError("no qdrant")),
+        )
         chroma_col = MagicMock()
         chroma_col.name = "c1"
         chroma_col.count.return_value = 3
-        chroma_col.get.return_value = {"ids": ["i1"], "documents": ["txt"], "metadatas": [{"source": "s.md", "schema_v": 1}]}
+        chroma_col.get.return_value = {
+            "ids": ["i1"],
+            "documents": ["txt"],
+            "metadatas": [{"source": "s.md", "schema_v": 1}],
+        }
         chroma = MagicMock()
         chroma.list_collections.return_value = [chroma_col]
         chroma.get_collection.return_value = chroma_col
@@ -572,6 +833,10 @@ class TestUIModules:
         assert vdb.get_db_info()["total_docs"] == 3
         assert vdb.list_collections()[0]["count"] == 3
         st_c = vdb.collection_stats("proj_test")
-        assert st_c["backend"] == "chroma" and st_c["schema_legacy"] == 1 and st_c["write_protected"] is True
+        assert (
+            st_c["backend"] == "chroma"
+            and st_c["schema_legacy"] == 1
+            and st_c["write_protected"] is True
+        )
         assert vdb.delete_document("c1", "i1") is True
         assert vdb.reindex_collection("c1") is True

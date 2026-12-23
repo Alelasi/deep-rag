@@ -270,12 +270,36 @@ class ToolExecutor:
     def _vector_search(
         self, query: str, collection_name: str = "default", top_k: int = 5
     ) -> str:
-        """向量检索"""
+        """向量检索（按当前向量后端懒加载索引器与混合检索器）"""
         try:
+            import inspect
+
             from src.retrieval.agentic_tools import VectorSearchTool
 
-            tool = VectorSearchTool()
-            results = tool.search(query, collection_name=collection_name, top_k=top_k)
+            # 若测试替换为无参 mock（如 _FakeVectorTool），保留旧签名兼容而不触发真实索引器建连
+            init_params = inspect.signature(VectorSearchTool).parameters
+            if "retriever" in init_params:
+                from src.pipeline.caches import (
+                    USE_QDRANT,
+                    HybridRetriever,
+                    QdrantHybridRetriever,
+                    get_indexer,
+                )
+
+                indexer: Any = get_indexer(collection_name)
+                retriever: Any
+                if USE_QDRANT and QdrantHybridRetriever is not None:
+                    retriever = QdrantHybridRetriever(indexer)
+                else:
+                    retriever = HybridRetriever(indexer)
+                tool = VectorSearchTool(retriever)
+                results = tool.search(query, top_k=top_k)
+            else:
+                legacy_cls: Any = VectorSearchTool
+                legacy_tool = legacy_cls()
+                results = legacy_tool.search(
+                    query, collection_name=collection_name, top_k=top_k
+                )
             return (
                 json.dumps(results, ensure_ascii=False, indent=2)
                 if results
@@ -681,30 +705,59 @@ def run_stdio():
     log.info(f"[MCP Server] 资源: {[r['uri'] for r in RESOURCES]}")
     log.info(f"[MCP Server] 模板: {[p['name'] for p in PROMPTS]}")
 
-    # 设置stdin/stdout为UTF-8
+    # 设置 stdin/stdout 为 UTF-8：优先原地 reconfigure，回退 TextIOWrapper 时退出前 detach 归还底层 buffer
     import io
 
-    sys.stdin = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8")
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+    orig_stdin, orig_stdout = sys.stdin, sys.stdout
+    wrapped_streams = []
+    if callable(getattr(sys.stdin, "reconfigure", None)):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    elif hasattr(sys.stdin, "buffer"):
+        wrapped_in = io.TextIOWrapper(
+            sys.stdin.buffer, encoding="utf-8", errors="replace"
+        )
+        sys.stdin = wrapped_in
+        wrapped_streams.append(("stdin", orig_stdin, wrapped_in))
 
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
+    if callable(getattr(sys.stdout, "reconfigure", None)):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    elif hasattr(sys.stdout, "buffer"):
+        wrapped_out = io.TextIOWrapper(
+            sys.stdout.buffer, encoding="utf-8", errors="replace"
+        )
+        sys.stdout = wrapped_out
+        wrapped_streams.append(("stdout", orig_stdout, wrapped_out))
 
-        try:
-            request = json.loads(line)
-            response = server.handle_request(request)
-            print(json.dumps(response, ensure_ascii=False), flush=True)
-        except json.JSONDecodeError as e:
-            error_resp = {
-                "jsonrpc": "2.0",
-                "id": None,
-                "error": {"code": -32700, "message": f"JSON解析失败: {e}"},
-            }
-            print(json.dumps(error_resp), flush=True)
-        except Exception as e:
-            log.error(f"[MCP Server] 处理失败: {e}")
+    try:
+        for line in sys.stdin:
+            line = line.strip()
+            if not line:
+                continue
+
+            try:
+                request = json.loads(line)
+                response = server.handle_request(request)
+                print(json.dumps(response, ensure_ascii=False), flush=True)
+            except json.JSONDecodeError as e:
+                error_resp = {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": f"JSON解析失败: {e}"},
+                }
+                print(json.dumps(error_resp), flush=True)
+            except Exception as e:
+                log.error(f"[MCP Server] 处理失败: {e}")
+    finally:
+        for attr, orig, wrapper in wrapped_streams:
+            try:
+                wrapper.flush()
+            except Exception:
+                pass
+            try:
+                wrapper.detach()
+            except Exception:
+                pass
+            setattr(sys, attr, orig)
 
 
 # ============================================================

@@ -10,7 +10,7 @@ dependencies = [
     "jieba>=0.42.1",
     "zhconv>=1.4.3",
     "defusedxml>=0.7.1",
-    "python-dotenv>=1.1.0",
+    "python-dotenv>=1.2.2",
 ]
 
 [project.optional-dependencies]
@@ -74,7 +74,7 @@ observability = [
 ]
 parsers = [
     # 多格式文档解析（src/retrieval/parsers，缺失时该格式自动不注册）
-    "pypdf>=4.0",
+    "pypdf>=6.21.4",
     "python-docx>=1.1",
     "openpyxl>=3.1",
     "python-pptx>=0.6.23",
@@ -93,6 +93,7 @@ markers = [
     # PytestUnknownMarkWarning。注册后告警消失（纯元数据，不影响任何执行行为）。
     "ui: 需要前端/浏览器交互的测试",
     "slow: 运行较慢的测试",
+    "timeout: 用例超时元数据（如 tests/test_intent_comparison.py）",
     "requires_internet: 测试体直接调用外网（ddgs/duckduckgo/requests/ollama HTTP 等），离线跑用 -m 'not requires_internet' 排除",
 ]
 
