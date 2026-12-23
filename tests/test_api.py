@@ -271,6 +271,7 @@ def test_frontend_assets_contract():
             "  if (!cHtml.includes(tok)) throw new Error('missing citation badge ' + tok + ': ' + cHtml);"
             "}"
             "if (!code.includes('stage running') || !code.includes('setProgressStage(turn, 32, 72')) throw new Error('progress stage contract missing');"
+            "if (!code.includes('6 * 3600 * 1000')) throw new Error('session refresh interval missing');"
         )
         run_js = subprocess.run(
             [node, "-e", script],
@@ -280,4 +281,129 @@ def test_frontend_assets_contract():
             errors="replace",
         )
         assert run_js.returncode == 0, run_js.stderr or run_js.stdout
+
+
+def test_web_auth_cookie_sliding_7days_and_https_proxy(monkeypatch, tmp_path):
+    """启用网页登录时：支持 X-Forwarded-Proto HTTPS、7 天 cookie 续期、重启从 Qdrant 系统点恢复。"""
+    import src.security.web_auth as wa
+
+    monkeypatch.setenv("DEEP_RAG_WEB_AUTH", "on")
+    monkeypatch.setattr(wa, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(wa, "USERS_FILE", tmp_path / "users.json")
+    monkeypatch.setattr(wa, "SECRET_FILE", tmp_path / ".session_secret")
+    monkeypatch.setattr(wa, "_cached_secret", None)
+    monkeypatch.setattr(wa, "_qdrant_users_synced", False)
+    monkeypatch.delenv("DEEP_RAG_SESSION_SECRET", raising=False)
+
+    reg = client.post(
+        "/auth/register",
+        json={"username": "alice_7d", "password": "Password123!"},
+        headers={"X-Forwarded-Proto": "https"},
+    )
+    assert reg.status_code == 200
+    sc = reg.headers.get("set-cookie", "")
+    assert "Max-Age=604800" in sc
+    assert "Secure" in sc
+    assert "HttpOnly" in sc
+
+    # TestClient 默认走 http://testserver，Secure cookie 不会自动回传；通过 client.cookies 显式测试滑动续期
+    token_val = reg.cookies.get(wa.COOKIE_NAME)
+    assert token_val
+    client.cookies.set(wa.COOKIE_NAME, token_val)
+    try:
+        me = client.get(
+            "/auth/me",
+            headers={"X-Forwarded-Proto": "https"},
+        )
+    finally:
+        client.cookies.clear()
+    assert me.status_code == 200
+    assert me.json()["authenticated"] is True
+    assert me.json()["username"] == "alice_7d"
+    assert "Max-Age=604800" in me.headers.get("set-cookie", "")
+
+    # 验证容器重启后通过 Qdrant 持久化恢复密钥和用户库
+    stored_points = {}
+
+    class _FakeSysQdrant:
+        def get_collections(self):
+            from types import SimpleNamespace
+
+            return SimpleNamespace(collections=[SimpleNamespace(name="_deeprag_sys")])
+
+        def upsert(self, collection_name, points):
+            for pt in points:
+                stored_points[pt.id] = pt.payload
+
+        def retrieve(self, collection_name, ids, **_kw):
+            from types import SimpleNamespace
+
+            return [SimpleNamespace(id=i, payload=stored_points[i]) for i in ids if i in stored_points]
+
+    monkeypatch.setenv("DEEP_RAG_AUTH_PERSIST_QDRANT", "1")
+    monkeypatch.setattr(wa, "_get_sys_qdrant", lambda: _FakeSysQdrant())
+    monkeypatch.setattr(wa, "_qdrant_secret_synced", False)
+    # 在临时目录重新触发密钥同步与账号写入，模拟已落入 Qdrant
+    old_secret = wa._secret()
+    assert wa.create_user("bob_7d", "Password123!") == (True, "")
+    # 清空本地文件与内存缓存，模拟 Render 容器重启丢盘
+    (tmp_path / ".session_secret").unlink(missing_ok=True)
+    (tmp_path / "users.json").unlink(missing_ok=True)
+    monkeypatch.setattr(wa, "_cached_secret", None)
+    monkeypatch.setattr(wa, "_qdrant_users_synced", False)
+    monkeypatch.setattr(wa, "_qdrant_secret_synced", False)
+
+    assert wa._secret() == old_secret
+    assert wa.authenticate("bob_7d", "Password123!") is True
+
+
+def test_cloud_state_upstash_rest_and_user_history_recovery(monkeypatch, tmp_path):
+    """验证 Upstash Redis REST 持久化 + 个人问答历史跨重启恢复（零外网 mock）。"""
+    import json as _json
+    from src.security import cloud_state
+    from src.ui import user_history
+
+    kv = {}
+
+    class _FakeResp:
+        def __init__(self, status: int, body: dict):
+            self.status = status
+            self._body = _json.dumps(body).encode("utf-8")
+
+        def read(self):
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+    def _fake_urlopen(req, timeout=8):
+        cmd = _json.loads(req.data.decode("utf-8"))
+        op = cmd[0]
+        if op == "SET":
+            kv[cmd[1]] = cmd[2]
+            return _FakeResp(200, {"result": "OK"})
+        if op == "GET":
+            return _FakeResp(200, {"result": kv.get(cmd[1])})
+        raise AssertionError(f"unexpected op: {op}")
+
+    monkeypatch.setenv("DEEP_RAG_CLOUD_STATE", "1")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://demo-redis.upstash.io")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_TOKEN", "upstash-token-xyz")
+    monkeypatch.setattr(cloud_state.urllib.request, "urlopen", _fake_urlopen)
+    monkeypatch.setattr(user_history, "HISTORY_DIR", tmp_path / "history")
+    user_history._SYNCED_USERS.clear()
+
+    user_history.add("alice_7d", "为什么天是蓝的？", "瑞利散射。", mode="enhanced")
+    assert "deeprag:history:alice_7d" in kv
+
+    # 清空本地 history 目录与同步标记，模拟 Render 容器重启后本地盘被清空
+    (tmp_path / "history" / "alice_7d.json").unlink()
+    user_history._SYNCED_USERS.clear()
+    restored = user_history.load("alice_7d", limit=10)
+    assert len(restored) == 1
+    assert restored[0]["question"] == "为什么天是蓝的？"
+    assert restored[0]["answer"] == "瑞利散射。"
 

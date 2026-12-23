@@ -78,16 +78,17 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from src.reliability import latency_guard
 from src.config import (
+    CAPABILITY_VERSION,
     ENABLE_AGENTIC_RAG,
     ENABLE_SELF_RAG_LOOP,
     PACKAGE_VERSION,
-    CAPABILITY_VERSION,
     VECTOR_DB,
     get_retrieval_mode,
 )
-from src.graph import query as rag_query, get_indexer, _indexers
+from src.graph import _indexers, get_indexer
+from src.graph import query as rag_query
+from src.reliability import latency_guard
 from src.security import (
     audit_log,
     get_rate_limiter,
@@ -113,11 +114,11 @@ logger = logging.getLogger(__name__)
 # 导入失败时相关端点降级为 "unavailable"，主链路不受影响。
 try:
     from src.observability import (
-        cost_tracker,
-        performance_monitor,
         BudgetExceededError,
+        cost_tracker,
         install_pii_log_filter,
         is_pii_redaction_enabled,
+        performance_monitor,
     )
 
     OBSERVABILITY_AVAILABLE = True
@@ -136,8 +137,8 @@ try:
         TENANT_HEADER,
         InvalidTenantError,
         is_multitenant_enabled,
-        set_current_tenant,
         reset_current_tenant,
+        set_current_tenant,
         tenant_from_header,
     )
 
@@ -327,8 +328,8 @@ async def _security_startup_check() -> None:
             )
         else:
             try:
+                from src.config import DEVICE, EMBEDDING_MODEL
                 from src.ui.model_cache import get_embedding_model
-                from src.config import EMBEDDING_MODEL, DEVICE
 
                 get_embedding_model(EMBEDDING_MODEL, DEVICE)
                 logger.info("embedding 模型预热完成：%s", EMBEDDING_MODEL)
@@ -635,13 +636,41 @@ async def bind_tenant_context(request: Request, call_next):
         reset_current_tenant(token)
 
 
+def _is_https_request(request: Request) -> bool:
+    """识别直接 HTTPS 与反向代理（如 Render/Nginx）终止 TLS 后的 X-Forwarded-Proto。"""
+    xf_proto = (
+        (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    )
+    if xf_proto:
+        return xf_proto == "https"
+    return request.url.scheme == "https"
+
+
+def _set_session_cookie(response: Response, request: Request, token: str) -> None:
+    from src.security.web_auth import COOKIE_NAME, SESSION_TTL
+
+    response.set_cookie(
+        COOKIE_NAME,
+        token,
+        max_age=SESSION_TTL,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+
+
 def _current_web_user(request: Request) -> Optional[str]:
-    """从签名 cookie 解析当前用户；未启用 Web 账号时返回 local。"""
+    """从签名 cookie 解析当前用户；未启用 Web 账号时返回 local（若附带有效签名 cookie 则优先沿用其用户名）。"""
     from src.security.web_auth import COOKIE_NAME, is_web_auth_enabled, verify_token
 
+    token = request.cookies.get(COOKIE_NAME)
+    user = verify_token(token)
+    if user:
+        return user
     if not is_web_auth_enabled():
         return "local"
-    return verify_token(request.cookies.get(COOKIE_NAME))
+    return None
 
 
 async def require_access(
@@ -683,7 +712,7 @@ def _login_throttle(client: str) -> None:
 
 @app.post("/auth/register")
 def auth_register(payload: AuthRequest, request: Request, response: Response):
-    from src.security.web_auth import SESSION_TTL, COOKIE_NAME, create_user, issue_token
+    from src.security.web_auth import create_user, issue_token
 
     _login_throttle(_client_ip(request))
     ok, err = create_user(payload.username, payload.password)
@@ -691,15 +720,7 @@ def auth_register(payload: AuthRequest, request: Request, response: Response):
         status = 409 if "已存在" in err else 400
         raise HTTPException(status_code=status, detail=err)
     token = issue_token(payload.username)
-    response.set_cookie(
-        COOKIE_NAME,
-        token,
-        max_age=SESSION_TTL,
-        httponly=True,
-        samesite="lax",
-        secure=(request.url.scheme == "https"),
-        path="/",
-    )
+    _set_session_cookie(response, request, token)
     audit_log(
         "auth_register",
         request_id="",
@@ -711,12 +732,7 @@ def auth_register(payload: AuthRequest, request: Request, response: Response):
 
 @app.post("/auth/login")
 def auth_login(payload: AuthRequest, request: Request, response: Response):
-    from src.security.web_auth import (
-        SESSION_TTL,
-        COOKIE_NAME,
-        authenticate,
-        issue_token,
-    )
+    from src.security.web_auth import authenticate, issue_token
 
     _login_throttle(_client_ip(request))
     if not authenticate(payload.username, payload.password):
@@ -729,15 +745,7 @@ def auth_login(payload: AuthRequest, request: Request, response: Response):
         )
         raise HTTPException(status_code=401, detail="用户名或密码错误")
     token = issue_token(payload.username)
-    response.set_cookie(
-        COOKIE_NAME,
-        token,
-        max_age=SESSION_TTL,
-        httponly=True,
-        samesite="lax",
-        secure=(request.url.scheme == "https"),
-        path="/",
-    )
+    _set_session_cookie(response, request, token)
     return {"authenticated": True, "username": payload.username}
 
 
@@ -750,10 +758,13 @@ def auth_logout(response: Response):
 
 
 @app.get("/auth/me")
-def auth_me(request: Request):
-    from src.security.web_auth import is_web_auth_enabled
+def auth_me(request: Request, response: Response):
+    from src.security.web_auth import is_web_auth_enabled, issue_token
 
     user = _current_web_user(request)
+    # 7 天滑动续期：只要携带合法登录 cookie 回到页面，自动刷新 7 天有效期
+    if user and user not in ("api", "local"):
+        _set_session_cookie(response, request, issue_token(user))
     return {
         "authenticated": bool(user) and user != "api",
         "username": user if user and user != "api" else "",
@@ -783,9 +794,9 @@ def get_backend_models(
 @app.get("/settings/llm")
 def get_llm_settings(request_id: str = Depends(require_access)):
     from src.config import LLM_REGISTRY, get_runtime_llm_info, llm_fallback_chain
-    from src.security.api_auth import get_configured_api_key  # noqa: F401
     from src.llm.auto_selector import get_last_choice, get_latency_snapshot
     from src.llm.key_pool import get_env_key_pool, get_pool_status
+    from src.security.api_auth import get_configured_api_key  # noqa: F401
 
     info = get_runtime_llm_info()
     # 先快照最近一次实际路由决策与活跃模型标签，再算 chain，防止 GET /settings/llm 自己把 last_choice 刷回默认档
@@ -2030,11 +2041,9 @@ def history_endpoint(
             items = search_history(q) if q else load_history(limit=limit)
             stats = get_history_stats()
         else:
-            from src.ui.user_history import (
-                load as uh_load,
-                search as uh_search,
-                stats as uh_stats,
-            )
+            from src.ui.user_history import load as uh_load
+            from src.ui.user_history import search as uh_search
+            from src.ui.user_history import stats as uh_stats
 
             items = uh_search(request_id, q, limit) if q else uh_load(request_id, limit)
             stats = uh_stats(request_id)
@@ -2078,7 +2087,8 @@ def import_legacy_history(request_id: str = Depends(require_access)):
     if request_id in ("api", "local"):
         raise HTTPException(status_code=400, detail="当前模式无需导入")
     from src.ui.history_manager import load_history
-    from src.ui.user_history import add as uh_add, load as uh_load
+    from src.ui.user_history import add as uh_add
+    from src.ui.user_history import load as uh_load
 
     existing = {
         (it.get("timestamp"), it.get("question")) for it in uh_load(request_id, 500)

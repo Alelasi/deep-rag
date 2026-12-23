@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark light">
 <title>DeepRAG · 知识检索台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f3b73'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='%23fff'%3E%E2%97%88%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=20261223a">
+<link rel="stylesheet" href="style.css?v=20261223b">
 </head>
 <body>
 <div class="app" id="app">
@@ -102,27 +102,29 @@
         <div class="queue-list" id="queue-list"></div>
       </div>
 
-      <div class="demo-presets-wrap" id="demo-presets-wrap">
-        <div class="demo-presets-label">一键演示 · 90 秒看懂命中、多路融合与域外拒答（点击直接运行）</div>
-        <div class="examples" id="demo-presets" aria-label="一键演示示例">
-          <button class="chip" type="button" data-q="牛顿第二定律为什么是 F=ma，而不是别的形式？">精确命中 · 牛顿第二定律</button>
-          <button class="chip" type="button" data-q="通货膨胀对普通人意味着什么，和恶性通货膨胀及债券有什么关系？">跨概念融合 · 通胀与债券</button>
-          <button class="chip danger" type="button" data-q="2026年某虚构芯片型号 XQ-9999 的出厂定价是多少？">域外拒答 · 幻觉防线</button>
+      <div class="qa-dock" id="qa-dock">
+        <div class="demo-presets-wrap" id="demo-presets-wrap">
+          <div class="demo-presets-label">一键演示 · 90 秒看懂命中、多路融合与域外拒答（点击直接运行）</div>
+          <div class="examples" id="demo-presets" aria-label="一键演示示例">
+            <button class="chip" type="button" data-q="牛顿第二定律为什么是 F=ma，而不是别的形式？">精确命中 · 牛顿第二定律</button>
+            <button class="chip" type="button" data-q="通货膨胀对普通人意味着什么，和恶性通货膨胀及债券有什么关系？">跨概念融合 · 通胀与债券</button>
+            <button class="chip danger" type="button" data-q="2026年某虚构芯片型号 XQ-9999 的出厂定价是多少？">域外拒答 · 幻觉防线</button>
+          </div>
         </div>
-      </div>
 
-      <form class="composer" id="composer">
-        <textarea id="q" rows="1" placeholder="问点什么…（Enter 发送，Shift + Enter 换行）" autocomplete="off"></textarea>
-        <button class="send" id="send" type="submit">发送</button>
-        <button class="send stop" id="stop" type="button" hidden>停止</button>
-      </form>
+        <form class="composer" id="composer">
+          <textarea id="q" rows="1" placeholder="问点什么…（Enter 发送，Shift + Enter 换行）" autocomplete="off"></textarea>
+          <button class="send" id="send" type="submit">发送</button>
+          <button class="send stop" id="stop" type="button" hidden>停止</button>
+        </form>
 
-      <div class="suggest-wrap">
-        <div class="suggest-head">
-          <span id="suggest-label">示例问题</span>
-          <span class="hint">点击或按 Tab 填入输入框，不直接发送</span>
+        <div class="suggest-wrap">
+          <div class="suggest-head">
+            <span id="suggest-label">示例问题</span>
+            <span class="hint">点击或按 Tab 填入输入框，不直接发送</span>
+          </div>
+          <div class="suggest" id="suggest" aria-label="根据历史推荐的问题"></div>
         </div>
-        <div class="suggest" id="suggest" aria-label="根据历史推荐的问题"></div>
       </div>
     </section>
 
@@ -344,6 +346,6 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="app.js?v=20261223a"></script>
+<script src="app.js?v=20261223b"></script>
 </body>
 </html>

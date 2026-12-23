@@ -22,6 +22,7 @@ log = logging.getLogger(__name__)
 _ROOT = Path(__file__).resolve().parents[2]
 HISTORY_DIR = _ROOT / "data" / "history"
 MAX_PER_USER = 500
+_SYNCED_USERS: set[str] = set()
 
 
 def _file(user: str) -> Path:
@@ -30,26 +31,55 @@ def _file(user: str) -> Path:
 
 def _read(user: str) -> List[Dict]:
     fp = _file(user)
-    if not fp.is_file():
-        return []
-    try:
-        data = json.loads(fp.read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
-    except Exception as e:
-        log.warning("读取历史失败 user=%s: %s", user, e)
-        return []
+    if fp.is_file():
+        try:
+            data = json.loads(fp.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return data
+        except Exception as e:
+            log.warning("读取历史失败 user=%s: %s", user, e)
+            return []
+    if user not in _SYNCED_USERS:
+        _SYNCED_USERS.add(user)
+        try:
+            from src.security.cloud_state import read_state
+
+            remote = read_state(f"history:{user}")
+            if remote and isinstance(remote.get("items"), list):
+                items = list(remote["items"])[-MAX_PER_USER:]
+                try:
+                    HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+                    tmp = fp.with_suffix(".tmp")
+                    tmp.write_text(
+                        json.dumps(items, ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
+                    tmp.replace(fp)
+                except OSError:
+                    pass
+                return items
+        except Exception as e:
+            log.debug("读取云端历史失败 user=%s: %s", user, e)
+    return []
 
 
 def _write(user: str, items: List[Dict]) -> None:
     HISTORY_DIR.mkdir(parents=True, exist_ok=True)
     fp = _file(user)
+    trimmed = items[-MAX_PER_USER:]
     tmp = fp.with_suffix(".tmp")
-    tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.write_text(json.dumps(trimmed, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(fp)
     try:
         os.chmod(fp, 0o600)
     except OSError:
         pass
+    try:
+        from src.security.cloud_state import write_state
+
+        write_state(f"history:{user}", {"items": trimmed})
+    except Exception as e:
+        log.debug("写入云端历史失败 user=%s: %s", user, e)
 
 
 def add(

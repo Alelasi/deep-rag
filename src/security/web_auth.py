@@ -17,12 +17,15 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
 import time
 from pathlib import Path
 from typing import Dict, Optional, Tuple
+
+_log = logging.getLogger(__name__)
 
 _ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = _ROOT / "data"
@@ -34,6 +37,52 @@ SESSION_TTL = 7 * 24 * 3600
 PBKDF2_ITERS = 200_000
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_\-]{3,32}$")
+
+_SYS_COLLECTION = "_deeprag_sys"
+_SYS_SECRET_POINT_ID = 1
+_SYS_USERS_POINT_ID = 2
+_qdrant_users_synced = False
+_qdrant_secret_synced = False
+_cached_secret: Optional[Tuple[str, bytes]] = None
+
+
+def _should_use_qdrant_auth_store() -> bool:
+    """兼容旧单测钩子：委托给 cloud_state.should_use_cloud_state()。"""
+    from src.security.cloud_state import should_use_cloud_state
+
+    return should_use_cloud_state()
+
+
+def _get_sys_qdrant():
+    """兼容旧单测打桩点：获取或初始化 Qdrant 系统持久化集合。"""
+    from src.security.cloud_state import _get_sys_qdrant as _cloud_qdrant
+
+    return _cloud_qdrant()
+
+
+def _qdrant_read_payload(point_id: int) -> Optional[dict]:
+    from src.security import cloud_state
+
+    key = "session_secret" if point_id == _SYS_SECRET_POINT_ID else "users"
+    # 若测试桩直接替换了 web_auth._get_sys_qdrant，同步透传到 cloud_state
+    orig = cloud_state._get_sys_qdrant
+    cloud_state._get_sys_qdrant = _get_sys_qdrant
+    try:
+        return cloud_state.read_state(key)
+    finally:
+        cloud_state._get_sys_qdrant = orig
+
+
+def _qdrant_write_payload(point_id: int, payload: dict) -> None:
+    from src.security import cloud_state
+
+    key = "session_secret" if point_id == _SYS_SECRET_POINT_ID else "users"
+    orig = cloud_state._get_sys_qdrant
+    cloud_state._get_sys_qdrant = _get_sys_qdrant
+    try:
+        cloud_state.write_state(key, payload)
+    finally:
+        cloud_state._get_sys_qdrant = orig
 
 
 def is_web_auth_enabled() -> bool:
@@ -51,31 +100,90 @@ def _ensure_dir() -> None:
 
 
 def _secret() -> bytes:
+    global _cached_secret, _qdrant_secret_synced
     env = os.getenv("DEEP_RAG_SESSION_SECRET", "").strip()
     if env:
         return env.encode("utf-8")
-    _ensure_dir()
+    secret_key_id = str(SECRET_FILE)
     if SECRET_FILE.is_file():
         raw = SECRET_FILE.read_bytes()
         if raw:
+            _cached_secret = (secret_key_id, raw)
+            if not _qdrant_secret_synced and _should_use_qdrant_auth_store():
+                _qdrant_secret_synced = True
+                if not _qdrant_read_payload(_SYS_SECRET_POINT_ID):
+                    _qdrant_write_payload(
+                        _SYS_SECRET_POINT_ID,
+                        {
+                            "secret_b64": base64.urlsafe_b64encode(raw).decode("ascii"),
+                            "updated_at": int(time.time()),
+                        },
+                    )
             return raw
+    if _cached_secret and _cached_secret[0] == secret_key_id:
+        return _cached_secret[1]
+
+    # 容器重启后本地临时盘清空时，优先从 Qdrant 系统点恢复上次的 32 字节密钥，确保 7 天登录 cookie 仍有效
+    remote = _qdrant_read_payload(_SYS_SECRET_POINT_ID)
+    if remote and isinstance(remote.get("secret_b64"), str):
+        try:
+            restored = base64.urlsafe_b64decode(remote["secret_b64"].encode("ascii"))
+            if restored:
+                try:
+                    _ensure_dir()
+                    SECRET_FILE.write_bytes(restored)
+                except OSError:
+                    pass
+                _cached_secret = (secret_key_id, restored)
+                _qdrant_secret_synced = True
+                return restored
+        except Exception as exc:
+            _log.warning("[WebAuth] 恢复 Qdrant 会话密钥失败: %s", exc)
+
     key = secrets.token_bytes(32)
-    SECRET_FILE.write_bytes(key)
     try:
+        _ensure_dir()
+        SECRET_FILE.write_bytes(key)
         os.chmod(SECRET_FILE, 0o600)
     except OSError:
         pass
+    _cached_secret = (secret_key_id, key)
+    _qdrant_secret_synced = True
+    _qdrant_write_payload(
+        _SYS_SECRET_POINT_ID,
+        {
+            "secret_b64": base64.urlsafe_b64encode(key).decode("ascii"),
+            "updated_at": int(time.time()),
+        },
+    )
     return key
 
 
 def _load_users() -> Dict[str, dict]:
-    if not USERS_FILE.is_file():
-        return {}
-    try:
-        data = json.loads(USERS_FILE.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+    global _qdrant_users_synced
+    if USERS_FILE.is_file():
+        try:
+            data = json.loads(USERS_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data:
+                return data
+        except Exception:
+            return {}
+    if not _qdrant_users_synced:
+        _qdrant_users_synced = True
+        remote = _qdrant_read_payload(_SYS_USERS_POINT_ID)
+        if remote and isinstance(remote.get("users"), dict) and remote["users"]:
+            users = dict(remote["users"])
+            try:
+                _ensure_dir()
+                tmp = USERS_FILE.with_suffix(".tmp")
+                tmp.write_text(
+                    json.dumps(users, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+                tmp.replace(USERS_FILE)
+            except OSError:
+                pass
+            return users
+    return {}
 
 
 def _save_users(users: Dict[str, dict]) -> None:
@@ -83,6 +191,10 @@ def _save_users(users: Dict[str, dict]) -> None:
     tmp = USERS_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(users, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(USERS_FILE)
+    _qdrant_write_payload(
+        _SYS_USERS_POINT_ID,
+        {"users": users, "updated_at": int(time.time())},
+    )
 
 
 def hash_password(password: str, salt: Optional[bytes] = None) -> str:

@@ -988,6 +988,10 @@ function queueAnswerRender(bodyEl, text) {
 function chatScroller() {
   const box = $("#chat");
   if (!box) return document.scrollingElement || document.documentElement;
+  const ov = typeof getComputedStyle === "function" ? getComputedStyle(box).overflowY : "";
+  if ((ov === "auto" || ov === "scroll") && box.scrollHeight > box.clientHeight + 1) {
+    return box;
+  }
   return box.scrollHeight - box.clientHeight > 8
     ? box
     : document.scrollingElement || document.documentElement;
@@ -1421,7 +1425,15 @@ function wire() {
   $$(".navitem").forEach((b) => b.onclick = () => switchView(b.dataset.view));
   $$(".auth-tab").forEach((b) => b.onclick = () => switchAuthMode(b.dataset.mode));
   $("#auth-form").onsubmit = submitAuth;
-  $("#pill-user").onclick = () => { if (state.user) logout(); };
+  $("#pill-user").onclick = () => {
+    if (!state.authEnabled) {
+      toast("当前为免登录演示模式");
+      return;
+    }
+    if (state.user && (typeof window.confirm !== "function" || window.confirm(`退出当前账号「${state.user}」吗？`))) {
+      logout();
+    }
+  };
 
   $("#btn-theme").onclick = () => setTheme(state.theme === "dark" ? "light" : "dark");
   $("#btn-refresh").onclick = () => { refreshStatus(); loadSuggestions(); toast("状态已刷新"); };
@@ -1614,6 +1626,8 @@ function startApp() {
   if (!state.started) {
     state.started = true;
     setInterval(refreshStatus, 20000);
+    // 每 6 小时静默续期一次 7 天会话 cookie，长期开着标签页也不会中途 401
+    setInterval(() => { api("/auth/me", { auth: false }).catch(() => {}); }, 6 * 3600 * 1000);
   }
 }
 

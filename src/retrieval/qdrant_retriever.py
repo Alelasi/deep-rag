@@ -203,6 +203,8 @@ def list_collection_stats() -> List[Dict]:
     client = get_qdrant_client()
     out = []
     for c in client.get_collections().collections:
+        if c.name.startswith("_deeprag_"):
+            continue
         dim = None
         try:
             info = client.get_collection(c.name)

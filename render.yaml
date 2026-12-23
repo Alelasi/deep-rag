@@ -32,9 +32,18 @@ services:
         value: prefer
       - key: DEEP_RAG_LAZY_EMBED
         value: "1"
-      # Render Free 为临时磁盘，重启清空 data/users.json；公开脱敏演示站建议设为 off
+      # Render Free 为临时磁盘，重启会清空容器本地盘：
+      # 1) DEEP_RAG_SESSION_SECRET 由 Render 自动生成并固定在平台环境变量，重启不失效 7 天登录态；
+      # 2) 配置 UPSTASH_REDIS_REST_URL/TOKEN（50万次/月免费）或复用 QDRANT_MODE=cloud 即可持久化账号与个人历史；
+      # 3) 公开免登录体验保持 off，需个人账号隔离登录时改 on 即可（重启不丢号）。
       - key: DEEP_RAG_WEB_AUTH
         value: "off"
+      - key: DEEP_RAG_SESSION_SECRET
+        generateValue: true
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
       - key: EMBEDDING_PROVIDER
         value: api
       - key: EMBEDDING_DIM
