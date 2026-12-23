@@ -747,7 +747,7 @@ class TestAgenticToolsWave4L1:
         assert dt.get_description() is None
 
         # 2. GraphSearchTool 加载已存在的 pickle 文件 (191) + edge_data 空分支 (241, 262)
-        import networkx as nx
+        nx = pytest.importorskip("networkx")
 
         g = nx.DiGraph()
         g.add_edge("A", "B", relation="依赖")

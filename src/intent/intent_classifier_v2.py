@@ -326,7 +326,7 @@ class IntentClassifier:
             return l1, l2, confidence
 
         except Exception as e:
-            raise Exception(f"LLM分类失败: {str(e)}")
+            raise Exception(f"LLM分类失败: {str(e)}") from e
 
     def _rule_based_l1(self, query: str) -> Tuple[IntentL1, float, str]:
         """规则层：一级意图识别（优化版）"""

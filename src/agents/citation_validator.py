@@ -10,6 +10,7 @@ Forced Citation 后置验证：
 import logging
 import re
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 log = logging.getLogger("deeprag")
 
@@ -47,7 +48,7 @@ class CitationValidator:
     """
 
     # 过渡/总结性句子关键词（不需要引用）
-    TRANSITION_WORDS = {
+    TRANSITION_WORDS: ClassVar[set[str]] = {
         "综上",
         "总之",
         "因此",

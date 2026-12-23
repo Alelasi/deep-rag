@@ -30,9 +30,17 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+from urllib.parse import urlparse
 
 READONLY_ENDPOINTS = ("health", "ready", "query")
 DEFAULT_API_KEY_HEADER = "loadtest-local"
+
+
+def _validate_http_url(url: str) -> str:
+    """仅允许 http/https 协议，防止命令行传入 file:// 等本地协议。"""
+    if urlparse(url).scheme not in ("http", "https"):
+        raise ValueError(f"不支持的 URL 协议: {url}")
+    return url
 
 
 def mask_secret(value: str) -> str:
@@ -70,10 +78,13 @@ def http_call(
     if headers:
         hdrs.update(headers)
 
+    _validate_http_url(url)
     started = time.perf_counter()
     try:
-        req = urllib.request.Request(url, data=body, headers=hdrs, method=method)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        req = urllib.request.Request(
+            url, data=body, headers=hdrs, method=method
+        )  # noqa: S310
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
             resp.read()
             return resp.status, time.perf_counter() - started, ""
     except urllib.error.HTTPError as exc:
@@ -125,8 +136,12 @@ def one_stage(
             question = None
             if endpoint == "query" and len(qpool) > 1:
                 question = qpool[(idx * rounds + i) % len(qpool)]
-            url, method, payload, headers = build_request(base_url, endpoint, args, question)
-            status, elapsed, err = http_call(url, method, payload, headers, args.timeout)
+            url, method, payload, headers = build_request(
+                base_url, endpoint, args, question
+            )
+            status, elapsed, err = http_call(
+                url, method, payload, headers, args.timeout
+            )
             ok = 200 <= status < 300
             with lock:
                 latencies.append(elapsed)
@@ -176,7 +191,8 @@ class MetricsSampler:
 
     def _snapshot(self) -> None:
         try:
-            with urllib.request.urlopen(self.url, timeout=3.0) as resp:
+            _validate_http_url(self.url)
+            with urllib.request.urlopen(self.url, timeout=3.0) as resp:  # noqa: S310
                 text = resp.read().decode("utf-8", "replace")
         except Exception:
             return
@@ -212,7 +228,9 @@ class MetricsSampler:
             "cpu_peak_percent": round(max(cpu), 1) if cpu else None,
             "cpu_mean_percent": round(statistics.fmean(cpu), 1) if cpu else None,
             "memory_peak_mb": round(max(mem) / 1024 / 1024, 1) if mem else None,
-            "memory_mean_mb": round(statistics.fmean(mem) / 1024 / 1024, 1) if mem else None,
+            "memory_mean_mb": (
+                round(statistics.fmean(mem) / 1024 / 1024, 1) if mem else None
+            ),
         }
 
 
@@ -247,7 +265,9 @@ def selftest() -> int:
         def log_message(self, *_args: Any) -> None:
             return
 
-        def _send(self, code: int, body: bytes, ctype: str = "application/json") -> None:
+        def _send(
+            self, code: int, body: bytes, ctype: str = "application/json"
+        ) -> None:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
@@ -296,41 +316,54 @@ def selftest() -> int:
     try:
         for conc in (1, 4, 8):
             result = one_stage(base, "query", conc, 3, args)
-            checks.append((
-                f"query 并发 {conc} 计数",
-                result["total"] == conc * 3 and result["ok"] == conc * 3,
-                f"total={result['total']} ok={result['ok']}",
-            ))
-            checks.append((
-                f"query 并发 {conc} 指标可用",
-                result["qps"] > 0 and result["p95"] > 0 and result["error_rate"] == 0,
-                f"qps={result['qps']} p95={result['p95']} err={result['error_rate']}",
-            ))
+            checks.append(
+                (
+                    f"query 并发 {conc} 计数",
+                    result["total"] == conc * 3 and result["ok"] == conc * 3,
+                    f"total={result['total']} ok={result['ok']}",
+                )
+            )
+            checks.append(
+                (
+                    f"query 并发 {conc} 指标可用",
+                    result["qps"] > 0
+                    and result["p95"] > 0
+                    and result["error_rate"] == 0,
+                    f"qps={result['qps']} p95={result['p95']} err={result['error_rate']}",
+                )
+            )
 
         sampler = MetricsSampler(base, interval=0.2)
         sampler.start()
         time.sleep(0.6)
         res = sampler.stop()
-        checks.append((
-            "资源采样可解析",
-            bool(res.get("available")) and res.get("cpu_peak_percent") == 12.5
-            and res.get("memory_peak_mb") == 100.0,
-            json.dumps(res, ensure_ascii=False),
-        ))
+        checks.append(
+            (
+                "资源采样可解析",
+                bool(res.get("available"))
+                and res.get("cpu_peak_percent") == 12.5
+                and res.get("memory_peak_mb") == 100.0,
+                json.dumps(res, ensure_ascii=False),
+            )
+        )
 
         bad = one_stage(base, "fail", 2, 3, args)
-        checks.append((
-            "错误路径统计",
-            bad["error_rate"] == 1.0 and bad["ok"] == 0,
-            f"err={bad['error_rate']} ok={bad['ok']}",
-        ))
+        checks.append(
+            (
+                "错误路径统计",
+                bad["error_rate"] == 1.0 and bad["ok"] == 0,
+                f"err={bad['error_rate']} ok={bad['ok']}",
+            )
+        )
 
-        checks.append((
-            "密钥掩码不含明文",
-            mask_secret("sk-abcdef123456").endswith("(len=15)")
-            and "abcdef123456" not in mask_secret("sk-abcdef123456"),
-            mask_secret("sk-abcdef123456"),
-        ))
+        checks.append(
+            (
+                "密钥掩码不含明文",
+                mask_secret("sk-abcdef123456").endswith("(len=15)")
+                and "abcdef123456" not in mask_secret("sk-abcdef123456"),
+                mask_secret("sk-abcdef123456"),
+            )
+        )
     finally:
         server.shutdown()
 
@@ -396,15 +429,28 @@ def check_env_secrets(env_path: str) -> int:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="DeepRAG 只读并发压测")
     parser.add_argument("--selftest", action="store_true", help="本地桩服务自检")
-    parser.add_argument("--check-env-secrets", metavar="ENV_PATH", help="只读核验 .env 密钥有效性")
+    parser.add_argument(
+        "--check-env-secrets", metavar="ENV_PATH", help="只读核验 .env 密钥有效性"
+    )
     parser.add_argument("--url", default="http://127.0.0.1:8000")
-    parser.add_argument("--endpoints", nargs="+", default=["health", "query"], choices=READONLY_ENDPOINTS)
+    parser.add_argument(
+        "--endpoints",
+        nargs="+",
+        default=["health", "query"],
+        choices=READONLY_ENDPOINTS,
+    )
     parser.add_argument("--concurrency", nargs="+", type=int, default=[1, 4, 8])
     parser.add_argument("--rounds", nargs="+", type=int, default=[10, 4, 2])
     parser.add_argument("--question", default="DeepRAG 支持哪些文档格式？")
-    parser.add_argument("--question-file", default="", help="每行一个问题，按序轮换，避免命中服务端答案缓存")
+    parser.add_argument(
+        "--question-file",
+        default="",
+        help="每行一个问题，按序轮换，避免命中服务端答案缓存",
+    )
     parser.add_argument("--collection", default="default")
-    parser.add_argument("--profile", default="fast", choices=["fast", "balanced", "precise"])
+    parser.add_argument(
+        "--profile", default="fast", choices=["fast", "balanced", "precise"]
+    )
     parser.add_argument("--max-retries", type=int, default=0)
     parser.add_argument("--api-key-header", default=DEFAULT_API_KEY_HEADER)
     parser.add_argument("--timeout", type=float, default=120.0)
@@ -413,7 +459,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if args.question_file:
         with open(args.question_file, "r", encoding="utf-8") as fh:
-            pool = [ln.strip() for ln in fh if ln.strip() and not ln.strip().startswith("#")]
+            pool = [
+                ln.strip() for ln in fh if ln.strip() and not ln.strip().startswith("#")
+            ]
         if not pool:
             parser.error("--question-file 里没有有效问题")
         args.question_pool = pool
@@ -428,7 +476,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if len(args.rounds) != len(args.concurrency):
         parser.error("--rounds 的数量必须与 --concurrency 对齐")
 
-    print(f"目标 {args.url} | 端点 {args.endpoints} | 并发 {args.concurrency} | 只读模式")
+    print(
+        f"目标 {args.url} | 端点 {args.endpoints} | 并发 {args.concurrency} | 只读模式"
+    )
     sampler = MetricsSampler(args.url)
     sampler.start()
 

@@ -220,7 +220,7 @@ class ToolRegistry:
             result = tool.function(**kwargs)
             return result
         except Exception as e:
-            raise RuntimeError(f"工具 [{tool_name}] 执行失败: {str(e)}")
+            raise RuntimeError(f"工具 [{tool_name}] 执行失败: {str(e)}") from e
 
 
 # 全局单例

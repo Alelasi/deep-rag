@@ -74,7 +74,7 @@ observability = [
 ]
 parsers = [
     # 多格式文档解析（src/retrieval/parsers，缺失时该格式自动不注册）
-    "pypdf>=6.21.4",
+    "pypdf>=7.2.0",
     "python-docx>=1.1",
     "openpyxl>=3.1",
     "python-pptx>=0.6.23",

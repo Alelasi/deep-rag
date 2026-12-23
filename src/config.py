@@ -227,11 +227,11 @@ def get_embedding_dim(model_name: Optional[str] = None) -> int:
 
         m = SentenceTransformer(name)
         return m.get_sentence_embedding_dimension()
-    except Exception:
+    except Exception as err:
         raise ValueError(
             f"未知 embedding 模型 '{name}'，维度无法自动检测。"
             f"请在 config.py 的 EMBEDDING_DIM_MAP 中手动添加。"
-        )
+        ) from err
 
 
 # 检索配置

@@ -98,7 +98,10 @@ class ParallelHybridRetriever:
             for col in collections:
                 try:
                     count = col.count()
-                except Exception:
+                except Exception as col_err:
+                    logger.warning(
+                        "集合 %s 计数失败，跳过：%s", getattr(col, "name", "?"), col_err
+                    )
                     continue
                 if count == 0:
                     continue

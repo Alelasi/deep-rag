@@ -14,6 +14,7 @@ import json
 import logging
 import statistics
 from pathlib import Path
+from typing import ClassVar
 
 log = logging.getLogger("deeprag")
 
@@ -34,7 +35,7 @@ class LLMJudge:
     """
 
     # 评估维度
-    DIMENSIONS = [
+    DIMENSIONS: ClassVar[list[str]] = [
         "relevancy",
         "faithfulness",
         "completeness",

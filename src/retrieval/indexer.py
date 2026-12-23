@@ -512,7 +512,8 @@ class Indexer:
                             [],
                             [],
                         )
-            except Exception:
+            except Exception as exc:
+                logger.warning("[Indexer] 文件处理失败已跳过 %s: %s", filepath, exc)
                 continue
 
         _flush_pending()
