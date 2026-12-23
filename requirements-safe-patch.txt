@@ -1,0 +1,20 @@
+# DeepRAG 安全补丁基线清单（2026-12-23，供独立 venv 复现零可修 CVE）
+# 说明：共享 ComfyUI 环境反向依赖极多（pillow 47 / setuptools 21 / urllib3 16），禁止在共享环境批量跨大版本强升。
+# 瘦身 API 服务零 CVE 精确锁见 requirements-api-slim.lock.txt（70 包 / 0 CVE，隔离 venv L1 全绿）。
+pypdf>=7.2.0
+python-dotenv>=1.2.2
+fastapi>=0.120.0,<1.0
+uvicorn>=0.32.0,<1.0
+starlette>=1.0.1
+certifi>=2026.10.18
+h2>=4.4.1
+urllib3>=2.8.0
+aiohttp>=3.14.4
+opentelemetry-api>=1.45.2
+multidict>=6.9.1
+gitpython>=3.1.58
+filelock>=4.3.0
+setuptools>=84.1.0
+transformers>=5.25.0
+langgraph-sdk>=0.4.6
+oauthlib>=4.0.1
