@@ -168,7 +168,7 @@ class PromptCompressor:
         seen_keys = set()
         total_len = 0
 
-        for sent, score, source, page, doc_idx in sentences:
+        for sent, _score, _source, _page, doc_idx in sentences:
             # 去重：前20字相同则跳过
             dedup_key = sent[:20]
             if dedup_key in seen_keys:

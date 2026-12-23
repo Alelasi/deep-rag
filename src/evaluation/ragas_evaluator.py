@@ -44,7 +44,7 @@ def _tokenize_zh(text: str) -> Set[str]:
             and t.strip()
             and t.strip() not in "，。！？、；：" "''（）【】《》 \t\n"
         )
-    except Exception:
+    except ImportError:
         pass
     # 英文词
     tokens.update(re.findall(r"[a-z0-9_]+", text))

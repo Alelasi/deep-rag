@@ -170,7 +170,7 @@ def main() -> int:
     ]
     if changed:
         print("\n逐题变化（重排真正起作用的地方）：")
-        for cid, before, after, q in changed:
+        for cid, before, _after, q in changed:
             print(f"  {cid}  {'✓→✗' if before else '✗→✓'}  {q}")
     else:
         print("\n逐题无变化——两轮结果一致")

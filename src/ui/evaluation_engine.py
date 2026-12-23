@@ -166,7 +166,7 @@ class EvaluationEngine:
         # → 本指标**恒等于 1.0**：无论校验通过/失败/没跑，都报满分。
         #
         # 现改为读真实存在的键，并三分：通过 / 未通过 / 未校验（不给分）。
-        _fc_conf = state.get("fact_check_confidence", None)
+        _fc_conf = state.get("fact_check_confidence")
         if _fc_conf is not None and float(_fc_conf) <= 0.0:
             metrics["fact_check_passed"] = 0.0
             metrics["fact_check_note"] = "unchecked"  # 保留"没跑成"与"跑失败"的区别

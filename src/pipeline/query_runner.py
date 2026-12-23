@@ -62,8 +62,8 @@ def _load_env():
                     continue
                 k, v = line.split("=", 1)
                 os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-    except Exception:
-        pass
+    except OSError as exc:
+        print(f"[query_runner] skip .env load ({p}): {exc}", file=sys.stderr)
 
 
 def main():

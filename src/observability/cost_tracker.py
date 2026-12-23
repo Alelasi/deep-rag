@@ -631,7 +631,7 @@ if __name__ == "__main__":
     tracker.set_budget(1.0)  # $1预算
 
     # 模拟10次调用
-    for i in range(10):
+    for _i in range(10):
         tracker.track(
             input_text="如何配置LangChain的API Key？",
             output_text="配置 LangChain 的 API Key 步骤：1. 创建.env文件..." * 20,

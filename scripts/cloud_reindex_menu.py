@@ -86,7 +86,7 @@ def _load_cfg() -> Dict[str, str]:
             data = json.loads(CFG_FILE.read_text(encoding="utf-8"))
             if isinstance(data, dict):
                 return {str(k): str(v) for k, v in data.items()}
-        except Exception:
+        except (OSError, json.JSONDecodeError, ValueError):
             pass
     return {}
 

@@ -192,7 +192,7 @@ def run_level(level_key: str, args: argparse.Namespace) -> dict:
             return result
         else:
             print(colorize("  外部服务检查:", Color.GREEN))
-            for name, ok in services.items():
+            for name, _ok in services.items():
                 port = 6333 if name == "qdrant" else 11434
                 print(f"    {name:>8} (:{port})  {colorize('OK', Color.GREEN)}")
 
@@ -256,7 +256,13 @@ def run_level(level_key: str, args: argparse.Namespace) -> dict:
     )
     try:
         collect_proc = subprocess.run(
-            collect_cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=30
+            collect_cmd,
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
         )
         lines = (
             collect_proc.stdout.strip().split("\n")

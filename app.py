@@ -2160,7 +2160,7 @@ if nav_view == "⌘ 问答台":
     scols = st.columns(len(_samples))
     clicked_sample = None
     for s_idx, (s_lbl, s_txt) in enumerate(_samples):
-        if scols[s_idx].button(s_lbl, key=f"sample_q_{s_idx}", use_container_width=True):
+        if scols[s_idx].button(s_lbl, key=f"sample_q_{s_idx}", width="stretch"):
             clicked_sample = s_txt
 
     chat_prompt = st.chat_input("问点什么…（按回车发送）")
@@ -2551,7 +2551,7 @@ elif nav_view == "▦ 评估报告":
                 title="分组评分雷达图",
                 height=400,
             )
-            st.plotly_chart(fig_radar, use_container_width=True)
+            st.plotly_chart(fig_radar, width="stretch")
 
         # 详细指标
         st.markdown("**详细指标:**")
@@ -2587,7 +2587,7 @@ elif nav_view == "▦ 评估报告":
                 font=dict(color='#e9e7e1'),
                 height=300,
             )
-            st.plotly_chart(fig_line, use_container_width=True)
+            st.plotly_chart(fig_line, width="stretch")
         else:
             st.info("暂无评估数据")
     else:

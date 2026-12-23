@@ -121,7 +121,9 @@ def ollama_chat_or_fallback(
             if content and len(content.strip()) >= 5:
                 return content
             elif thinking:
-                lines = [l.strip() for l in thinking.strip().split("\n") if l.strip()]
+                lines = [
+                    ln.strip() for ln in thinking.strip().split("\n") if ln.strip()
+                ]
                 return "\n".join(lines[-3:]) if lines else ""
             else:
                 log.warning("[Ollama] Empty response, falling back to langchain")

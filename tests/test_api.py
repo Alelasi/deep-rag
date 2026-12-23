@@ -241,7 +241,13 @@ def test_frontend_assets_contract():
     node = shutil.which("node")
     if node:
         js_path = ROOT / "frontend" / "app.js"
-        chk = subprocess.run([node, "--check", str(js_path)], capture_output=True, text=True)
+        chk = subprocess.run(
+            [node, "--check", str(js_path)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
         assert chk.returncode == 0, chk.stderr
         script = (
             "const fs = require('fs'), vm = require('vm');"
@@ -265,6 +271,12 @@ def test_frontend_assets_contract():
             "  if (!cHtml.includes(tok)) throw new Error('missing citation badge ' + tok + ': ' + cHtml);"
             "}"
         )
-        run_js = subprocess.run([node, "-e", script], capture_output=True, text=True)
+        run_js = subprocess.run(
+            [node, "-e", script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
         assert run_js.returncode == 0, run_js.stderr or run_js.stdout
 

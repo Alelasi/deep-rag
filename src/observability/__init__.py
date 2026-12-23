@@ -11,14 +11,9 @@
 都会让整个 src.observability 包导入失败，进而拖垮主链路。
 """
 
-from .cost_tracker import (
-    PRICING,
-    BudgetExceededError,
-    CostTracker,
-    TokenUsage,
-    cost_tracker,
-    track_cost,
-)
+from .cost_tracker import PRICING, BudgetExceededError, CostTracker, TokenUsage
+from .cost_tracker import cost_tracker as cost_tracker_instance
+from .cost_tracker import track_cost
 from .pii import (
     PIIMatch,
     PIIRedactingFilter,
@@ -39,6 +34,10 @@ from .tracer import (
     tracer,
 )
 
+# 保持旧导出 `from src.observability import cost_tracker` 兼容（注意：仍指向单例实例，
+# 建议新代码使用 `cost_tracker_instance` 或 `from src.observability.cost_tracker import ...`）。
+cost_tracker = cost_tracker_instance
+
 __all__ = [
     # tracer
     "tracer",
@@ -51,6 +50,7 @@ __all__ = [
     "cost_tracker",
     "track_cost",
     "CostTracker",
+    "cost_tracker_instance",
     "TokenUsage",
     "BudgetExceededError",
     "PRICING",

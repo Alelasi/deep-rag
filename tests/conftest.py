@@ -169,10 +169,8 @@ def _restore_llm_config():
     os.environ.update(snap_env)
 
 
-# 依赖 Chroma HttpClient 的测试（本地无 Chroma 服务时应 skip，而非 fail）
-CHROMA_DEPENDENT = {
-    "test_ragas",
-}
+# 依赖 Chroma HttpClient 的测试（原 test_ragas 已迁至 Qdrant，3 条纯逻辑单测无需 DB）
+CHROMA_DEPENDENT: set[str] = set()
 
 
 def pytest_collection_modifyitems(config, items):
@@ -202,8 +200,6 @@ def pytest_collection_modifyitems(config, items):
         "test_e2e_comprehensive",
         # 注意：test_qdrant_server_integration 与 test_cerebras_real_smoke 自带环境变量闸门
         # （QDRANT_INTEGRATION / RUN_REAL_LLM），且专用 CI job 仍设 GITHUB_ACTIONS=true，不能放进此处。
-        # 依赖 Chroma HttpClient 服务（本地/CI 无服务时连接拒绝）
-        "test_ragas",
     ]
 
     chroma_up = chroma_reachable()

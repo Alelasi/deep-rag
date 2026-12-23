@@ -405,7 +405,9 @@ def generate_answer(
                 return content
             elif _thinking:
                 # 思考模式下 content 可能为空，取 thinking 最后几句
-                lines = [l.strip() for l in _thinking.strip().split("\n") if l.strip()]
+                lines = [
+                    ln.strip() for ln in _thinking.strip().split("\n") if ln.strip()
+                ]
                 return "\n".join(lines[-3:]) if lines else "模型未返回有效内容。"
             else:
                 return "模型未返回有效内容。"
@@ -421,7 +423,7 @@ def generate_answer(
                     or ""
                 ).strip()
                 if len(rc) >= 5:
-                    lines = [l.strip() for l in rc.splitlines() if l.strip()]
+                    lines = [ln.strip() for ln in rc.splitlines() if ln.strip()]
                     content = "\n".join(lines[-3:])
             if len(content) < 5:
                 raise ValueError("empty_llm_response")
@@ -540,7 +542,7 @@ def generate_answer_offline(question: str, relevant_docs: list[GradedDocument]) 
     # 从文档中提取与问题最相关的句子
     key_sentences = []
 
-    for i, doc in enumerate(sorted_docs, 1):
+    for _i, doc in enumerate(sorted_docs, 1):
         content = _safe_doc_get(doc, "content", _safe_doc_get(doc, "text", ""))
         # 分句
         sentences = [
@@ -705,7 +707,7 @@ def generate_answer_stream(
         # 流式正常结束但未产出任何正文：先尝试从 reasoning_content 捞末尾结论，再回退非流式与离线摘要
         if reasoning_parts:
             tail = [
-                l.strip() for l in "".join(reasoning_parts).splitlines() if l.strip()
+                ln.strip() for ln in "".join(reasoning_parts).splitlines() if ln.strip()
             ]
             if tail:
                 ans = "\n".join(tail[-3:])

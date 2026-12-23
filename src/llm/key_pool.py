@@ -188,7 +188,7 @@ def parse_key_pool(raw: str) -> List[KeyPoolEntry]:
                             )
                         )
                 return entries
-        except Exception:
+        except (json.JSONDecodeError, TypeError, ValueError):
             # JSON 解析失败则回落到行/逗号分隔解析
             pass
 

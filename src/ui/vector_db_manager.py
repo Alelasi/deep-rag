@@ -64,7 +64,7 @@ def get_db_info() -> dict:
                     )
             db_size_mb = 0
             if os.path.exists(CHROMA_DB_PATH):
-                for root, dirs, files in os.walk(CHROMA_DB_PATH):
+                for root, _dirs, files in os.walk(CHROMA_DB_PATH):
                     for f in files:
                         db_size_mb += os.path.getsize(os.path.join(root, f))
                 db_size_mb = round(db_size_mb / (1024 * 1024), 2)

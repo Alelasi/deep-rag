@@ -235,7 +235,7 @@ def query(
         }
 
         initial_state["history"] = list(route_notes)
-        for event in app.stream(initial_state, config=config):
+        for _event in app.stream(initial_state, config=config):
             pass
 
         state = app.get_state(config)
@@ -294,7 +294,7 @@ def query(
     out = {}
     errors = []
     try:
-        for event in app.stream(initial_state, config=config):
+        for _event in app.stream(initial_state, config=config):
             pass  # 静默执行
         state = app.get_state(config)
         out = dict(state.values or {})

@@ -70,6 +70,8 @@ def gpu_temperature() -> int | None:
             ["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=3,
         )
         first = (out.stdout or "").strip().splitlines()[0]

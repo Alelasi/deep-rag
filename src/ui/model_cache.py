@@ -10,10 +10,13 @@
 
 import functools
 import json
+import logging
 import os
 import urllib.error
 import urllib.request
 from typing import List, Sequence
+
+_logger = logging.getLogger(__name__)
 
 
 class _VectorArray(list):
@@ -92,8 +95,10 @@ class _RemoteEmbeddingClient:
                 body = ""
                 try:
                     body = e.read().decode("utf-8", errors="replace")[:240]
-                except Exception:
-                    pass
+                except (OSError, UnicodeDecodeError, ValueError) as read_exc:
+                    _logger.debug(
+                        "Failed to read remote embedding HTTPError body: %s", read_exc
+                    )
                 raise RuntimeError(
                     f"远程 Embedding 请求失败 HTTP {e.code}（model={self.model_name}, url={url}）：{body}"
                 ) from e

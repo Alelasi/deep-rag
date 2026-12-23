@@ -140,7 +140,7 @@ def parse_pub_datetime(value: str | None) -> Optional[datetime]:
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         return dt
-    except Exception:
+    except (TypeError, ValueError, IndexError):
         pass
     for fmt in (
         "%Y-%m-%dT%H:%M:%S%z",
@@ -522,9 +522,7 @@ def _is_junk_item(item: Dict) -> bool:
     if host in _JUNK_HOST:
         return True
     # 空正文且标题极短
-    if len(body.strip()) < 8 and len(title.strip()) < 4:
-        return True
-    return False
+    return len(body.strip()) < 8 and len(title.strip()) < 4
 
 
 def _strip_html(text: str) -> str:
@@ -590,7 +588,7 @@ def _search_duckduckgo(query: str, max_results: int) -> List[Dict]:
         seen = set()
         for kw in variants:
             try:
-                for i, result in enumerate(
+                for _i, result in enumerate(
                     ddgs.text(query, max_results=max_results + 2, **kw)
                 ):
                     href = result.get("href") or result.get("url") or ""

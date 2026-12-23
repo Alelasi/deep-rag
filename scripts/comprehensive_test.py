@@ -395,10 +395,8 @@ def real_test(question_data: dict) -> 'EvalScore':
         # 提取答案
         if isinstance(result, dict):
             answer = result.get("answer", str(result))
-            sources = result.get("sources", [])
         else:
             answer = str(result)
-            sources = []
         
         return evaluate_answer(question_data, answer, elapsed)
         

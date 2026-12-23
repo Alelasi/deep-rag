@@ -46,8 +46,12 @@ class TestWebFallback:
         assert all(r["metadata"]["is_web"] for r in results)
         assert all(r["metadata"]["engine"] == "mock" for r in results)
 
-    def test_web_search_fallback_default(self):
+    def test_web_search_fallback_default(self, monkeypatch):
         """测试：默认使用 DuckDuckGo"""
+        # 显式启用兜底并清掉引擎覆盖，避免命中 ENABLE_WEB_FALLBACK=false 早退或未配置 mock 分支
+        monkeypatch.setenv("ENABLE_WEB_FALLBACK", "true")
+        monkeypatch.delenv("WEB_FALLBACK_ENGINE", raising=False)
+        monkeypatch.delenv("WEB_FALLBACK_MOCK", raising=False)
         # Mock DuckDuckGo to avoid network dependency
         with patch('src.retrieval.web_fallback._search_duckduckgo', return_value=_mock_results("test query", 2)):
             results = web_search_fallback("test query", max_results=2)
@@ -124,8 +128,11 @@ class TestWebFallback:
             assert "engine" in result["metadata"]
             assert result["metadata"]["is_web"] is True
 
-    def test_max_results_limit(self):
+    def test_max_results_limit(self, monkeypatch):
         """测试：最大结果数限制"""
+        monkeypatch.setenv("ENABLE_WEB_FALLBACK", "true")
+        monkeypatch.delenv("WEB_FALLBACK_ENGINE", raising=False)
+        monkeypatch.delenv("WEB_FALLBACK_MOCK", raising=False)
         # Mock to avoid network dependency
         for max_results in [1, 3, 5]:
             with patch('src.retrieval.web_fallback._search_duckduckgo', return_value=_mock_results("test query", max_results)):
@@ -145,16 +152,22 @@ class TestWebFallback:
         # 纯空白同样应被视为空查询
         assert web_search_fallback("   ", max_results=2) == []
 
-    def test_chinese_query(self):
+    def test_chinese_query(self, monkeypatch):
         """测试：中文查询"""
+        monkeypatch.setenv("ENABLE_WEB_FALLBACK", "true")
+        monkeypatch.delenv("WEB_FALLBACK_ENGINE", raising=False)
+        monkeypatch.delenv("WEB_FALLBACK_MOCK", raising=False)
         # Mock to avoid network dependency
         with patch('src.retrieval.web_fallback._search_duckduckgo', return_value=_mock_results("什么是向量数据库", 2)):
             results = web_search_fallback("什么是向量数据库", max_results=2)
             assert isinstance(results, list)
             assert len(results) == 2
 
-    def test_long_query(self):
+    def test_long_query(self, monkeypatch):
         """测试：长查询"""
+        monkeypatch.setenv("ENABLE_WEB_FALLBACK", "true")
+        monkeypatch.delenv("WEB_FALLBACK_ENGINE", raising=False)
+        monkeypatch.delenv("WEB_FALLBACK_MOCK", raising=False)
         long_query = "这是一个非常长的查询 " * 20
         # Mock to avoid network dependency
         with patch('src.retrieval.web_fallback._search_duckduckgo', return_value=_mock_results(long_query, 2)):

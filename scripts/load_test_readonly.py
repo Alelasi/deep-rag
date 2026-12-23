@@ -90,8 +90,11 @@ def http_call(
     except urllib.error.HTTPError as exc:
         try:
             exc.read()
-        except Exception:
-            pass
+        except (OSError, ValueError) as read_exc:
+            print(
+                f"[load_test_readonly] drain HTTPError body failed: {read_exc}",
+                file=sys.stderr,
+            )
         return exc.code, time.perf_counter() - started, f"HTTP {exc.code}"
     except Exception as exc:
         return 0, time.perf_counter() - started, f"{type(exc).__name__}: {exc}"

@@ -364,8 +364,8 @@ def get_feedback_stats() -> dict:
         return {"total": 0, "up": 0, "down": 0, "satisfaction_rate": 0}
 
     total = len(logs)
-    up = sum(1 for l in logs if l.get("rating") == "up")
-    down = sum(1 for l in logs if l.get("rating") == "down")
+    up = sum(1 for item in logs if item.get("rating") == "up")
+    down = sum(1 for item in logs if item.get("rating") == "down")
     rate = round(up / total * 100, 1) if total > 0 else 0
 
     return {

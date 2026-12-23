@@ -42,7 +42,14 @@ def _agent_browser_available() -> bool:
 
 def _run_verify(extra_args: list[str]) -> subprocess.CompletedProcess:
     cmd = [sys.executable, str(VERIFY_SCRIPT), *extra_args]
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    return subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=300,
+    )
 
 
 @pytest.mark.skipif(not _agent_browser_available(), reason="agent-browser 未安装")

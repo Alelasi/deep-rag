@@ -110,7 +110,7 @@ class ErrorBook:
             # 现：布尔位取 False（指标口径 fail-closed，不给缺失项记"通过"），
             # 同时**并记 confidence**，让下游能把"跑失败"与"没跑成"分开。
             "fact_check_passed": bool(state.get("fact_check_passed", False)),
-            "fact_check_confidence": state.get("fact_check_confidence", None),
+            "fact_check_confidence": state.get("fact_check_confidence"),
         }
 
         rec_id = hashlib.md5(
@@ -179,8 +179,8 @@ class ErrorBook:
         # 2026-09-21 修复：默认值原为 True，与同文件 L102 的 False 相反。
         # 现统一：只在**确实校验过且未通过**时才归类失败；
         # 「没校验成」（confidence<=0）归入 unknown，不冒充"通过"也不冒充"失败"。
-        _fc_conf = state.get("fact_check_confidence", None)
-        _fc_passed = state.get("fact_check_passed", None)
+        _fc_conf = state.get("fact_check_confidence")
+        _fc_passed = state.get("fact_check_passed")
         # 两种"不知道"都归 unknown，**不猜 True 也不猜 False**：
         #   · 没校验成（confidence <= 0）
         #   · 字段缺失（None）—— 用 None 而非布尔兜底，避免与 L102 的 False 打架

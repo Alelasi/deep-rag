@@ -100,7 +100,7 @@ if __name__ == "__main__":
         models = resp.json()["data"]
         print(f"\n可用模型数量: {len(models)}")
         print()
-    except:
+    except Exception:
         print("无法获取模型列表，继续测试...")
     
     # 让用户选择要测试的模型

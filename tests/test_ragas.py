@@ -1,6 +1,9 @@
 """RAGAS评测测试 — 验证评测系统"""
 import sys
 from pathlib import Path
+
+import pytest
+
 PROJECT_ROOT = str(Path(__file__).parent.parent)
 sys.path.insert(0, PROJECT_ROOT)
 
@@ -136,13 +139,17 @@ def test_ragas_batch_evaluation():
     return result
 
 
+@pytest.mark.L3
 def test_ragas_with_real_pipeline():
-    """测试与真实Pipeline集成"""
+    """测试与真实Pipeline集成（需要本机 Qdrant 服务与 general_kb 集合）"""
     print("=== 测试3: 与真实Pipeline集成 ===")
 
     # 直接用现役库，不再现建：演示库 general_kb 已有 7000+ 块
-    indexer = QdrantIndexer("general_kb")
-    count = indexer.retriever.count()
+    try:
+        indexer = QdrantIndexer("general_kb")
+        count = indexer.retriever.count()
+    except Exception as exc:
+        pytest.skip(f"Qdrant 服务未启动或不可达，跳过集成用例: {exc}")
     print(f"  现役库块数 {count}")
     assert count > 0, "general_kb 为空，先建库"
 
@@ -243,5 +250,4 @@ def run_all_tests():
 if __name__ == "__main__":
     run_all_tests()
 
-import pytest
 pytestmark = pytest.mark.L2

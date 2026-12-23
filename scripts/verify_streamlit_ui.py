@@ -182,6 +182,8 @@ def start_qdrant(storage_dir: Path) -> subprocess.Popen:
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
     )
     if not wait_for_port(QDRANT_PORT, timeout=60):
@@ -224,6 +226,8 @@ def start_streamlit(api_key: Optional[str] = None) -> subprocess.Popen:
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
     )
     if not wait_for_port(STREAMLIT_PORT, timeout=90):
