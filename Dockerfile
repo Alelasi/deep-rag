@@ -1,5 +1,5 @@
 # Multi-stage build for smaller image size
-FROM python:3.11-slim as builder
+FROM python:3.11-slim AS builder
 
 # Install build dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -40,6 +40,11 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 
 # Copy application code
 COPY --chown=appuser:appuser . .
+
+# Ensure /app itself and runtime dirs excluded by .dockerignore are writable by appuser
+# (COPY --chown does not change the ownership of the pre-existing WORKDIR /app)
+RUN mkdir -p /app/data/cache /app/logs && \
+    chown appuser:appuser /app /app/data /app/data/cache /app/logs
 
 # Switch to non-root user
 USER appuser
