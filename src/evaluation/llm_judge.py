@@ -337,7 +337,7 @@ def record_feedback(query: str, answer: str, rating: str, mode: str = "enhanced"
         try:
             with open(FEEDBACK_LOG_PATH, "r", encoding="utf-8") as f:
                 logs = json.load(f)
-        except (json.JSONDecodeError, IOError):
+        except (OSError, json.JSONDecodeError):
             logs = []
 
     # 追加新条目
@@ -348,7 +348,7 @@ def record_feedback(query: str, answer: str, rating: str, mode: str = "enhanced"
         with open(FEEDBACK_LOG_PATH, "w", encoding="utf-8") as f:
             json.dump(logs, f, ensure_ascii=False, indent=2)
         log.info(f"[Feedback] 已记录反馈: {rating} for '{query[:30]}...'")
-    except IOError as e:
+    except OSError as e:
         log.warning(f"[Feedback] 写入失败: {e}")
 
 
@@ -360,7 +360,7 @@ def get_feedback_stats() -> dict:
     try:
         with open(FEEDBACK_LOG_PATH, "r", encoding="utf-8") as f:
             logs = json.load(f)
-    except (json.JSONDecodeError, IOError):
+    except (OSError, json.JSONDecodeError):
         return {"total": 0, "up": 0, "down": 0, "satisfaction_rate": 0}
 
     total = len(logs)

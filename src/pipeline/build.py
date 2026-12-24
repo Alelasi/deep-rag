@@ -496,7 +496,7 @@ def node_grade_docs(state: RAGState) -> dict:
     need_review = check_confidence(graded)
     if need_review:
         log.warning(
-            f"Low confidence detected (max_score < 0.5), triggering human review"
+            "Low confidence detected (max_score < 0.5), triggering human review"
         )
 
     # 决定下一步

@@ -262,6 +262,9 @@ def _make_citation(doc: Any, index: int, method: str, claim: str = "") -> "Citat
     rrf_score = _opt_float(read_meta(doc, "rrf_score", None))
     if rrf_score is not None:
         cite["rrf_score"] = rrf_score
+    rerank_score = _opt_float(read_meta(doc, "rerank_score", None))
+    if rerank_score is not None:
+        cite["rerank_score"] = rerank_score
     heading = str(
         read_meta(doc, "heading_path", "") or read_meta(doc, "section", "") or ""
     ).strip()

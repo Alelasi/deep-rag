@@ -186,6 +186,12 @@ class RuntimeFailoverLLM:
         logger.warning(
             f"[Failover] {prev_name} 失败: {str(exc)[:120]}，" f"已降级到 → {name}"
         )
+        try:
+            from src.observability.diagnostics import record_failover_event
+
+            record_failover_event(prev_name, name, str(exc)[:100])
+        except Exception:
+            pass
         return True
 
     def _mark_ok(self, name: str) -> None:

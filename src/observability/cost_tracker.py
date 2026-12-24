@@ -560,7 +560,7 @@ class CostTracker:
 
         if summary["budget"]:
             budget = summary["budget"]
-            print(f"\n预算:")
+            print("\n预算:")
             print(f"  限额: ${budget['limit_usd']:.2f}")
             print(
                 f"  已用: ${budget['used_usd']:.6f} ({budget['usage_rate']*100:.1f}%)"
@@ -568,7 +568,7 @@ class CostTracker:
             print(f"  剩余: ${budget['remaining_usd']:.6f}")
 
         if summary["by_model"]:
-            print(f"\n按模型统计:")
+            print("\n按模型统计:")
             for model, stats in summary["by_model"].items():
                 print(f"  {model}:")
                 print(f"    调用: {stats['calls']}次")

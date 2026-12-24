@@ -653,6 +653,7 @@ function renderCitations(cites) {
     if (typeof c.vector_score === "number") badges.push(`<span class="cite-badge">vec ${c.vector_score.toFixed(3)}</span>`);
     if (typeof c.bm25_score === "number") badges.push(`<span class="cite-badge">BM25 ${c.bm25_score.toFixed(2)}</span>`);
     if (typeof c.rrf_score === "number") badges.push(`<span class="cite-badge">RRF ${c.rrf_score.toFixed(4)}</span>`);
+    if (typeof c.rerank_score === "number") badges.push(`<span class="cite-badge">重排 ${c.rerank_score.toFixed(3)}</span>`);
     if (typeof c.match_score === "number" && c.match_score > 0) badges.push(`<span class="cite-badge">匹配 ${Math.round(c.match_score * 100)}%</span>`);
     if (c.source_collapsed_count > 0) badges.push(`<span class="cite-badge">同源折叠+${esc(c.source_collapsed_count)}</span>`);
     if (c.bib_penalized) badges.push(`<span class="cite-badge warn">参考文献降权</span>`);
@@ -666,6 +667,138 @@ function renderCitations(cites) {
     </details>`;
   }).join("");
   return `<div class="cites"><div class="cites-title">引用</div>${items}</div>`;
+}
+
+function fmtOptNum(v, digits) {
+  return (typeof v === "number" && Number.isFinite(v)) ? v.toFixed(digits) : "—";
+}
+
+function renderScoreBar(val, maxVal, cls = "") {
+  if (typeof val !== "number" || !Number.isFinite(val) || maxVal <= 0) return "";
+  const pct = Math.max(4, Math.min(100, Math.round((Math.max(0, val) / maxVal) * 100)));
+  return `<span class="diag-bar"><i class="${cls}" style="width:${pct}%"></i></span>`;
+}
+
+function renderDiagnostics(diag) {
+  if (!diag || typeof diag !== "object") return "";
+  const ret = diag.retrieval || {};
+  const g = diag.guardrails || {};
+  const cost = diag.cost || {};
+  const cands = Array.isArray(ret.candidates) ? ret.candidates : [];
+  const failovers = Array.isArray(g.failover_events) ? g.failover_events : [];
+  const paths = Array.isArray(ret.fusion_paths) ? ret.fusion_paths : [];
+  const avoided = Number(g.llm_nodes_avoided || 0);
+  const llmCalls = Number(cost.llm_calls || 0);
+  const totalTok = Number(cost.total_tokens || 0);
+  const inTok = Number(cost.input_tokens || 0);
+  const outTok = Number(cost.output_tokens || 0);
+  const hasAny = cands.length > 0 || g.refuse_triggered || g.skip_rag_reason || failovers.length > 0 || avoided > 0 || totalTok > 0 || llmCalls > 0 || ret.retrieved_count > 0;
+  if (!hasAny) return "";
+
+  const pills = [];
+  if (ret.retrieved_count > 0 || paths.length > 0) {
+    const pLabel = paths.length ? paths.join("+") : "未上报";
+    const pCls = ret.single_path_degraded ? "warn" : (paths.length >= 2 ? "ok" : "");
+    pills.push(`<span class="diag-pill ${pCls}">召回 ${esc(pLabel)}${ret.single_path_degraded ? " (单路退化)" : ""}</span>`);
+  }
+  const rrMode = String(ret.rerank_mode || "off");
+  pills.push(`<span class="diag-pill ${rrMode === "api" || rrMode === "local" ? "ok" : ""}">重排 ${esc(rrMode === "off" ? "关闭" : rrMode)}</span>`);
+  if (avoided > 0) {
+    pills.push(`<span class="diag-pill ok">规则节流 省 ${avoided} 次模型节点</span>`);
+  }
+  if (cost.ttft_ms != null) {
+    pills.push(`<span class="diag-pill">首字 ${(Number(cost.ttft_ms) / 1000).toFixed(2)}s</span>`);
+  }
+  if (totalTok > 0) {
+    const estNote = cost.token_method === "tiktoken" ? "精确" : "估算";
+    pills.push(`<span class="diag-pill">${num(totalTok)} tok (${inTok}/${outTok}·${estNote})</span>`);
+  } else if (llmCalls === 0) {
+    pills.push(`<span class="diag-pill ok">0 Token</span>`);
+  }
+  if (failovers.length > 0) {
+    pills.push(`<span class="diag-pill warn">切换 ${failovers.length} 次 Failover</span>`);
+  }
+  if (g.offline_fallback) {
+    pills.push(`<span class="diag-pill warn">离线摘要兜底</span>`);
+  }
+  if (g.auto_downgraded) {
+    pills.push(`<span class="diag-pill warn">降载至 fast 档</span>`);
+  }
+  if (Number(ret.bib_penalized_count || 0) > 0) {
+    pills.push(`<span class="diag-pill warn">文献降权 ${ret.bib_penalized_count} 块</span>`);
+  }
+  if (Number(ret.source_collapsed_total || 0) > 0) {
+    pills.push(`<span class="diag-pill">同源折叠 ${ret.source_collapsed_total} 块</span>`);
+  }
+
+  const notices = [];
+  if (g.refuse_triggered && g.refuse_reason) {
+    notices.push(`<div class="diag-note bad"><b>拒答护栏：</b>${esc(g.refuse_reason)}</div>`);
+  }
+  if (g.skip_rag_reason) {
+    notices.push(`<div class="diag-note ok"><b>跳过检索：</b>${esc(g.skip_rag_reason)}（直接回答，省掉检索耗时）</div>`);
+  }
+  if (ret.confidence_low && !g.refuse_triggered) {
+    notices.push(`<div class="diag-note warn"><b>低置信度告警：</b>最高相关度 ${fmtOptNum(ret.top_score, 3)} 低于 0.5 阈值，建议人工复核</div>`);
+  }
+  if (g.offline_fallback && g.offline_reason) {
+    notices.push(`<div class="diag-note warn"><b>模型降级：</b>${esc(g.offline_reason)}</div>`);
+  }
+  if (failovers.length > 0) {
+    const fRows = failovers.map((ev) =>
+      `<li>${esc(ev.from || "?")} → ${esc(ev.to || "?")}（${esc(ev.reason || "异常")}）</li>`
+    ).join("");
+    notices.push(`<div class="diag-note warn"><b>Failover 切换轨迹：</b><ul>${fRows}</ul></div>`);
+  }
+
+  let tableHtml = "";
+  if (cands.length > 0) {
+    const maxBm25 = Math.max(0.01, ...cands.map((d) => Math.max(0, Number(d.bm25_score || 0))));
+    const maxVec = Math.max(0.01, ...cands.map((d) => Math.max(0, Number(d.vector_score || 0))));
+    const maxRrf = Math.max(0.0001, ...cands.map((d) => Math.max(0, Number(d.rrf_score || 0))));
+    const maxRr = Math.max(0.01, ...cands.map((d) => Math.max(0, Number(d.rerank_score || 0))));
+    const gradeLabel = (gr) => gr === "relevant" ? "相关" : (gr === "ambiguous" ? "存疑" : (gr === "irrelevant" ? "剔除" : "—"));
+    const rows = cands.map((d, i) => {
+      const tags = [];
+      if (d.bib_penalized) tags.push(`<span class="diag-tag warn">文献-0.08</span>`);
+      if (d.source_collapsed_count > 0) tags.push(`<span class="diag-tag">折叠+${esc(d.source_collapsed_count)}</span>`);
+      const loc = d.file_page ? `p${esc(d.file_page)}` : (d.page != null ? `#${esc(d.page)}` : "");
+      const mp = Array.isArray(d.matched_paths) && d.matched_paths.length ? d.matched_paths.join("+") : "—";
+      const gr = String(d.grade || "");
+      return `<tr>
+        <td class="diag-src" title="${esc(d.source || "")}"><span>${i + 1}. ${esc(d.source || "未知")} ${loc}</span>${tags.join("")}</td>
+        <td><span class="diag-grade ${esc(gr)}">${gradeLabel(gr)}</span></td>
+        <td class="num">${fmtOptNum(d.bm25_score, 2)}${renderScoreBar(d.bm25_score, maxBm25, "bm25")}</td>
+        <td class="num">${fmtOptNum(d.vector_score, 3)}${renderScoreBar(d.vector_score, maxVec, "vec")}</td>
+        <td class="num">${fmtOptNum(d.rrf_score, 4)}${renderScoreBar(d.rrf_score, maxRrf, "rrf")}</td>
+        <td class="num">${fmtOptNum(d.rerank_score, 3)}${renderScoreBar(d.rerank_score, maxRr, "rr")}</td>
+        <td class="mono">${esc(mp)}</td>
+      </tr>`;
+    }).join("");
+    tableHtml = `<div class="diag-table-wrap"><table class="diag-table">
+      <thead><tr><th>候选片段</th><th>判级</th><th>BM25</th><th>Vector</th><th>RRF</th><th>重排</th><th>命中路</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>`;
+  }
+
+  const ruleText = Array.isArray(g.rule_nodes_executed) && g.rule_nodes_executed.length
+    ? `规则直跑：${esc(g.rule_nodes_executed.join(" / "))}`
+    : (g.pipeline_nodes_mode === "llm" ? "管线节点：LLM 模式" : "管线节点：规则模式");
+  const modelMeta = cost.model ? ` · 实际模型 ${esc(cost.model)}` : "";
+  const costMeta = Number(cost.cost_usd || 0) > 0 ? ` · 估算 $${Number(cost.cost_usd).toFixed(5)}` : " · $0（免费/本地/未定价）";
+  const shouldOpen = cands.length > 0 || g.refuse_triggered || failovers.length > 0 || g.offline_fallback;
+
+  return `<details class="diag-panel" ${shouldOpen ? "open" : ""}>
+    <summary class="diag-sum">
+      <span class="diag-title">透明诊断台</span>
+      <span class="diag-pills">${pills.join("")}</span>
+    </summary>
+    <div class="diag-body">
+      ${notices.join("")}
+      ${tableHtml}
+      <div class="diag-foot">${ruleText}${modelMeta}${costMeta}</div>
+    </div>
+  </details>`;
 }
 
 function renderTrace(steps, conflicts) {
@@ -701,7 +834,7 @@ function finishTurn(turn, payload, record = true) {
   const modelTag = payload.model ? ` · ${esc(payload.model)}` : "";
   if (live) live.innerHTML = (payload.elapsed_ms ? `<b>${(payload.elapsed_ms / 1000).toFixed(1)}s</b> · 完成` : "完成") + modelTag;
   body.innerHTML = mdLite(payload.content || payload.answer || "（空答案）");
-  extra.innerHTML = credibilityBanner(payload, cites) + renderCitations(cites) + renderTrace(payload.history, payload.conflicts);
+  extra.innerHTML = credibilityBanner(payload, cites) + renderDiagnostics(payload.diagnostics) + renderCitations(cites) + renderTrace(payload.history, payload.conflicts);
   loadSuggestions();
   if (record) rememberTurn(turn, payload, stages);
   // markdown 重排后高度会变，贴着底部时补一次对齐（含下一帧排版结算）
@@ -756,6 +889,7 @@ function rememberTurn(turn, payload, stages = []) {
       hallucination_score: Number(payload.hallucination_score || 0),
       history: payload.history || [],
       stages: stages || payload.stages || [],
+      diagnostics: payload.diagnostics || {},
       mode: payload.mode || "",
     },
   });

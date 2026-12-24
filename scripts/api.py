@@ -393,6 +393,7 @@ class Citation(BaseModel):
     vector_score: Optional[float] = None
     bm25_score: Optional[float] = None
     rrf_score: Optional[float] = None
+    rerank_score: Optional[float] = None
     heading_path: Optional[str] = None
     file_page: Optional[int] = None
     source_collapsed_count: Optional[int] = None
@@ -417,6 +418,7 @@ class QueryResponse(BaseModel):
     # 两者为真时答案仍会返回，但**绝不能当有据可查的结论展示**。
     no_knowledge: bool = False
     used_mock_web: bool = False
+    diagnostics: Dict[str, Any] = Field(default_factory=dict)
     request_id: str = ""
     warnings: list[str] = []
 
@@ -1545,6 +1547,7 @@ def _to_citations(raw: List[Any]) -> List[Citation]:
                     vector_score=c.get("vector_score"),
                     bm25_score=c.get("bm25_score"),
                     rrf_score=c.get("rrf_score"),
+                    rerank_score=c.get("rerank_score"),
                     heading_path=c.get("heading_path"),
                     file_page=c.get("file_page"),
                     source_collapsed_count=c.get("source_collapsed_count"),
@@ -1676,9 +1679,30 @@ def _answer_payload(
     warnings: List[str],
     elapsed: float,
     stages: Optional[List[Dict[str, Any]]] = None,
+    *,
+    auto_downgraded: bool = False,
+    profile: str = "",
+    top_k: int = 0,
 ) -> Dict[str, Any]:
     """把 pipeline 的最终状态转成与 /query 同构的 answer 事件。"""
     cites = [c.model_dump() for c in _to_citations(state.get("citations", []))]
+    model_label = _active_model_label(prefer_last_used=True)
+    elapsed_ms = int(elapsed * 1000)
+    diagnostics: Dict[str, Any] = {}
+    try:
+        from src.observability.diagnostics import merge_diagnostics
+
+        diagnostics = merge_diagnostics(
+            state.get("diagnostics"),
+            stage_timings=stages,
+            elapsed_ms=elapsed_ms,
+            model_label=model_label,
+            auto_downgraded=auto_downgraded,
+            profile=profile,
+            top_k=top_k,
+        )
+    except Exception:
+        diagnostics = {}
     return {
         "type": "answer",
         "content": state.get("answer", ""),
@@ -1694,10 +1718,11 @@ def _answer_payload(
         "mode": str(state.get("mode") or get_retrieval_mode()),
         "no_knowledge": bool(state.get("no_knowledge")),
         "used_mock_web": bool(state.get("used_mock_web")),
+        "diagnostics": diagnostics,
         "warnings": warnings or [],
         "request_id": uuid.uuid4().hex[:16],
-        "elapsed_ms": int(elapsed * 1000),
-        "model": _active_model_label(prefer_last_used=True),
+        "elapsed_ms": elapsed_ms,
+        "model": model_label,
     }
 
 
@@ -1826,6 +1851,11 @@ def query_endpoint(
         mode=str(result.get("mode") or get_retrieval_mode()),
         no_knowledge=bool(result.get("no_knowledge")),
         used_mock_web=bool(result.get("used_mock_web")),
+        diagnostics=(
+            result.get("diagnostics")
+            if isinstance(result.get("diagnostics"), dict)
+            else {}
+        ),
         request_id=request_id,
         warnings=warnings,
     )
@@ -1915,7 +1945,14 @@ def query_stream(
                 yield sse({"type": "step", "content": step})
 
             payload = _answer_payload(
-                final, question, warnings, time.time() - t0, stages=collected_stages
+                final,
+                question,
+                warnings,
+                time.time() - t0,
+                stages=collected_stages,
+                auto_downgraded=auto_downgraded,
+                profile="fast" if auto_downgraded else (req.profile or "balanced"),
+                top_k=top_k,
             )
             # 先落历史再发收尾事件：客户端收到 done 后立刻断开时，生成器可能被取消，
             # 写在两个 yield 之后的历史就会丢（"为什么没有历史记录"的直接成因之一）。

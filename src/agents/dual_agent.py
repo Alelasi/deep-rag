@@ -724,7 +724,7 @@ def precision_generate(
 
     elif recommendation == "re_search" and re_search_fn:
         # 矛盾 → 重新搜索
-        log.info(f"[Precision] 检测到矛盾，触发重新搜索")
+        log.info("[Precision] 检测到矛盾，触发重新搜索")
         history.append(f"矛盾点: {conflict_points}")
         try:
             new_docs = re_search_fn(question, conflict_points)

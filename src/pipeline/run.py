@@ -97,6 +97,36 @@ def query(
         prior_context: 相关前轮摘要（可空）
         dialog_turns: [{"q","a"}, ...] 若给 prior 为空则自动生成
     """
+    from src.observability.diagnostics import (
+        begin_diag_ctx,
+        build_query_diagnostics,
+        reset_diag_ctx,
+    )
+
+    _diag_tok = begin_diag_ctx()
+    try:
+        return _query_impl(
+            question,
+            collection_name=collection_name,
+            max_retries=max_retries,
+            mode=mode,
+            prior_context=prior_context,
+            dialog_turns=dialog_turns,
+            _build_diag=build_query_diagnostics,
+        )
+    finally:
+        reset_diag_ctx(_diag_tok)
+
+
+def _query_impl(
+    question: str,
+    collection_name: str = "default",
+    max_retries: int = 2,
+    mode: str = None,
+    prior_context: str = "",
+    dialog_turns: list = None,
+    _build_diag=None,
+) -> dict:
     # 多轮一致性：由 turns 生成 prior_context
     if not prior_context and dialog_turns:
         try:
@@ -129,7 +159,10 @@ def query(
 
     is_rt, rt_why = is_realtime_query(question)
     if is_rt:
-        return _query_realtime_web(question, collection_name, route_notes, rt_why)
+        out = _query_realtime_web(question, collection_name, route_notes, rt_why)
+        if _build_diag:
+            out["diagnostics"] = _build_diag(out, skip_reason=rt_why)
+        return out
 
     # v2.8.3: 常识/闲聊跳过RAG；v2.9.1: 不可答题直接拒识
     rag_needed, skip_reason = needs_rag(question)
@@ -141,7 +174,7 @@ def query(
         if str(skip_reason).startswith("不可答"):
             log.info(f"[v2.9.1] 拒识（{skip_reason}）: {question[:50]}")
             _elapsed = _time.time() - _start
-            return {
+            _ref_out = {
                 "question": question,
                 "collection_name": collection_name,
                 "answer": make_refuse_answer(skip_reason),
@@ -163,12 +196,19 @@ def query(
                 "errors": [],
                 "routed_collection": collection_name,
             }
+            if _build_diag:
+                _ref_out["diagnostics"] = _build_diag(
+                    _ref_out,
+                    elapsed_ms=int(_elapsed * 1000),
+                    refuse_reason=str(skip_reason),
+                )
+            return _ref_out
         log.info(f"[v2.8.3] 跳过RAG（{skip_reason}），直接LLM回答: {question[:50]}")
         from src.agents.generator import generate_direct_answer
 
         answer = generate_direct_answer(question)
         _elapsed = _time.time() - _start
-        return {
+        _dir_out = {
             "question": question,
             "collection_name": collection_name,
             "answer": answer,
@@ -189,6 +229,13 @@ def query(
             "errors": [],
             "routed_collection": collection_name,
         }
+        if _build_diag:
+            _dir_out["diagnostics"] = _build_diag(
+                _dir_out,
+                elapsed_ms=int(_elapsed * 1000),
+                skip_reason=str(skip_reason),
+            )
+        return _dir_out
 
     # 如果指定了mode，临时覆盖配置：mode 参数 > 运行时动态 RETRIEVAL_MODE > 兜底 enhanced
     actual_mode = mode or get_retrieval_mode()
@@ -245,7 +292,10 @@ def query(
         if route_notes:
             out["history"] = route_notes + list(out.get("history") or [])
         out = _guard_domain_mismatch(question, out)
-        return _ensure_answer_or_refuse(question, out)
+        out = _ensure_answer_or_refuse(question, out)
+        if _build_diag:
+            out["diagnostics"] = _build_diag(out)
+        return out
 
     # === 原有Pipeline模式 ===
     # 默认路径：LangGraph 九节点状态机（分析 → 检索 → 评分 → CRAG 纠错 → 生成 → 校验）。
@@ -315,6 +365,8 @@ def query(
     # 放在这里而不是图内部，是为了让所有模式（含 ReAct / Function Calling）共用同一套出口。
     out = _guard_domain_mismatch(question, out)
     out = _ensure_answer_or_refuse(question, out)
+    if _build_diag:
+        out["diagnostics"] = _build_diag(out)
     _maybe_record_error(question, out)
     return out
 
@@ -363,6 +415,50 @@ def stream_query(
 
     _stage("START")
     _t_start = _t.time()
+    from src.observability.diagnostics import (
+        begin_diag_ctx,
+        build_query_diagnostics,
+        reset_diag_ctx,
+    )
+
+    _diag_tok = begin_diag_ctx()
+    try:
+        yield from _stream_query_body(
+            question,
+            collection_name=collection_name,
+            max_retries=max_retries,
+            mode=mode,
+            prior_context=prior_context,
+            dialog_turns=dialog_turns,
+            top_k=top_k,
+            run_checks=run_checks,
+            allow_web=allow_web,
+            profile=profile,
+            _t=_t,
+            _t_start=_t_start,
+            _stage=_stage,
+            _build_diag=build_query_diagnostics,
+        )
+    finally:
+        reset_diag_ctx(_diag_tok)
+
+
+def _stream_query_body(
+    question: str,
+    collection_name: str = "default",
+    max_retries: int = 2,
+    mode: str = None,
+    prior_context: str = "",
+    dialog_turns: list = None,
+    top_k: int = 8,
+    run_checks: bool = True,
+    allow_web: bool = True,
+    profile: str = "",
+    _t=None,
+    _t_start: float = 0.0,
+    _stage=None,
+    _build_diag=None,
+):
     from src.agents.conflict_resolver import (
         resolve_conflicts_offline as resolve_conflicts,
     )
@@ -396,6 +492,12 @@ def stream_query(
     is_rt, rt_why = is_realtime_query(question)
     if is_rt:
         out = _query_realtime_web(question, collection_name, [], rt_why)
+        if _build_diag:
+            out["diagnostics"] = _build_diag(
+                out,
+                elapsed_ms=int((_t.time() - _t_start) * 1000),
+                skip_reason=rt_why,
+            )
         ans = out.get("answer") or ""
         if ans:
             yield {"type": "token", "content": ans}
@@ -413,28 +515,35 @@ def stream_query(
             ans = make_refuse_answer(skip_reason)
             yield {"type": "token", "content": ans}
             _elapsed = _time.time() - _start
+            _ref_state = {
+                "question": question,
+                "collection_name": collection_name,
+                "answer": ans,
+                "citations": [],
+                "retrieved_docs": [],
+                "graded_docs": [],
+                "relevant_count": 0,
+                "no_knowledge": True,
+                "history": [f"[v2.9.1] {skip_reason}，拒识 ({_elapsed:.1f}s)"],
+                "current_step": "done",
+                "hallucination_score": 0.0,
+                "fact_check_passed": True,
+                "unsupported_claims": [],
+                "conflicts": [],
+                "web_results": [],
+                "retry_count": 0,
+                "need_human_review": False,
+                "errors": [],
+            }
+            if _build_diag:
+                _ref_state["diagnostics"] = _build_diag(
+                    _ref_state,
+                    elapsed_ms=int(_elapsed * 1000),
+                    refuse_reason=str(skip_reason),
+                )
             yield {
                 "type": "metadata",
-                "state": {
-                    "question": question,
-                    "collection_name": collection_name,
-                    "answer": ans,
-                    "citations": [],
-                    "retrieved_docs": [],
-                    "graded_docs": [],
-                    "relevant_count": 0,
-                    "no_knowledge": True,
-                    "history": [f"[v2.9.1] {skip_reason}，拒识 ({_elapsed:.1f}s)"],
-                    "current_step": "done",
-                    "hallucination_score": 0.0,
-                    "fact_check_passed": True,
-                    "unsupported_claims": [],
-                    "conflicts": [],
-                    "web_results": [],
-                    "retry_count": 0,
-                    "need_human_review": False,
-                    "errors": [],
-                },
+                "state": _ref_state,
             }
             return
         log.info(
@@ -445,29 +554,34 @@ def stream_query(
             answer_parts.append(token)
             yield {"type": "token", "content": token}
         _elapsed = _time.time() - _start
+        _dir_state = {
+            "question": question,
+            "collection_name": collection_name,
+            "answer": "".join(answer_parts),
+            "citations": [],
+            "retrieved_docs": [],
+            "graded_docs": [],
+            "relevant_count": 0,
+            "history": [f"[v2.8.3] {skip_reason}，跳过RAG直接回答 ({_elapsed:.1f}s)"],
+            "current_step": "done",
+            "hallucination_score": 1.0,
+            "fact_check_passed": True,
+            "unsupported_claims": [],
+            "conflicts": [],
+            "web_results": [],
+            "retry_count": 0,
+            "need_human_review": False,
+            "errors": [],
+        }
+        if _build_diag:
+            _dir_state["diagnostics"] = _build_diag(
+                _dir_state,
+                elapsed_ms=int(_elapsed * 1000),
+                skip_reason=str(skip_reason),
+            )
         yield {
             "type": "metadata",
-            "state": {
-                "question": question,
-                "collection_name": collection_name,
-                "answer": "".join(answer_parts),
-                "citations": [],
-                "retrieved_docs": [],
-                "graded_docs": [],
-                "relevant_count": 0,
-                "history": [
-                    f"[v2.8.3] {skip_reason}，跳过RAG直接回答 ({_elapsed:.1f}s)"
-                ],
-                "current_step": "done",
-                "hallucination_score": 1.0,
-                "fact_check_passed": True,
-                "unsupported_claims": [],
-                "conflicts": [],
-                "web_results": [],
-                "retry_count": 0,
-                "need_human_review": False,
-                "errors": [],
-            },
+            "state": _dir_state,
         }
         return
 
@@ -605,6 +719,12 @@ def stream_query(
 
     answer = "".join(answer_parts)
     if not answer.strip():
+        try:
+            from src.observability.diagnostics import record_offline_fallback
+
+            record_offline_fallback(_stream_err or "empty_stream_answer")
+        except Exception:
+            pass
         from src.agents.generator import generate_answer_offline
 
         offline_res = generate_answer_offline(question, source_docs)
@@ -702,6 +822,14 @@ def stream_query(
         "agent_reason": "",
         "retrieval_round": 0,
     }
+    if _build_diag:
+        final_state["diagnostics"] = _build_diag(
+            final_state,
+            elapsed_ms=int((_t.time() - _t_start) * 1000),
+            profile=profile,
+            top_k=int(top_k),
+            run_checks=bool(run_checks),
+        )
 
     _maybe_record_error(question, final_state)
     yield {"type": "metadata", "state": final_state}

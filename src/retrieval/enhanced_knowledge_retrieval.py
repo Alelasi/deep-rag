@@ -520,7 +520,7 @@ class EnhancedKnowledgeRetrieval:
             )
 
             if need_fallback:
-                logger.info(f"[Web Fallback] Triggered (low confidence)")
+                logger.info("[Web Fallback] Triggered (low confidence)")
                 web_results = self._web_fallback(query)
                 result["results"].extend(web_results)
                 result["used_web_fallback"] = True

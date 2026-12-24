@@ -388,7 +388,7 @@ class RAGASEvaluator:
         else:
             # 单个查询结果
             logger.info(f"\n问题: {metrics['question']}")
-            logger.info(f"\n指标:")
+            logger.info("\n指标:")
             logger.info(
                 f"  • Answer Relevancy (答案相关性):    {metrics['answer_relevancy']:.3f}"
             )

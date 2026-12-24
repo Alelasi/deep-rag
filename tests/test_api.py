@@ -270,8 +270,18 @@ def test_frontend_assets_contract():
             "for (const tok of ['vec 0.875','BM25 3.20','RRF 0.0156','第 4 页','同源折叠+2','参考文献降权','认知功能']) {"
             "  if (!cHtml.includes(tok)) throw new Error('missing citation badge ' + tok + ': ' + cHtml);"
             "}"
-            "if (!code.includes('stage running') || !code.includes('setProgressStage(turn, 32, 72')) throw new Error('progress stage contract missing');"
+            "if (!code.includes('stage running') || !code.includes('setProgressStage(turn, 32, 72')) throw Error('progress stage contract missing');"
             "if (!code.includes('6 * 3600 * 1000')) throw new Error('session refresh interval missing');"
+            "const dHtml = sb.renderDiagnostics({"
+            "  retrieval:{mode:'enhanced',fusion_paths:['bm25','vector'],single_path_degraded:false,rerank_mode:'api',retrieved_count:2,relevant_count:1,bib_penalized_count:1,source_collapsed_total:2,top_score:0.85,confidence_low:false,"
+            "    candidates:[{source:'a.md',page:1,file_page:3,grade:'relevant',relevance_score:0.85,bm25_score:3.1,vector_score:0.82,rrf_score:0.016,rerank_score:0.91,matched_paths:['bm25','vector'],bib_penalized:true,source_collapsed_count:2}]},"
+            "  guardrails:{pipeline_nodes_mode:'offline_rules',rule_nodes_executed:['analyze_query','grade_documents'],llm_nodes_avoided:2,refuse_triggered:false,offline_fallback:true,offline_reason:'timeout',failover_events:[{from:'cerebras/q',to:'zhipu/glm-4-flash',reason:'429'}]},"
+            "  cost:{llm_calls:1,input_tokens:120,output_tokens:45,total_tokens:165,cost_usd:0.0,token_method:'approx_1.3_per_char',ttft_ms:650,model:'zhipu/glm-4-flash'}"
+            "});"
+            "for (const tok of ['透明诊断台','bm25+vector','重排 api','规则节流 省 2 次模型节点','首字 0.65s','165 tok','切换 1 次 Failover','离线摘要兜底','文献-0.08','折叠+2','0.910']) {"
+            "  if (!dHtml.includes(tok)) throw new Error('missing diag token ' + tok + ': ' + dHtml);"
+            "}"
+            "if (dHtml.includes('<script>')) throw new Error('unexpected script tag');"
         )
         run_js = subprocess.run(
             [node, "-e", script],

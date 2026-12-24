@@ -468,7 +468,7 @@ def node_react_kb_stats(state: RAGState) -> dict:
     return {
         "retrieved_docs": existing + docs,
         "used_tools": used + ["kb_stats"],
-        "history": state.get("history", []) + [f"[ReAct] kb_stats: 查询知识库统计"],
+        "history": state.get("history", []) + ["[ReAct] kb_stats: 查询知识库统计"],
     }
 
 

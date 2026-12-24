@@ -279,7 +279,7 @@ class IntentClassifier:
                 content = message.get("reasoning_content", "")
 
             if not content or content.strip() == "":
-                raise Exception(f"LLM返回空内容")
+                raise Exception("LLM返回空内容")
 
             # 解析 JSON
             # 提取 JSON 部分（可能被包裹在其他文本中）
@@ -349,7 +349,7 @@ class IntentClassifier:
         has_realtime = len(realtime_matches) > 0
 
         if has_kb and has_realtime:
-            return IntentL1.MIXED_QUERY, 0.9, f"同时包含KB和实时关键词"
+            return IntentL1.MIXED_QUERY, 0.9, "同时包含KB和实时关键词"
 
         # 检查实时查询（优先级高于知识查询）
         if has_realtime:

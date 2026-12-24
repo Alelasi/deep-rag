@@ -431,16 +431,28 @@ def generate_answer(
 
     try:
         answer = _invoke_llm()
+        _prov = getattr(llm, "current_provider", "") or ""
         try:
             from src.llm.auto_selector import set_last_used_model
 
-            _prov = getattr(llm, "current_provider", "") or ""
             if _prov:
                 set_last_used_model(_prov)
         except Exception as _stat_exc:
             logger.debug("[Generator] 同步回写活跃模型失败: %s", _stat_exc)
+        try:
+            from src.observability.diagnostics import record_llm_usage
+
+            record_llm_usage(system_content + "\n" + prompt, answer, _prov)
+        except Exception:
+            pass
     except Exception as e:
         logger.error(f"[Generator] LLM 调用失败，触发离线降级: {e}")
+        try:
+            from src.observability.diagnostics import record_offline_fallback
+
+            record_offline_fallback(f"{type(e).__name__}: {e}")
+        except Exception:
+            pass
         fallback = generate_answer_offline(question, relevant_docs)
         fallback["reason"] = f"llm_unavailable: {type(e).__name__}: {e}"
         fallback["error"] = True
@@ -571,9 +583,9 @@ def generate_answer_offline(question: str, relevant_docs: list[GradedDocument]) 
     # 构造回答（引用清单用 [n] 编号，与在线路径的标记语义一致）
     if key_sentences:
         answer_parts = [
-            f"根据知识库资料：\n",
+            "根据知识库资料：\n",
             "\n".join(key_sentences[:5]),
-            f"\n\n引用来源：",
+            "\n\n引用来源：",
         ]
         for i, doc in enumerate(sorted_docs, 1):
             answer_parts.append(
@@ -616,6 +628,12 @@ def generate_answer_stream(
     except TypeError:
         llm = get_llm(temperature=get_temperature("generation"))
     if llm is None:
+        try:
+            from src.observability.diagnostics import record_offline_fallback
+
+            record_offline_fallback("no_llm_configured")
+        except Exception:
+            pass
         result = generate_answer_offline(question, relevant_docs)
         yield result["answer"]
         return
@@ -667,7 +685,10 @@ def generate_answer_stream(
     ]
 
     yielded_chars = 0
+    out_parts: list[str] = []
     reasoning_parts: list[str] = []
+    _used_prov = ""
+    _stream_err_note = ""
     import time as _gen_time
 
     _gen_t0 = _gen_time.perf_counter()
@@ -678,23 +699,31 @@ def generate_answer_stream(
             if part:
                 if not _ttft_recorded:
                     _ttft_recorded = True
+                    _ttft_s = _gen_time.perf_counter() - _gen_t0
+                    _used_prov = getattr(llm, "current_provider", "") or ""
                     try:
                         from src.llm.auto_selector import (
                             record_latency,
                             set_last_used_model,
                         )
 
-                        _prov = getattr(llm, "current_provider", "") or ""
-                        if _prov:
-                            record_latency(_prov, _gen_time.perf_counter() - _gen_t0)
+                        if _used_prov:
+                            record_latency(_used_prov, _ttft_s)
                             set_last_used_model(
-                                _prov, question_type=question_type, profile=profile
+                                _used_prov, question_type=question_type, profile=profile
                             )
                     except Exception as _stat_exc:
                         logger.debug(
                             "[Generator] 记录 TTFT/活跃模型失败: %s", _stat_exc
                         )
+                    try:
+                        from src.observability.diagnostics import record_ttft
+
+                        record_ttft(_ttft_s * 1000.0, _used_prov)
+                    except Exception:
+                        pass
                 yielded_chars += len(part)
+                out_parts.append(part)
                 yield part
             else:
                 rc = (getattr(chunk, "additional_kwargs", None) or {}).get(
@@ -703,6 +732,16 @@ def generate_answer_stream(
                 if rc:
                     reasoning_parts.append(str(rc))
         if yielded_chars > 0:
+            try:
+                from src.observability.diagnostics import record_llm_usage
+
+                record_llm_usage(
+                    system_content + "\n" + prompt,
+                    "".join(out_parts),
+                    _used_prov or (getattr(llm, "current_provider", "") or ""),
+                )
+            except Exception:
+                pass
             return
         # 流式正常结束但未产出任何正文：先尝试从 reasoning_content 捞末尾结论，再回退非流式与离线摘要
         if reasoning_parts:
@@ -711,14 +750,32 @@ def generate_answer_stream(
             ]
             if tail:
                 ans = "\n".join(tail[-3:])
+                try:
+                    from src.observability.diagnostics import record_llm_usage
+
+                    record_llm_usage(
+                        system_content + "\n" + prompt,
+                        ans,
+                        getattr(llm, "current_provider", "") or "",
+                    )
+                except Exception:
+                    pass
                 yield ans
                 return
+        _stream_err_note = "empty_stream_response"
         logger.warning("[Generator] 流式响应无正文输出，尝试非流式与离线兜底")
     except Exception as e:
+        _stream_err_note = f"{type(e).__name__}: {e}"
         # 流式异常时不再原地用同一卡死后端再发一次阻塞 invoke（避免双重超时 35s+23s）。
         # 若是可故障转移错误且存在下一槽位，交由上层或直接回退离线摘要。
         logger.error(f"[Generator] 流式生成失败，跳过同模型非流式二次调用: {e}")
 
+    try:
+        from src.observability.diagnostics import record_offline_fallback
+
+        record_offline_fallback(_stream_err_note or "stream_fallback_offline")
+    except Exception:
+        pass
     offline = generate_answer_offline(question, relevant_docs)
     yield offline["answer"]
 
@@ -787,24 +844,47 @@ def generate_direct_answer_stream(question: str) -> Generator[str, None, None]:
     ]
 
     yielded_chars = 0
+    out_parts: list[str] = []
     _recorded_direct = False
+    _used_prov = ""
+    import time as _direct_time
+
+    _dir_t0 = _direct_time.perf_counter()
     try:
         for chunk in llm.stream(messages):
             part = getattr(chunk, "content", None) or ""
             if part:
                 if not _recorded_direct:
                     _recorded_direct = True
+                    _ttft_ms = (_direct_time.perf_counter() - _dir_t0) * 1000.0
+                    _used_prov = getattr(llm, "current_provider", "") or ""
                     try:
                         from src.llm.auto_selector import set_last_used_model
 
-                        _prov = getattr(llm, "current_provider", "") or ""
-                        if _prov:
-                            set_last_used_model(_prov, question_type="chitchat")
+                        if _used_prov:
+                            set_last_used_model(_used_prov, question_type="chitchat")
                     except Exception as _stat_exc:
                         logger.debug("[Generator] 直答回写活跃模型失败: %s", _stat_exc)
+                    try:
+                        from src.observability.diagnostics import record_ttft
+
+                        record_ttft(_ttft_ms, _used_prov)
+                    except Exception:
+                        pass
                 yielded_chars += len(part)
+                out_parts.append(part)
                 yield part
         if yielded_chars > 0:
+            try:
+                from src.observability.diagnostics import record_llm_usage
+
+                record_llm_usage(
+                    _DIRECT_PROMPT + "\n" + question,
+                    "".join(out_parts),
+                    _used_prov or (getattr(llm, "current_provider", "") or ""),
+                )
+            except Exception:
+                pass
             return
     except Exception as e:
         logger.error(f"[Generator] 流式生成失败，回退非流式: {e}")

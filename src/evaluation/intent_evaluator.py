@@ -140,7 +140,7 @@ class IntentEvaluator:
         logger.info("意图识别评测报告")
         logger.info("=" * 80)
 
-        logger.info(f"\n📊 总体指标")
+        logger.info("\n📊 总体指标")
         logger.info(f"  - 总数: {results['total']}")
         logger.info(
             f"  - 一级意图准确率: {results['l1_accuracy']:.2%} ({results['l1_correct']}/{results['total']})"
@@ -156,7 +156,7 @@ class IntentEvaluator:
         target = 0.90
         logger.info(f"\n🎯 参考目标: ≥{target:.0%}")
         if results["l1_accuracy"] >= target:
-            logger.info(f"  ✅ 一级意图准确率达标")
+            logger.info("  ✅ 一级意图准确率达标")
         else:
             logger.error(
                 f"  ❌ 一级意图准确率未达标（差距: {target - results['l1_accuracy']:.2%}）"

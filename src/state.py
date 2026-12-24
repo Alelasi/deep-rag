@@ -42,6 +42,7 @@ class Citation(TypedDict, total=False):
     vector_score: float  # 向量相似度得分
     bm25_score: float  # BM25 词面得分
     rrf_score: float  # RRF 融合得分
+    rerank_score: float  # 重排得分（启用 reranker 时写入）
     heading_path: str  # 章节路径（如 "八个认知功能 > 判断功能"）
     file_page: int  # 物理页码
     source_collapsed_count: int  # 同源折叠的额外片段数

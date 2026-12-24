@@ -11,9 +11,16 @@
 都会让整个 src.observability 包导入失败，进而拖垮主链路。
 """
 
-from .cost_tracker import PRICING, BudgetExceededError, CostTracker, TokenUsage
+from .cost_tracker import (
+    PRICING,
+    BudgetExceededError,
+    CostTracker,
+    TokenUsage,
+)
 from .cost_tracker import cost_tracker as cost_tracker_instance
-from .cost_tracker import track_cost
+from .cost_tracker import (
+    track_cost,
+)
 from .pii import (
     PIIMatch,
     PIIRedactingFilter,
