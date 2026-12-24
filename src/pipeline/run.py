@@ -410,8 +410,8 @@ def stream_query(
             with open("logs/stage_trace.log", "a", encoding="utf-8") as _f:
                 _f.write(f"{_t.strftime('%H:%M:%S')} {m}\n")
                 _f.flush()
-        except Exception:
-            pass
+        except Exception as _stage_exc:
+            log.debug("[Stream] 写入 stage_trace.log 失败: %s", _stage_exc)
 
     _stage("START")
     _t_start = _t.time()
@@ -723,8 +723,8 @@ def _stream_query_body(
             from src.observability.diagnostics import record_offline_fallback
 
             record_offline_fallback(_stream_err or "empty_stream_answer")
-        except Exception:
-            pass
+        except Exception as _diag_exc:
+            log.debug("[Stream] 记录离线降级诊断失败: %s", _diag_exc)
         from src.agents.generator import generate_answer_offline
 
         offline_res = generate_answer_offline(question, source_docs)

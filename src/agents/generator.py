@@ -443,16 +443,16 @@ def generate_answer(
             from src.observability.diagnostics import record_llm_usage
 
             record_llm_usage(system_content + "\n" + prompt, answer, _prov)
-        except Exception:
-            pass
+        except Exception as _diag_exc:
+            logger.debug("[Generator] 记录 LLM 用量失败: %s", _diag_exc)
     except Exception as e:
         logger.error(f"[Generator] LLM 调用失败，触发离线降级: {e}")
         try:
             from src.observability.diagnostics import record_offline_fallback
 
             record_offline_fallback(f"{type(e).__name__}: {e}")
-        except Exception:
-            pass
+        except Exception as _diag_exc:
+            logger.debug("[Generator] 记录离线降级失败: %s", _diag_exc)
         fallback = generate_answer_offline(question, relevant_docs)
         fallback["reason"] = f"llm_unavailable: {type(e).__name__}: {e}"
         fallback["error"] = True
@@ -632,8 +632,8 @@ def generate_answer_stream(
             from src.observability.diagnostics import record_offline_fallback
 
             record_offline_fallback("no_llm_configured")
-        except Exception:
-            pass
+        except Exception as _diag_exc:
+            logger.debug("[Generator] 记录离线降级失败: %s", _diag_exc)
         result = generate_answer_offline(question, relevant_docs)
         yield result["answer"]
         return
@@ -720,8 +720,8 @@ def generate_answer_stream(
                         from src.observability.diagnostics import record_ttft
 
                         record_ttft(_ttft_s * 1000.0, _used_prov)
-                    except Exception:
-                        pass
+                    except Exception as _diag_exc:
+                        logger.debug("[Generator] 记录 TTFT 失败: %s", _diag_exc)
                 yielded_chars += len(part)
                 out_parts.append(part)
                 yield part
@@ -740,8 +740,8 @@ def generate_answer_stream(
                     "".join(out_parts),
                     _used_prov or (getattr(llm, "current_provider", "") or ""),
                 )
-            except Exception:
-                pass
+            except Exception as _diag_exc:
+                logger.debug("[Generator] 记录流式 LLM 用量失败: %s", _diag_exc)
             return
         # 流式正常结束但未产出任何正文：先尝试从 reasoning_content 捞末尾结论，再回退非流式与离线摘要
         if reasoning_parts:
@@ -758,8 +758,8 @@ def generate_answer_stream(
                         ans,
                         getattr(llm, "current_provider", "") or "",
                     )
-                except Exception:
-                    pass
+                except Exception as _diag_exc:
+                    logger.debug("[Generator] 记录推理回退用量失败: %s", _diag_exc)
                 yield ans
                 return
         _stream_err_note = "empty_stream_response"
@@ -774,8 +774,8 @@ def generate_answer_stream(
         from src.observability.diagnostics import record_offline_fallback
 
         record_offline_fallback(_stream_err_note or "stream_fallback_offline")
-    except Exception:
-        pass
+    except Exception as _diag_exc:
+        logger.debug("[Generator] 记录流式离线降级失败: %s", _diag_exc)
     offline = generate_answer_offline(question, relevant_docs)
     yield offline["answer"]
 
@@ -869,8 +869,8 @@ def generate_direct_answer_stream(question: str) -> Generator[str, None, None]:
                         from src.observability.diagnostics import record_ttft
 
                         record_ttft(_ttft_ms, _used_prov)
-                    except Exception:
-                        pass
+                    except Exception as _diag_exc:
+                        logger.debug("[Generator] 记录直答 TTFT 失败: %s", _diag_exc)
                 yielded_chars += len(part)
                 out_parts.append(part)
                 yield part
@@ -883,8 +883,8 @@ def generate_direct_answer_stream(question: str) -> Generator[str, None, None]:
                     "".join(out_parts),
                     _used_prov or (getattr(llm, "current_provider", "") or ""),
                 )
-            except Exception:
-                pass
+            except Exception as _diag_exc:
+                logger.debug("[Generator] 记录直答 LLM 用量失败: %s", _diag_exc)
             return
     except Exception as e:
         logger.error(f"[Generator] 流式生成失败，回退非流式: {e}")

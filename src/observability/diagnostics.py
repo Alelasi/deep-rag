@@ -51,8 +51,8 @@ def reset_diag_ctx(token: contextvars.Token) -> None:
     """查询结束时还原 ContextVar，避免跨请求串味。"""
     try:
         _DIAG_CTX.reset(token)
-    except Exception:
-        pass
+    except (ValueError, LookupError):
+        return None
 
 
 def get_diag_ctx() -> Optional[Dict[str, Any]]:

@@ -39,8 +39,20 @@ def get_client():
     return QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT)
 
 def docker_restart():
-    """重启 Qdrant Docker 容器"""
-    subprocess.run([DOCKER, "restart", "qdrant"], capture_output=True)
+    """重启 Qdrant Docker 容器；未运行或重启失败时抛出 RuntimeError。"""
+    if not os.path.isfile(DOCKER):
+        raise RuntimeError(f"Docker CLI 不存在: {DOCKER}")
+    res = subprocess.run(
+        [DOCKER, "restart", "qdrant"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+    )
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout or "").strip()
+        raise RuntimeError(f"docker restart qdrant 失败 (rc={res.returncode}): {detail}")
 
 def gen_random_vectors(n, dim=VECTOR_SIZE):
     """生成随机向量"""
@@ -115,8 +127,15 @@ def test_2_restart_persistence():
     count_before = info.points_count
     print(f"写入 {count_before} 条, ", end="")
 
-    # 重启 Qdrant Docker
-    docker_restart()
+    # 重启 Qdrant Docker；本机 Docker 未启动时明确跳过，避免没重启却假绿
+    try:
+        docker_restart()
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        if "pytest" in sys.modules:
+            import pytest
+
+            pytest.skip(f"Docker Qdrant 不可重启，跳过持久化验证: {exc}")
+        raise
     time.sleep(10)  # 等待重启
 
     # 验证
@@ -223,19 +242,19 @@ def test_5_kill_recovery():
     info_before = client.get_collection(TEST_COLLECTION)
     count_before = info_before.points_count
 
-    # 启动一个写入进程
-    write_script = '''
+    # 启动一个写入进程（显式传参 host/port/collection/dim，避免子进程 NameError 假绿）
+    write_script = """
 import os, sys, time
 os.environ['no_proxy'] = 'localhost,127.0.0.1'
 os.environ['NO_PROXY'] = 'localhost,127.0.0.1'
-sys.path.insert(0, '.')
+host, port, coll, dim = sys.argv[1], int(sys.argv[2]), sys.argv[3], int(sys.argv[4])
 from qdrant_client import QdrantClient
 from qdrant_client.models import PointStruct
 import numpy as np
 
-client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT)
+client = QdrantClient(host=host, port=port)
 for i in range(100):
-    vectors = np.random.randn(10, 768).tolist()
+    vectors = np.random.randn(10, dim).tolist()
     points = [
         PointStruct(
             id=50000 + i * 10 + j,
@@ -244,18 +263,43 @@ for i in range(100):
         )
         for j in range(10)
     ]
-    client.upsert(collection_name='stability_test', points=points)
-    time.sleep(0.01)
-'''
-    proc = subprocess.Popen([sys.executable, '-c', write_script])
+    client.upsert(collection_name=coll, points=points)
+    if i == 0:
+        print("FIRST_BATCH_OK", flush=True)
+    time.sleep(0.02)
+"""
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            write_script,
+            str(QDRANT_HOST),
+            str(QDRANT_PORT),
+            TEST_COLLECTION,
+            str(VECTOR_SIZE),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
 
-    # 写入一部分后强制杀掉
-    time.sleep(0.5)
+    # 等子进程真实写出首批后再强杀，确保测试确实制造了写入中断
+    first_line = proc.stdout.readline().strip() if proc.stdout else ""
+    if first_line != "FIRST_BATCH_OK":
+        stderr_tail = proc.stderr.read().strip() if proc.stderr else ""
+        proc.kill()
+        proc.wait(timeout=5)
+        raise AssertionError(
+            f"子进程未完成首批写入即退出/异常 (stdout={first_line!r}, stderr={stderr_tail[:300]!r})"
+        )
+    time.sleep(0.2)
     proc.kill()
-    proc.wait()
+    proc.wait(timeout=5)
 
-    # 验证数据完整性
-    time.sleep(2)
+    # 验证数据完整性（且强杀前确实有新增写入）
+    time.sleep(1)
     client2 = get_client()
     info_after = client2.get_collection(TEST_COLLECTION)
     count_after = info_after.points_count
@@ -263,7 +307,7 @@ for i in range(100):
     # 查询验证
     try:
         import numpy as np
-        qvec = np.random.randn(768).tolist()
+        qvec = np.random.randn(VECTOR_SIZE).tolist()
         results = client2.query_points(
             collection_name=TEST_COLLECTION,
             query=qvec,
@@ -274,7 +318,7 @@ for i in range(100):
     except Exception:
         query_ok = False
 
-    if query_ok and count_after >= count_before:
+    if query_ok and count_after > count_before:
         print(f"✅ 通过 (杀进程前 {count_before}, 杀进程后 {count_after}, 查询正常)")
     else:
         print(f"❌ 失败 (杀进程前 {count_before}, 杀进程后 {count_after}, 查询 {query_ok})")

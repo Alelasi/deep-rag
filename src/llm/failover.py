@@ -190,8 +190,8 @@ class RuntimeFailoverLLM:
             from src.observability.diagnostics import record_failover_event
 
             record_failover_event(prev_name, name, str(exc)[:100])
-        except Exception:
-            pass
+        except Exception as diag_exc:
+            logger.debug("[Failover] 记录降级诊断事件失败: %s", diag_exc)
         return True
 
     def _mark_ok(self, name: str) -> None:
