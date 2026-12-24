@@ -751,12 +751,12 @@ def run_stdio():
         for attr, orig, wrapper in wrapped_streams:
             try:
                 wrapper.flush()
-            except Exception:
-                pass
+            except (OSError, ValueError) as exc:
+                log.debug("[MCP Server] 恢复流时 flush 跳过 (%s): %s", attr, exc)
             try:
                 wrapper.detach()
-            except Exception:
-                pass
+            except (OSError, ValueError, AttributeError) as exc:
+                log.debug("[MCP Server] 恢复流时 detach 跳过 (%s): %s", attr, exc)
             setattr(sys, attr, orig)
 
 
