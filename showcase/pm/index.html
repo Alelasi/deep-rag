@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>AI 产品原型与质效评测实验台 · DeepRAG</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%231e3a5f'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='30' font-family='sans-serif' font-weight='700'>PM</text></svg>" />
-<meta name="description" content="免登录在线作品集与实验台：置顶展示 C1 Agent防空转防假绿巡检台、C2 非标脏表HITL审核台、C3 模型网关故障注入看板、C4 评测契约与κ校准台，以及 DeepRAG 成本原型与 40 样本证伪报告。" />
+<meta name="description" content="围绕 DeepRAG（121 次提交、2026-05 起持续迭代）延伸的 AI 可靠性护栏、评测校准与成本治理实证：按岗位分流直达，免登录直开，合成与 Mock 数据边界均已显式标明。" />
 <style>
   :root {
     --bg: #f8fafc;
@@ -156,9 +156,106 @@
     gap: 14px;
   }
   .grid-2 > *, .grid-3 > *, .card { min-width: 0; }
+  .role-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    margin-bottom: 24px;
+  }
+  .role-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .role-card h3 {
+    margin: 0;
+    font-size: 14.5px;
+    color: var(--navy);
+  }
+  .role-card p {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .role-links {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 4px;
+    font-size: 13px;
+  }
+  .role-links a {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #f8fafc;
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .role-links a:hover {
+    border-color: var(--blue);
+    background: var(--blue-soft);
+    text-decoration: none;
+  }
+  .role-links a span {
+    font-size: 11.5px;
+    color: var(--faint);
+    font-weight: 400;
+  }
+  details.archive-fold {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 14px 18px;
+    margin-bottom: 20px;
+  }
+  details.archive-fold > summary {
+    cursor: pointer;
+    font-weight: 700;
+    color: var(--navy);
+    font-size: 15px;
+    list-style: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  details.archive-fold > summary::-webkit-details-marker { display: none; }
+  details.archive-fold > summary::after {
+    content: "点击展开";
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--blue);
+    background: var(--blue-soft);
+    padding: 2px 9px;
+    border-radius: 999px;
+  }
+  details.archive-fold[open] > summary::after { content: "点击收起"; }
+  details.archive-fold .fold-body { margin-top: 14px; }
+  .trust-strip {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 14px;
+  }
+  .trust-badge {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    color: #e2e8f0;
+  }
   @media (max-width: 960px) {
     .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    .grid-2, .grid-3, .role-grid { grid-template-columns: 1fr; }
   }
   @media (max-width: 560px) {
     .kpi-grid { grid-template-columns: 1fr; }
@@ -322,134 +419,150 @@
       <span class="brand-tag">免登录直开</span>
     </div>
     <nav class="nav">
-      <a href="#c-suite" style="color:var(--blue);font-weight:700;">C1–C4 差异化四件套</a>
-      <a href="deeprag-versions-prototype.html">多版本原型 (V1/V2/V3)</a>
-      <a href="#cost-prd">成本仪表盘 PRD</a>
-      <a href="#prd-studio">PM 工作台</a>
-      <a href="#iot-eval">IoT-AI 评测台</a>
-      <a href="judge-calibration.html">三栏人机校准台</a>
-      <a href="#negative-eval">40 样本证伪报告</a>
-      <a href="#boundaries">口径边界</a>
-      <a href="../index.html">DeepRAG 工程页</a>
+      <a href="#routes" style="color:var(--blue);font-weight:700;">按岗位直达</a>
+      <a href="#modules">核心实证模块</a>
+      <a href="#cost-prd">成本 PRD</a>
+      <a href="#boundaries">诚实边界</a>
+      <a href="#archive">更多归档</a>
+      <a href="../index.html">DeepRAG 主架构</a>
     </nav>
   </div>
 </header>
 
 <main class="container">
   <section class="hero">
-    <h1>AI 质效工程 · 差异化作品集与原型实验台</h1>
+    <h1>AI 可靠性护栏、评测校准与成本治理实证</h1>
     <p>
-      将 <strong>C1–C4 四套独立差异化工程作品</strong>（Agent 防假绿巡检、非标脏表 HITL、网关故障注入压测、评测契约与 κ 校准）与 <a href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener" style="color:#bfdbfe;text-decoration:underline;">Alelasi/deep-rag</a> 工程底座集中置于免登录静态站：浏览器直开体验，全部合成演示集与离线实测口径均已显式标明。
+      围绕同一条个人工程主线 <a href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener" style="color:#bfdbfe;text-decoration:underline;">Alelasi/deep-rag</a> 持续演进：聚焦「防死循环与假绿」「故障隔离不放大延迟」「规则 + 人工把关」「可复现评测口径」四类实际落地难题。下方按招聘方向提供精简推荐入口，无需逐页翻找。
     </p>
     <div class="btn-row">
-      <a class="btn btn-primary" href="agent-guard-bench.html">C1 · Agent 防假绿巡检台</a>
-      <a class="btn btn-primary" href="dirty-table-hitl.html">C2 · 脏表 HITL 审核台</a>
-      <a class="btn btn-primary" href="eval-spec-studio/index.html">C4 · 评测契约与 κ 校准台</a>
-      <a class="btn btn-ghost" href="llm-gateway-lab.html">C3 · 网关故障注入压测</a>
-      <a class="btn btn-ghost" href="prd-studio/index.html">PM 决策链工作台</a>
-      <a class="btn btn-ghost" href="deeprag-versions-prototype.html">DeepRAG 多版本原型</a>
-      <a class="btn btn-ghost" href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener">GitHub 源码</a>
+      <a class="btn btn-primary" href="#routes">按目标岗位选 2–3 项看</a>
+      <a class="btn btn-ghost" href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener">查看 GitHub 源码与提交史</a>
+    </div>
+    <div class="trust-strip">
+      <span class="trust-badge">主仓 121 commits · 2026-05 起持续迭代</span>
+      <span class="trust-badge">59 个测试文件 / 663 个测试函数</span>
+      <span class="trust-badge">无外部付费用户 · 合成与 Mock 均显式标注</span>
     </div>
   </section>
 
-  <!-- 置顶核心：C1–C4 差异化四件套 -->
-  <div class="sec-head" id="c-suite" style="margin-top:8px;">
-    <h2>差异化代表作 · C1–C4 独立工程四件套（免登录可交互）</h2>
-    <span class="pill pill-ok">16/16 离线自测全绿 · 零外部依赖</span>
+  <!-- 按岗位分流：每位面试官只看最相关的 2-3 个页面 -->
+  <div class="sec-head" id="routes" style="margin-top:8px;">
+    <h2>按岗位推荐阅读路径（各精简为 3 项，约 90 秒速览）</h2>
+    <span class="pill pill-blue">避免平铺 · 聚焦决策与边界</span>
+  </div>
+  <section class="role-grid">
+    <div class="role-card">
+      <h3>AI 应用开发 / 后端工程</h3>
+      <p>关注故障隔离、重试放大治理、运行轨迹护栏与真实迁库排障。</p>
+      <div class="role-links">
+        <a href="../index.html">DeepRAG 工程主架构 <span>主仓 · Qdrant</span></a>
+        <a href="llm-gateway-lab.html">模型网关故障注入压测 <span>本地 Mock</span></a>
+        <a href="agent-guard-bench.html">Agent 轨迹防假绿巡检 <span>合成轨迹</span></a>
+      </div>
+    </div>
+    <div class="role-card">
+      <h3>AI 质效评测 / 测试开发</h3>
+      <p>关注死循环与假绿拦截、混淆矩阵与双人一致率 κ 校准。</p>
+      <div class="role-links">
+        <a href="agent-guard-bench.html">Agent 轨迹防假绿巡检 <span>7 类规则</span></a>
+        <a href="eval-spec-studio/index.html">评测契约与 κ 校准台 <span>12 题实跑+示例</span></a>
+        <a href="#iot-eval">IoT-AI 混合门控对照 <span>四路消融</span></a>
+      </div>
+    </div>
+    <div class="role-card">
+      <h3>AI 产品助理 / B 端交付</h3>
+      <p>关注规则与模型边界、人工复核队列（HITL）与单次边际成本核算。</p>
+      <div class="role-links">
+        <a href="dirty-table-hitl.html">非标脏表 HITL 审核台 <span>全合成 60 行</span></a>
+        <a href="cost-dashboard.html">成本与缓存仪表盘原型 <span>PRD 配套</span></a>
+        <a href="eval-spec-studio/index.html">评测契约与 κ 校准台 <span>口径校准</span></a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 四项核心延伸模块：淡化满分炫耀，突出踩坑动机、取舍与边界 -->
+  <div class="sec-head" id="modules" style="margin-top:8px;">
+    <h2>延伸实证四模块（均服务于同一条可靠性主线）</h2>
+    <span class="pill pill-warn">合成/Mock 仅作方法验证 · 非生产 SLA</span>
   </div>
   <section class="grid-2" style="margin-bottom:24px;">
     <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-top:3px solid #ef4444;">
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-          <strong style="font-size:16px;color:var(--navy);">C1 · agent-guard-bench</strong>
-          <span class="pill pill-warn">合成演示集 · N=20</span>
+          <strong style="font-size:15.5px;color:var(--navy);">Agent 执行轨迹防假绿巡检</strong>
+          <span class="pill pill-warn">合成轨迹 · N=20</span>
         </div>
-        <div style="font-size:13.5px;font-weight:600;color:var(--ink);margin-bottom:6px;">Agent 执行防空转与防假绿 MAST 轨迹巡检台</div>
-        <p style="font-size:13px;color:var(--muted);margin:0 0 12px;">
-          纯 Python 标准库实现 7 类确定性审计规则，精准定位连续 3 次同参死循环、<code>|| true</code> 假绿宣称、越界拦截与写后未测，并核算 <code>passed_checks / 1k_tokens</code> 有效校验密度。
+        <p style="font-size:13px;color:var(--muted);margin:0 0 10px;">
+          <strong>真实动机</strong>：多步工具调用常出现「连续同参死循环」「上一行工具报错、下一行文字报全部通过」「改码未测」。用纯标准库写 7 类确定性规则做离线扫描，并计算 <code>passed_checks / 1k_tokens</code>。
         </p>
-        <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--navy);margin-bottom:14px;">
-          <span>检出 <strong>TPR=1.0 / FPR=0.0</strong></span>
-          <span>平均健康分 <strong>66.2</strong></span>
-          <span>命中 <strong>28 项（P0: 11）</strong></span>
-        </div>
+        <p style="font-size:12.5px;color:var(--faint);margin:0 0 12px;">
+          <strong>已知局限</strong>：示例为 20 条脱敏合成轨迹，检出率仅证明规则逻辑闭环，不代表企业真实 CI 插件拦截率。
+        </p>
       </div>
       <div class="btn-row">
         <a class="btn btn-primary" href="agent-guard-bench.html">打开交互巡检报告</a>
-        <span style="font-size:12px;color:var(--faint);align-self:center;">适配：测开 / AI 质效 / Agent 工程</span>
       </div>
     </article>
 
     <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-top:3px solid #2563eb;">
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-          <strong style="font-size:16px;color:var(--navy);">C2 · dirty-table-hitl</strong>
+          <strong style="font-size:15.5px;color:var(--navy);">非标脏表入库前 HITL 审核台</strong>
           <span class="pill pill-warn">全合成脏表 · 60 行</span>
         </div>
-        <div style="font-size:13.5px;font-weight:600;color:var(--ink);margin-bottom:6px;">非标脏数据入库前规则初筛与 HITL 人工核对台</div>
-        <p style="font-size:13px;color:var(--muted);margin:0 0 12px;">
-          先用 0 Token 确定性规则输出精确单元格坐标（<code>row_3:col_total_amount</code>），拦截金额勾稽不符、公式注入、XSS 与备注冲突，经人工点选采纳或驳回后导出转义 CSV 与审计 JSON（静态回放状态存本机 <code>localStorage</code>）。
+        <p style="font-size:13px;color:var(--muted);margin:0 0 10px;">
+          <strong>真实动机</strong>：直接让大模型覆写业务表格易静默改错数值。改为「0 Token 规则先标坐标（<code>row:col</code>）→ 人工审批队列确认或驳回 → 导出转义 CSV 与审计日志」，静态页支持本机回放留痕。
         </p>
-        <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--navy);margin-bottom:14px;">
-          <span>对拍 <strong>TP=27 / FP=0 / FN=0</strong></span>
-          <span>坐标 <strong>F1=100.0%</strong></span>
-          <span>问题 <strong>P0: 14 / P1: 12 / P2: 1</strong></span>
-        </div>
+        <p style="font-size:12.5px;color:var(--faint);margin:0 0 12px;">
+          <strong>已知局限</strong>：演示表为全合成 60 行台账（非企业真实财务数据）；尚未对接真实 ERP 或 OCR 扫描件。
+        </p>
       </div>
       <div class="btn-row">
         <a class="btn btn-primary" href="dirty-table-hitl.html">打开人工核对工作台</a>
-        <span style="font-size:12px;color:var(--faint);align-self:center;">适配：AI 产品 / 数据质效 / RPA</span>
       </div>
     </article>
 
     <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-top:3px solid #10b981;">
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-          <strong style="font-size:16px;color:var(--navy);">C3 · llm-gateway-lab</strong>
-          <span class="pill pill-warn">本地受控 Mock · N=120</span>
+          <strong style="font-size:15.5px;color:var(--navy);">模型网关故障注入与延迟压测</strong>
+          <span class="pill pill-warn">本地 Mock · N=120</span>
         </div>
-        <div style="font-size:13.5px;font-weight:600;color:var(--ink);margin-bottom:6px;">多厂商模型网关受控故障注入与延迟压测看板</div>
-        <p style="font-size:13px;color:var(--muted);margin:0 0 12px;">
-          基于固定种子（<code>20261224</code>）向本地 Mock Server 注入 <code>429</code>、<code>503</code>、挂起超时、半截 SSE、仅吐推理无正文与 <code>401/403</code> 封禁，对比「默认隐藏重试」与「<code>max_retries=0</code> + 冷却隔离 + 快速切换」。
+        <p style="font-size:13px;color:var(--muted);margin:0 0 10px;">
+          <strong>真实动机</strong>：在 <code>DeepRAG</code> 踩过 SDK 默认隐式重试放大超时假死的坑。用本地 Mock Server（固定种子 <code>20261224</code>）注入 <code>429/503</code>、挂起、半截 SSE 与 <code>401/403</code> 封禁，对比 <code>max_retries=0</code> + 冷却隔离策略。
         </p>
-        <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--navy);margin-bottom:14px;">
-          <span>有效正文 <strong>54.2% → 75.8%</strong></span>
-          <span>P95 <strong>329.4 → 220.9 ms</strong></span>
-          <span>死节点复打 <strong>89 → 0 次</strong></span>
-        </div>
+        <p style="font-size:12.5px;color:var(--faint);margin:0 0 12px;">
+          <strong>已知局限</strong>：受控本机实验（P95 由 329.4 ms 降至 220.9 ms，死节点复打 89→0），非公网厂商真实 SLA。
+        </p>
       </div>
       <div class="btn-row">
         <a class="btn btn-primary" href="llm-gateway-lab.html">查看故障注入对比看板</a>
-        <span style="font-size:12px;color:var(--faint);align-self:center;">适配：AI 平台 / 网关稳定性 / 后端</span>
       </div>
     </article>
 
     <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-top:3px solid #6366f1;">
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-          <strong style="font-size:16px;color:var(--navy);">C4 · eval-spec-studio</strong>
-          <span class="pill pill-ok">12 题实跑 + 合成盲标 κ</span>
+          <strong style="font-size:15.5px;color:var(--navy);">评测契约与人机一致率 κ 校准台</strong>
+          <span class="pill pill-ok">12 题实跑 + 合成盲标</span>
         </div>
-        <div style="font-size:13.5px;font-weight:600;color:var(--ink);margin-bottom:6px;">评测契约、混淆矩阵与人机一致率 Cohen's κ 校准台</div>
-        <p style="font-size:13px;color:var(--muted);margin:0 0 12px;">
-          整合三栏工作区：展示 <code>iot-ai-eval-bench</code> 12 题混合门控真实对照，支持浏览器端导入 CSV/JSONL 即时重算多分类混淆矩阵与 Cohen's κ（含 <code>P_e=1</code> 退化保护），并一键导出 Markdown 审计卡。
+        <p style="font-size:13px;color:var(--muted);margin:0 0 10px;">
+          <strong>真实动机</strong>：将百度 8.5 个月对话质效复核的 Rubric 思路与 <code>iot-ai-eval-bench</code> 12 题混合门控对照合并成纯前端工作台，支持导入 CSV/JSONL 重算混淆矩阵与 Cohen's κ（含 <code>P_e=1</code> 退化保护）。
         </p>
-        <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--navy);margin-bottom:14px;">
-          <span>Badcase 检出 <strong>66.7% → 100%</strong></span>
-          <span>FPR/FNR <strong>双 0.0%</strong></span>
-          <span>纯前端 <strong>可导 CSV/MD</strong></span>
-        </div>
+        <p style="font-size:12.5px;color:var(--faint);margin:0 0 12px;">
+          <strong>已知局限</strong>：IoT 对照仅 12 题小样本，双人盲标预置集明确标为合成示例，导出审计卡供流程复盘。
+        </p>
       </div>
       <div class="btn-row">
         <a class="btn btn-primary" href="eval-spec-studio/index.html">进入三栏校准工作台</a>
-        <span style="font-size:12px;color:var(--faint);align-self:center;">适配：AI 产品助理 / AI 质效评测</span>
       </div>
     </article>
   </section>
 
-  <div class="sec-head" style="margin-top:8px;">
-    <h2>DeepRAG 工程底座配套原型与评测证据</h2>
-    <span class="pill pill-blue">淡化通用聊天叙事 · 聚焦护栏与回归</span>
+<div class="sec-head" style="margin-top:8px;">
+    <h2>延伸实证总览（与 DeepRAG 主仓配套）</h2>
+    <span class="pill pill-blue">工程边界与验证口径</span>
   </div>
   <section class="kpi-grid">
     <div class="kpi-card">
@@ -468,9 +581,9 @@
       <div class="kpi-desc">混合门控将 Badcase 检出提至 12/12（FPR/FNR 双 0），配三栏人机校准与 κ 重算台。</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">模块 4 · 否定性评测实证</div>
+      <div class="kpi-label">模块 4 · 否定性评测归档</div>
       <div class="kpi-num">51.7 分（D 级）</div>
-      <div class="kpi-desc">40 段文本盲测证伪启发式基线（4 维全中仅 17.5%），直接叫停正式上线。</div>
+      <div class="kpi-desc">40 样本盲测证伪启发式基线（4 维全中 17.5%），已默认折叠在页底归档区。</div>
     </div>
   </section>
 
@@ -488,7 +601,7 @@
         </p>
         <ul style="font-size:13px; padding-left:18px; margin:8px 0 14px;">
           <li><strong>北极星指标</strong>：单位有效回答成本 = 总成本 ÷ 有效通过回答数（拒答与报错不计入有效回答，防止为省钱乱拒答）。</li>
-          <li><strong>质量护栏</strong>：<code>e2e_20</code> 主路径回归不低于 <code>0.90</code>（当前实测 <code>0.95</code>，20 题离线启发式口径）。</li>
+          <li><strong>质量护栏</strong>：<code>e2e_20</code> 主路径回归不低于 <code>0.90</code>（单次最好 <code>0.95</code>〔2026-07-22〕，最近重跑 <code>12/20</code>，20 题离线启发式口径，非生产 SLA）。</li>
           <li><strong>明确非目标</strong>：本期不做跨系统通用 FinOps、不做自动优化建议引擎（留待积累 30 天真实日志后评估），且明确标注<strong>语义缓存为规划态，尚未接入主链</strong>。</li>
         </ul>
         <div class="btn-row">
@@ -644,64 +757,13 @@
       </table>
     </div>
     <p style="font-size:12.5px; color:var(--muted); margin:10px 0 0;">
-      关键归因：轻量模型单跑时常出现“扣分项填 1 分却把 <code>is_badcase</code> 设为 <code>false</code>”以及“中文字数限制计数不准”；通过代码后置门控接管这两类确定性判断后，Badcase 二分类检出率从 <code>0.6667</code> 升至 <code>1.0000</code>。交互入口：<a href="judge-calibration.html">三栏人机校准与门控台</a> ｜ <a href="cost-dashboard.html">工作流演练台</a>。
+      关键归因：轻量模型单跑时常出现“扣分项填 1 分却把 <code>is_badcase</code> 设为 <code>false</code>”以及“中文字数限制计数不准”；通过代码后置门控接管这两类确定性判断后，Badcase 二分类检出率从 <code>0.6667</code> 升至 <code>1.0000</code>。交互入口：<a href="eval-spec-studio/index.html">评测契约与 κ 校准台</a> ｜ <a href="cost-dashboard.html">工作流演练台</a>。
     </p>
-  </section>
-
-  <!-- 模块 4：40 样本基线证伪报告 -->
-  <div class="sec-head" id="negative-eval">
-    <h2>四、否定性评测案例 · 前端多维文本测评工具 40 样本基线证伪</h2>
-    <span class="pill pill-bad">综合 51.7 分（D 级）· 主动叫停上线</span>
-  </div>
-  <section class="card">
-    <div class="grid-2" style="margin-bottom:14px;">
-      <div>
-        <h3 style="margin-top:0;">评测背景与产品决策</h3>
-        <p style="font-size:13.5px; color:var(--muted);">
-          某前端轻量交互页面使用纯启发式规则对用户文本输出四维分类与九型标签。上线前采用固定随机种子（<code>20260803</code>）构造 <code>40</code> 段覆盖 <code>16</code> 类典型主题与不同篇幅（<code>242–1,046</code> 字）的测试样本跑盲测验收，结果证明除表层标点区分外，核心维度接近随机水平，当场决定<strong>停止作为真实能力上线，仅降级保留前端演示用途</strong>。
-        </p>
-        <div class="code-block">EI = ("我"字数 &gt; 文本总长 * 0.018) ? I : E      // 命中率 50.0%（第一人称天然偏多）
-NS = (情感词数 &gt; 2 || 文本长度 &gt; 600) ? N : S   // 命中率 52.5%（长文固定偏 N）
-TF = (叹号数 &gt;= 问号数) ? F : T                // 命中率 95.0%（唯一可靠表层特征）
-JP = (逗号顿号数 &gt;= 6) ? J : P                 // 命中率 50.0%（阈值过高几乎恒判 P）
-九型 = (我 + 情感词 + 问号 + 长度) % 9         // 命中率 10.0%（等价 1/9 随机哈希）</div>
-      </div>
-      <div>
-        <h3 style="margin-top:0;">各维度盲测命中率明细（N=40）</h3>
-        <div class="table-wrap">
-        <table>
-          <tr><th>评测维度</th><th>40 样本命中率</th><th>失效根因定位</th></tr>
-          <tr><td>综合加权评分</td><td><span class="pill pill-bad">51.7 分（D 级）</span></td><td>四维 60% + 双轨 25% + 九型 15%</td></tr>
-          <tr><td>EI（内外倾）</td><td>50.0%</td><td>“我”字密度超过 1.8% 即判 I，外向自述同样高频用“我”</td></tr>
-          <tr><td>NS（直觉/感觉）</td><td>52.5%</td><td>篇幅超过 600 字直接兜底判 N，导致实务长文失真</td></tr>
-          <tr><td>TF（情感/思考）</td><td><span class="pill pill-ok">95.0%</span></td><td>叹号与问号比例确实能区分情绪表达与质疑句式</td></tr>
-          <tr><td>JP（判断/知觉）</td><td>50.0%</td><td>短句多用句号分隔时逗号不足 6 个，大面积漏判</td></tr>
-          <tr><td>四维度全中 / 九型</td><td>17.5% / 10.0%</td><td>多维联合误差放大，取模哈希接近随机猜测（11.1%）</td></tr>
-        </table>
-        </div>
-      </div>
-    </div>
-
-    <h3 style="margin:6px 0 4px;">40 条盲测样本逐条核查表（点击筛选）</h3>
-    <div class="filter-bar">
-      <button class="filter-btn active" onclick="filterSamples('all', this)">全部 40 条</button>
-      <button class="filter-btn" onclick="filterSamples('hit', this)">四维全中（7 条）</button>
-      <button class="filter-btn" onclick="filterSamples('miss', this)">存在偏差（33 条）</button>
-      <button class="filter-btn" onclick="filterSamples('long_bias', this)">长文 &gt;600 字误判 N（6 条 S 型）</button>
-    </div>
-    <div class="scroll-table">
-      <table>
-        <thead>
-          <tr><th>#</th><th>原型主题</th><th>字数</th><th>参考类型</th><th>规则实际输出</th><th>四维判定（●中 ○失）</th><th>九型（参→实）</th><th>结果</th></tr>
-        </thead>
-        <tbody id="sample-tbody"></tbody>
-      </table>
-    </div>
   </section>
 
   <!-- 口径边界声明 -->
   <div class="sec-head" id="boundaries">
-    <h2>五、诚实口径与已验证边界清单</h2>
+    <h2>四、诚实口径与已验证边界清单</h2>
     <span class="pill pill-warn">拒绝虚标与混淆</span>
   </div>
   <section class="card">
@@ -709,23 +771,82 @@ JP = (逗号顿号数 &gt;= 6) ? J : P                 // 命中率 50.0%（阈�
       <div>
         <h3 style="margin-top:0;">已验证可复现资产</h3>
         <ul style="font-size:13px; padding-left:18px; margin:0;">
-          <li><strong>C1–C4 四套独立作品集</strong>：总测试集 <code>16/16</code> 离线全绿；其中 C1（20 条轨迹）、C2（60 行脏表）、C3（<code>seed=20261224</code>，120 次本地 Mock 压测）、C4（合成双人盲标集）均已显式标注为合成或本地受控演示数据，非生产日志或公网厂商 SLA。</li>
-          <li><strong>DeepRAG</strong>：离线测试层 <code>58</code> 个 <code>test_*.py</code> 文件（注：仓内主回归口径见 GitHub README）；<code>e2e_20</code> 主路径回归 <code>0.95</code>（20 题离线启发式）；意图 L1 约 <code>72%</code>（150 题）；中位延迟 <code>1.2s</code> / 慢峰 <code>60–122s</code>。</li>
+          <li><strong>四项延伸实证模块</strong>：离线自测 <code>16/16</code> 通过；其中轨迹巡检（20 条合成轨迹）、脏表审核（60 行全合成）、网关压测（<code>seed=20261224</code>，120 次本地 Mock）、κ 校准（合成双人盲标集）均显式标注为合成或本地受控数据，非生产日志或公网厂商 SLA。</li>
+          <li><strong>DeepRAG 主仓</strong>：<code>121</code> 次提交（<code>2026-05</code> 起持续迭代），<code>59</code> 个 <code>test_*.py</code> 文件 / <code>663</code> 个测试函数（<code>2026-12-24</code> AST 实测）；<code>e2e_20</code> 单次最好 <code>0.95</code>、最近重跑 <code>12/20</code>（离线启发式）；意图 L1 约 <code>72%</code>（150 题）；中位延迟 <code>1.25s</code> / 慢峰 <code>60–122s</code>。</li>
           <li><strong>IoT-AI 评测台</strong>：<code>5</code> 条离线单元测试全过；12 题四路实测留存完整 JSON 报告。</li>
           <li><strong>prd-studio</strong>：纯静态零后端依赖，支持导入/导出 JSON 与一键 Markdown 导出。</li>
-          <li><strong>40 样本否定性评测</strong>：随机种子 <code>20260803</code> 可复现，40 条特征与输出逐行留痕。</li>
         </ul>
       </div>
       <div>
         <h3 style="margin-top:0;">主动声明的未完成与边界</h3>
         <ul style="font-size:13px; padding-left:18px; margin:0;">
           <li>本实验台与关联工具均处于<strong>开源原型与实验阶段</strong>，无外部生产用户或 SLA 承诺。</li>
-          <li>DeepRAG 成本仪表盘中的趋势数字与 7 日花费为<strong>交互原型演示态</strong>，用于展示 PRD 产品逻辑；语义缓存尚在规划阶段。</li>
+          <li>DeepRAG 成本仪表盘中的趋势数字与 7 日花费为<strong>交互原型演示态</strong>，用于展示 PRD 产品逻辑；语义缓存尚在规划阶段（<code>RedisBackend</code> 为占位桩）。</li>
           <li>所有在线模块均提供静态可交互页面与仓库源码对照，不依赖后端登录认证。</li>
         </ul>
       </div>
     </div>
   </section>
+
+  <!-- 折叠归档：保留历史直链不断链，避免首屏显得杂乱拼凑 -->
+  <div class="sec-head" id="archive">
+    <h2>更多实验与历史归档（默认折叠，按需展开）</h2>
+    <span class="pill pill-blue">保持历史链接可达</span>
+  </div>
+  <details class="archive-fold">
+    <summary>展开查看：40 样本否定性盲测报告、多版本原型与早期校准页</summary>
+    <div class="fold-body">
+      <div class="btn-row" style="margin-bottom:16px;">
+        <a class="btn" href="deeprag-versions-prototype.html">DeepRAG 多版本演进原型 (V1/V2/V3)</a>
+        <a class="btn" href="judge-calibration.html">早期版三栏人机校准台（已并入新版校准台）</a>
+      </div>
+      <div id="negative-eval" style="border-top:1px solid var(--line);padding-top:14px;">
+        <h3 style="margin:0 0 8px;">否定性评测归档 · 启发式文本分类 40 样本基线证伪 <span class="pill pill-bad" style="margin-left:6px;">综合 51.7 分（D 级）· 主动叫停上线</span></h3>
+        <div class="grid-2" style="margin-bottom:14px;">
+          <div>
+            <p style="font-size:13.5px; color:var(--muted); margin-top:0;">
+              早期测试一个纯启发式前端文本分类页时，采用固定随机种子（<code>20260803</code>）构造 <code>40</code> 段覆盖不同篇幅（<code>242–1,046</code> 字）的样本跑盲测验收，结果核心维度接近随机水平，当场决定<strong>停止作为真实能力上线，仅作否定性评测方法论归档</strong>。
+            </p>
+            <div class="code-block">EI = ("我"字数 &gt; 文本总长 * 0.018) ? I : E      // 命中率 50.0%（第一人称天然偏多）
+NS = (情感词数 &gt; 2 || 文本长度 &gt; 600) ? N : S   // 命中率 52.5%（长文固定偏 N）
+TF = (叹号数 &gt;= 问号数) ? F : T                // 命中率 95.0%（唯一可靠表层特征）
+JP = (逗号顿号数 &gt;= 6) ? J : P                 // 命中率 50.0%（阈值过高几乎恒判 P）
+九型 = (我 + 情感词 + 问号 + 长度) % 9         // 命中率 10.0%（等价 1/9 随机哈希）</div>
+          </div>
+          <div>
+            <h4 style="margin-top:0;">各维度盲测命中率明细（N=40）</h4>
+            <div class="table-wrap">
+            <table>
+              <tr><th>评测维度</th><th>40 样本命中率</th><th>失效根因定位</th></tr>
+              <tr><td>综合加权评分</td><td><span class="pill pill-bad">51.7 分（D 级）</span></td><td>四维 60% + 双轨 25% + 九型 15%</td></tr>
+              <tr><td>EI（内外倾）</td><td>50.0%</td><td>“我”字密度超过 1.8% 即判 I，外向自述同样高频用“我”</td></tr>
+              <tr><td>NS（直觉/感觉）</td><td>52.5%</td><td>篇幅超过 600 字直接兜底判 N，导致实务长文失真</td></tr>
+              <tr><td>TF（情感/思考）</td><td><span class="pill pill-ok">95.0%</span></td><td>叹号与问号比例确实能区分情绪表达与质疑句式</td></tr>
+              <tr><td>JP（判断/知觉）</td><td>50.0%</td><td>短句多用句号分隔时逗号不足 6 个，大面积漏判</td></tr>
+              <tr><td>四维度全中 / 九型</td><td>17.5% / 10.0%</td><td>多维联合误差放大，取模哈希接近随机猜测（11.1%）</td></tr>
+            </table>
+            </div>
+          </div>
+        </div>
+
+        <h4 style="margin:6px 0 4px;">40 条盲测样本逐条核查表（点击筛选）</h4>
+        <div class="filter-bar">
+          <button class="filter-btn active" onclick="filterSamples('all', this)">全部 40 条</button>
+          <button class="filter-btn" onclick="filterSamples('hit', this)">四维全中（7 条）</button>
+          <button class="filter-btn" onclick="filterSamples('miss', this)">存在偏差（33 条）</button>
+          <button class="filter-btn" onclick="filterSamples('long_bias', this)">长文 &gt;600 字误判 N（6 条 S 型）</button>
+        </div>
+        <div class="scroll-table">
+          <table>
+            <thead>
+              <tr><th>#</th><th>原型主题</th><th>字数</th><th>参考类型</th><th>规则实际输出</th><th>四维判定（●中 ○失）</th><th>九型（参→实）</th><th>结果</th></tr>
+            </thead>
+            <tbody id="sample-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </details>
 
   <footer>
     <span>DeepRAG 配套产品与评测实验台</span>
