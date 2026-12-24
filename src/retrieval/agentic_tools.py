@@ -62,6 +62,9 @@ class ExactMatchTool(RetrievalTool):
             from src.config import DATA_DIR
 
             db_path = str(DATA_DIR / "knowledge.db")
+        from pathlib import Path
+
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self.db_path = db_path
         # 建表（首次运行时自动创建）
         with sqlite3.connect(db_path) as conn:

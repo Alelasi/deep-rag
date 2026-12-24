@@ -190,6 +190,9 @@ jobs:
         node --check frontend/app.js
         node --check showcase/pm/prd-studio/app.js
         node --check showcase/pm/prd-studio/seed_docs.js
+        node --check showcase/pm/eval-spec-studio/metrics.js
+        node --check showcase/pm/eval-spec-studio/demo_data.js
+        node --check showcase/pm/eval-spec-studio/app.js
 
     - name: Type check with mypy
       continue-on-error: true

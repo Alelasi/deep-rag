@@ -21,6 +21,7 @@ export default [
       'frontend/**/*.js',
       'showcase/assets/js/**/*.js',
       'showcase/pm/prd-studio/**/*.js',
+      'showcase/pm/eval-spec-studio/**/*.js',
     ],
     languageOptions: {
       ecmaVersion: 2022,

@@ -214,7 +214,10 @@ def test_collections_all_degrades_without_vector_db(monkeypatch):
     assert body["collections"] == []
 
 
-def test_history_endpoint_never_500():
+def test_history_endpoint_never_500(monkeypatch, tmp_path):
+    import src.ui.history_manager as hm
+
+    monkeypatch.setattr(hm, "HISTORY_FILE", tmp_path / "chat_history.json")
     r = client.get("/history?limit=5")
     assert r.status_code == 200
     assert "items" in r.json()

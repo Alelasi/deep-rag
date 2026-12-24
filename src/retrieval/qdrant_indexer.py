@@ -95,7 +95,7 @@ def _token_length(text: str) -> int:
 
         encoder = tiktoken.get_encoding("cl100k_base")
         return len(encoder.encode(text))
-    except ImportError:
+    except Exception:
         cjk_count = sum(1 for c in text if "\u4e00" <= c <= "\u9fff")
         ascii_count = len(text) - cjk_count
         return int(cjk_count * 1.5 + ascii_count * 0.25)

@@ -141,6 +141,25 @@ class TestCheckBudget:
 # ==================== track() 行为 ====================
 
 class TestTrackBehaviour:
+    @pytest.fixture(autouse=True)
+    def _offline_tiktoken(self, monkeypatch):
+        """屏蔽 tiktoken 外网拉取词表，确保纯离线确定性运行。"""
+        import sys
+        from types import SimpleNamespace
+
+        ct_mod = sys.modules["src.observability.cost_tracker"]
+
+        monkeypatch.setattr(ct_mod, "TIKTOKEN_AVAILABLE", True)
+        monkeypatch.setattr(
+            ct_mod,
+            "tiktoken",
+            SimpleNamespace(
+                encoding_for_model=lambda _m: SimpleNamespace(
+                    encode=lambda text: list(text)
+                )
+            ),
+        )
+
     def test_track_does_not_raise_by_default(self):
         """钱已经花了，默认不抛异常丢结果，只置熔断位。"""
         t = _make_tracker()

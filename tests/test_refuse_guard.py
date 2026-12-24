@@ -171,6 +171,7 @@ def test_query_pipeline_exception_falls_back_to_refuse(monkeypatch):
             raise ConnectionRefusedError("[WinError 10061] target machine actively refused")
 
     monkeypatch.setattr(run_mod, "create_app", lambda: _BoomApp())
+    monkeypatch.setattr(run_mod, "_maybe_record_error", lambda *a, **k: None)
     out = run_mod.query("什么是 LangGraph checkpointer？", mode="enhanced")
     assert out.get("no_knowledge") is True
     assert "【直接回答】" in (out.get("answer") or "")

@@ -50,6 +50,12 @@ class TestEnvDrivenPaths:
         importlib.reload(src_config)
         return src_config
 
+    @pytest.fixture(autouse=True)
+    def _restore_config_after_reload(self, monkeypatch):
+        yield
+        monkeypatch.undo()
+        importlib.reload(src_config)
+
     def test_default_home_equals_project_root(self, monkeypatch):
         cfg = self._reload(monkeypatch)
         assert cfg.DEEP_RAG_HOME == cfg.PROJECT_ROOT

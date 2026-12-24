@@ -1,8 +1,10 @@
 """MCP Server 测试 - 验证 JSON-RPC 协议实现"""
+
 import json
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,11 +15,15 @@ PROJECT_ROOT = Path(__file__).parent.parent
 MCP_SCRIPT = PROJECT_ROOT / "start_mcp_server.py"
 
 
-def call_mcp(request: dict) -> dict:
-    """调用 MCP Server 并返回响应"""
+def test_mcp_stdio_subprocess_smoke():
+    """轻量 stdio 子进程冒烟：验证 start_mcp_server.py 协议帧不被 stdout 污染。"""
+    requests = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+    ]
     proc = subprocess.run(
         [sys.executable, str(MCP_SCRIPT)],
-        input=json.dumps(request) + "\n",
+        input="".join(json.dumps(req) + "\n" for req in requests),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -25,36 +31,35 @@ def call_mcp(request: dict) -> dict:
         cwd=str(PROJECT_ROOT),
         timeout=90,
     )
-    # stderr 包含 import warnings，忽略；stdout 应只含 JSON 响应
-    stdout_lines = [l for l in proc.stdout.strip().split("\n") if l.strip().startswith("{")]
-    if not stdout_lines:
-        raise RuntimeError(f"No JSON response. stderr: {proc.stderr[:500]}")
-    return json.loads(stdout_lines[-1])
+    assert proc.returncode == 0, proc.stderr[:500]
+    non_empty_lines = [line for line in proc.stdout.splitlines() if line.strip()]
+    assert len(non_empty_lines) == 2, f"unexpected stdout pollution: {proc.stdout!r}"
+    responses = [json.loads(line) for line in non_empty_lines]
 
+    init_resp, tools_resp = responses
+    assert init_resp["jsonrpc"] == "2.0"
+    assert init_resp["id"] == 1
+    assert init_resp["result"]["protocolVersion"] == "2025-03-26"
+    assert init_resp["result"]["serverInfo"]["name"] == "deeprag-mcp-server"
 
-def test_mcp_initialize():
-    """initialize 方法应返回 protocol version 和 server info"""
-    response = call_mcp({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
-    assert response["jsonrpc"] == "2.0"
-    assert response["id"] == 1
-    assert "result" in response
-    assert response["result"]["protocolVersion"] == "2025-03-26"
-    assert response["result"]["serverInfo"]["name"] == "deeprag-mcp-server"
-
-
-def test_mcp_tools_list():
-    """tools/list 应返回 5 个工具"""
-    response = call_mcp({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
-    assert "result" in response
-    tools = response["result"]["tools"]
+    tools = tools_resp["result"]["tools"]
     assert len(tools) == 5
-    tool_names = {t["name"] for t in tools}
-    assert tool_names == {"vector_search", "exact_match", "graph_search", "web_search", "rag_query"}
+    assert {t["name"] for t in tools} == {
+        "vector_search",
+        "exact_match",
+        "graph_search",
+        "web_search",
+        "rag_query",
+    }
 
 
 def test_mcp_tools_list_schema():
     """每个工具应有完整的 inputSchema"""
-    response = call_mcp({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}})
+    from src.tools.mcp_server import MCPServer
+
+    response = MCPServer().handle_request(
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}}
+    )
     tools = response["result"]["tools"]
     for tool in tools:
         assert "name" in tool
@@ -65,50 +70,114 @@ def test_mcp_tools_list_schema():
         assert "required" in tool["inputSchema"]
 
 
-def test_mcp_call_vector_search():
-    """vector_search 工具调用"""
-    response = call_mcp({
-        "jsonrpc": "2.0",
-        "id": 4,
-        "method": "tools/call",
-        "params": {
-            "name": "vector_search",
-            "arguments": {"query": "test", "collection": "default", "top_k": 3},
-        },
-    })
+def test_mcp_call_vector_search(monkeypatch):
+    """vector_search 工具调用（内存态 + 显式 mock，避免连无服务端口或吞错假绿）"""
+    import src.pipeline.caches as caches
+    import src.retrieval.agentic_tools as at
+    from src.tools.mcp_server import MCPServer
+
+    class _FakeRetriever:
+        def retrieve(self, query, top_k=5):
+            return [
+                {
+                    "doc_id": "d1",
+                    "content": f"mock result for {query}",
+                    "source": "mock.md",
+                    "page": 1,
+                }
+            ][:top_k]
+
+    monkeypatch.setattr(caches, "USE_QDRANT", True)
+    monkeypatch.setattr(caches, "get_indexer", lambda _col: SimpleNamespace())
+    monkeypatch.setattr(caches, "QdrantHybridRetriever", lambda _idx: _FakeRetriever())
+    monkeypatch.setattr(
+        at,
+        "VectorSearchTool",
+        lambda retriever: SimpleNamespace(
+            search=lambda query, top_k=5: retriever.retrieve(query, top_k=top_k)
+        ),
+    )
+
+    response = MCPServer().handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "vector_search",
+                "arguments": {
+                    "query": "test",
+                    "collection_name": "default",
+                    "top_k": 3,
+                },
+            },
+        }
+    )
     assert "result" in response
-    assert "content" in response["result"]
-    assert response["result"]["content"][0]["type"] == "text"
+    item = response["result"]["content"][0]
+    assert item["type"] == "text"
+    text = item["text"]
+    assert "失败:" not in text and "错误:" not in text
+    assert "mock result for test" in text
 
 
-def test_mcp_call_exact_match():
-    """exact_match 工具应返回文本结果（已实现）"""
-    response = call_mcp({
-        "jsonrpc": "2.0",
-        "id": 5,
-        "method": "tools/call",
-        "params": {"name": "exact_match", "arguments": {"query": "id:123"}},
-    })
+def test_mcp_call_exact_match(monkeypatch, tmp_path):
+    """exact_match 工具应返回真实匹配结果（DATA_DIR 隔离到 tmp_path）"""
+    import sqlite3
+
+    import src.config as cfg
+    from src.tools.mcp_server import MCPServer
+
+    monkeypatch.setattr(cfg, "DATA_DIR", tmp_path)
+    db_file = tmp_path / "knowledge.db"
+    with sqlite3.connect(str(db_file)) as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, content TEXT, source TEXT, metadata TEXT)"
+        )
+        conn.execute(
+            "INSERT INTO documents (id, content, source, metadata) VALUES (?, ?, ?, ?)",
+            ("123", "精确匹配条目123", "exact.md", "{}"),
+        )
+        conn.commit()
+
+    response = MCPServer().handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {"name": "exact_match", "arguments": {"query": "id:123"}},
+        }
+    )
     assert "result" in response
     text = response["result"]["content"][0]["text"]
     assert isinstance(text, str) and len(text) > 0
+    assert "失败:" not in text and "错误:" not in text
+    assert "精确匹配条目123" in text
 
 
 def test_mcp_unknown_method():
     """未知方法应返回 -32601 错误"""
-    response = call_mcp({"jsonrpc": "2.0", "id": 6, "method": "unknown/method", "params": {}})
+    from src.tools.mcp_server import MCPServer
+
+    response = MCPServer().handle_request(
+        {"jsonrpc": "2.0", "id": 6, "method": "unknown/method", "params": {}}
+    )
     assert "error" in response
     assert response["error"]["code"] == -32601
 
 
 def test_mcp_unknown_tool():
     """未知工具应返回文本提示（执行器不抛协议错误）"""
-    response = call_mcp({
-        "jsonrpc": "2.0",
-        "id": 7,
-        "method": "tools/call",
-        "params": {"name": "nonexistent_tool", "arguments": {}},
-    })
+    from src.tools.mcp_server import MCPServer
+
+    response = MCPServer().handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {"name": "nonexistent_tool", "arguments": {}},
+        }
+    )
     assert "result" in response
     text = response["result"]["content"][0]["text"]
     assert "未知工具" in text

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>AI 产品原型与质效评测实验台 · DeepRAG</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%231e3a5f'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='30' font-family='sans-serif' font-weight='700'>PM</text></svg>" />
-<meta name="description" content="免登录在线实验台：含 PRD 决策链工作台、DeepRAG 成本与缓存仪表盘交互原型、IoT-AI 5 节点评测消融与 40 样本基线证伪报告。" />
+<meta name="description" content="免登录在线作品集与实验台：置顶展示 C1 Agent防空转防假绿巡检台、C2 非标脏表HITL审核台、C3 模型网关故障注入看板、C4 评测契约与κ校准台，以及 DeepRAG 成本原型与 40 样本证伪报告。" />
 <style>
   :root {
     --bg: #f8fafc;
@@ -322,6 +322,7 @@
       <span class="brand-tag">免登录直开</span>
     </div>
     <nav class="nav">
+      <a href="#c-suite" style="color:var(--blue);font-weight:700;">C1–C4 差异化四件套</a>
       <a href="deeprag-versions-prototype.html">多版本原型 (V1/V2/V3)</a>
       <a href="#cost-prd">成本仪表盘 PRD</a>
       <a href="#prd-studio">PM 工作台</a>
@@ -336,20 +337,120 @@
 
 <main class="container">
   <section class="hero">
-    <h1>AI 产品原型与质效评测实验台</h1>
+    <h1>AI 质效工程 · 差异化作品集与原型实验台</h1>
     <p>
-      集中展示与 <a href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener" style="color:#bfdbfe;text-decoration:underline;">Alelasi/deep-rag</a> 配套的 4 项可交互产品设计与评测工具：免登录直接在浏览器打开体验，所有指标同步标注题集规模、复现口径与已知边界。
+      将 <strong>C1–C4 四套独立差异化工程作品</strong>（Agent 防假绿巡检、非标脏表 HITL、网关故障注入压测、评测契约与 κ 校准）与 <a href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener" style="color:#bfdbfe;text-decoration:underline;">Alelasi/deep-rag</a> 工程底座集中置于免登录静态站：浏览器直开体验，全部合成演示集与离线实测口径均已显式标明。
     </p>
     <div class="btn-row">
-      <a class="btn btn-primary" href="deeprag-versions-prototype.html">多版本 PRD 与原型（V1/V2/V3）</a>
-      <a class="btn btn-ghost" href="judge-calibration.html">三栏人机校准与门控台</a>
-      <a class="btn btn-ghost" href="cost-dashboard.html">成本仪表盘与 US-3/4 原型</a>
-      <a class="btn btn-ghost" href="prd-studio/index.html">PM 决策链工作台 (prd-studio)</a>
-      <a class="btn btn-ghost" href="../index.html">DeepRAG 架构展示</a>
-      <a class="btn btn-ghost" href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener">GitHub 源码仓库</a>
+      <a class="btn btn-primary" href="agent-guard-bench.html">C1 · Agent 防假绿巡检台</a>
+      <a class="btn btn-primary" href="dirty-table-hitl.html">C2 · 脏表 HITL 审核台</a>
+      <a class="btn btn-primary" href="eval-spec-studio/index.html">C4 · 评测契约与 κ 校准台</a>
+      <a class="btn btn-ghost" href="llm-gateway-lab.html">C3 · 网关故障注入压测</a>
+      <a class="btn btn-ghost" href="prd-studio/index.html">PM 决策链工作台</a>
+      <a class="btn btn-ghost" href="deeprag-versions-prototype.html">DeepRAG 多版本原型</a>
+      <a class="btn btn-ghost" href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener">GitHub 源码</a>
     </div>
   </section>
 
+  <!-- 置顶核心：C1–C4 差异化四件套 -->
+  <div class="sec-head" id="c-suite" style="margin-top:8px;">
+    <h2>差异化代表作 · C1–C4 独立工程四件套（免登录可交互）</h2>
+    <span class="pill pill-ok">16/16 离线自测全绿 · 零外部依赖</span>
+  </div>
+  <section class="grid-2" style="margin-bottom:24px;">
+    <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-top:3px solid #ef4444;">
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <strong style="font-size:16px;color:var(--navy);">C1 · agent-guard-bench</strong>
+          <span class="pill pill-warn">合成演示集 · N=20</span>
+        </div>
+        <div style="font-size:13.5px;font-weight:600;color:var(--ink);margin-bottom:6px;">Agent 执行防空转与防假绿 MAST 轨迹巡检台</div>
+        <p style="font-size:13px;color:var(--muted);margin:0 0 12px;">
+          纯 Python 标准库实现 7 类确定性审计规则，精准定位连续 3 次同参死循环、<code>|| true</code> 假绿宣称、越界拦截与写后未测，并核算 <code>passed_checks / 1k_tokens</code> 有效校验密度。
+        </p>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--navy);margin-bottom:14px;">
+          <span>检出 <strong>TPR=1.0 / FPR=0.0</strong></span>
+          <span>平均健康分 <strong>66.2</strong></span>
+          <span>命中 <strong>28 项（P0: 11）</strong></span>
+        </div>
+      </div>
+      <div class="btn-row">
+        <a class="btn btn-primary" href="agent-guard-bench.html">打开交互巡检报告</a>
+        <span style="font-size:12px;color:var(--faint);align-self:center;">适配：测开 / AI 质效 / Agent 工程</span>
+      </div>
+    </article>
+
+    <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-top:3px solid #2563eb;">
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <strong style="font-size:16px;color:var(--navy);">C2 · dirty-table-hitl</strong>
+          <span class="pill pill-warn">全合成脏表 · 60 行</span>
+        </div>
+        <div style="font-size:13.5px;font-weight:600;color:var(--ink);margin-bottom:6px;">非标脏数据入库前规则初筛与 HITL 人工核对台</div>
+        <p style="font-size:13px;color:var(--muted);margin:0 0 12px;">
+          先用 0 Token 确定性规则输出精确单元格坐标（<code>row_3:col_total_amount</code>），拦截金额勾稽不符、公式注入、XSS 与备注冲突，经人工点选采纳或驳回后导出转义 CSV 与审计 JSON（静态回放状态存本机 <code>localStorage</code>）。
+        </p>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--navy);margin-bottom:14px;">
+          <span>对拍 <strong>TP=27 / FP=0 / FN=0</strong></span>
+          <span>坐标 <strong>F1=100.0%</strong></span>
+          <span>问题 <strong>P0: 14 / P1: 12 / P2: 1</strong></span>
+        </div>
+      </div>
+      <div class="btn-row">
+        <a class="btn btn-primary" href="dirty-table-hitl.html">打开人工核对工作台</a>
+        <span style="font-size:12px;color:var(--faint);align-self:center;">适配：AI 产品 / 数据质效 / RPA</span>
+      </div>
+    </article>
+
+    <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-top:3px solid #10b981;">
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <strong style="font-size:16px;color:var(--navy);">C3 · llm-gateway-lab</strong>
+          <span class="pill pill-warn">本地受控 Mock · N=120</span>
+        </div>
+        <div style="font-size:13.5px;font-weight:600;color:var(--ink);margin-bottom:6px;">多厂商模型网关受控故障注入与延迟压测看板</div>
+        <p style="font-size:13px;color:var(--muted);margin:0 0 12px;">
+          基于固定种子（<code>20261224</code>）向本地 Mock Server 注入 <code>429</code>、<code>503</code>、挂起超时、半截 SSE、仅吐推理无正文与 <code>401/403</code> 封禁，对比「默认隐藏重试」与「<code>max_retries=0</code> + 冷却隔离 + 快速切换」。
+        </p>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--navy);margin-bottom:14px;">
+          <span>有效正文 <strong>54.2% → 75.8%</strong></span>
+          <span>P95 <strong>329.4 → 220.9 ms</strong></span>
+          <span>死节点复打 <strong>89 → 0 次</strong></span>
+        </div>
+      </div>
+      <div class="btn-row">
+        <a class="btn btn-primary" href="llm-gateway-lab.html">查看故障注入对比看板</a>
+        <span style="font-size:12px;color:var(--faint);align-self:center;">适配：AI 平台 / 网关稳定性 / 后端</span>
+      </div>
+    </article>
+
+    <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-top:3px solid #6366f1;">
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <strong style="font-size:16px;color:var(--navy);">C4 · eval-spec-studio</strong>
+          <span class="pill pill-ok">12 题实跑 + 合成盲标 κ</span>
+        </div>
+        <div style="font-size:13.5px;font-weight:600;color:var(--ink);margin-bottom:6px;">评测契约、混淆矩阵与人机一致率 Cohen's κ 校准台</div>
+        <p style="font-size:13px;color:var(--muted);margin:0 0 12px;">
+          整合三栏工作区：展示 <code>iot-ai-eval-bench</code> 12 题混合门控真实对照，支持浏览器端导入 CSV/JSONL 即时重算多分类混淆矩阵与 Cohen's κ（含 <code>P_e=1</code> 退化保护），并一键导出 Markdown 审计卡。
+        </p>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--navy);margin-bottom:14px;">
+          <span>Badcase 检出 <strong>66.7% → 100%</strong></span>
+          <span>FPR/FNR <strong>双 0.0%</strong></span>
+          <span>纯前端 <strong>可导 CSV/MD</strong></span>
+        </div>
+      </div>
+      <div class="btn-row">
+        <a class="btn btn-primary" href="eval-spec-studio/index.html">进入三栏校准工作台</a>
+        <span style="font-size:12px;color:var(--faint);align-self:center;">适配：AI 产品助理 / AI 质效评测</span>
+      </div>
+    </article>
+  </section>
+
+  <div class="sec-head" style="margin-top:8px;">
+    <h2>DeepRAG 工程底座配套原型与评测证据</h2>
+    <span class="pill pill-blue">淡化通用聊天叙事 · 聚焦护栏与回归</span>
+  </div>
   <section class="kpi-grid">
     <div class="kpi-card">
       <div class="kpi-label">模块 1 · 成本原型 &amp; PRD</div>
@@ -608,7 +709,8 @@ JP = (逗号顿号数 &gt;= 6) ? J : P                 // 命中率 50.0%（阈�
       <div>
         <h3 style="margin-top:0;">已验证可复现资产</h3>
         <ul style="font-size:13px; padding-left:18px; margin:0;">
-          <li><strong>DeepRAG</strong>：本地 <code>pytest -m L1</code> <code>332 passed, 7 skipped</code>；<code>e2e_20</code> 主路径回归 <code>0.95</code>（20 题离线启发式）；意图 L1 约 <code>72%</code>（150 题）；中位延迟 <code>1.2s</code> / 慢峰 <code>60–122s</code>。</li>
+          <li><strong>C1–C4 四套独立作品集</strong>：总测试集 <code>16/16</code> 离线全绿；其中 C1（20 条轨迹）、C2（60 行脏表）、C3（<code>seed=20261224</code>，120 次本地 Mock 压测）、C4（合成双人盲标集）均已显式标注为合成或本地受控演示数据，非生产日志或公网厂商 SLA。</li>
+          <li><strong>DeepRAG</strong>：离线测试层 <code>58</code> 个 <code>test_*.py</code> 文件（注：仓内主回归口径见 GitHub README）；<code>e2e_20</code> 主路径回归 <code>0.95</code>（20 题离线启发式）；意图 L1 约 <code>72%</code>（150 题）；中位延迟 <code>1.2s</code> / 慢峰 <code>60–122s</code>。</li>
           <li><strong>IoT-AI 评测台</strong>：<code>5</code> 条离线单元测试全过；12 题四路实测留存完整 JSON 报告。</li>
           <li><strong>prd-studio</strong>：纯静态零后端依赖，支持导入/导出 JSON 与一键 Markdown 导出。</li>
           <li><strong>40 样本否定性评测</strong>：随机种子 <code>20260803</code> 可复现，40 条特征与输出逐行留痕。</li>

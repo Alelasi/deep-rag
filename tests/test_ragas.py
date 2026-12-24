@@ -1,4 +1,5 @@
 """RAGAS评测测试 — 验证评测系统"""
+import os
 import sys
 from pathlib import Path
 
@@ -140,6 +141,10 @@ def test_ragas_batch_evaluation():
 
 
 @pytest.mark.L3
+@pytest.mark.skipif(
+    os.getenv("GITHUB_ACTIONS") == "true" or os.getenv("CI") == "true",
+    reason="CI 无真实 Qdrant 服务与 general_kb 集合，跳过 L3 集成用例",
+)
 def test_ragas_with_real_pipeline():
     """测试与真实Pipeline集成（需要本机 Qdrant 服务与 general_kb 集合）"""
     print("=== 测试3: 与真实Pipeline集成 ===")

@@ -586,8 +586,17 @@ class TestConfigWave3L1:
             monkeypatch.delenv("_TEST_BOOL", raising=False)
             assert cfg._env_bool("_TEST_BOOL", True) is True
 
-            # get_embedding_dim
+            # get_embedding_dim（隔离 sentence_transformers，防止向 huggingface.co 建连）
             assert cfg.get_embedding_dim("BAAI/bge-base-zh-v1.5") == 768
+            monkeypatch.setitem(
+                sys.modules,
+                "sentence_transformers",
+                SimpleNamespace(
+                    SentenceTransformer=lambda _name: (_ for _ in ()).throw(
+                        OSError("offline test")
+                    )
+                ),
+            )
             with pytest.raises(ValueError):
                 cfg.get_embedding_dim("nonexistent/embed-model-xyz")
 

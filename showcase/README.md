@@ -17,6 +17,14 @@ showcase/
 │   └── data/
 │       ├── metrics.json     # 真实指标数据（含来源标注）
 │       └── vector-db.json   # 向量数据库对比数据
+├── pm/
+│   ├── index.html                  # C1–C4 差异化作品集 + DeepRAG 原型总入口
+│   ├── agent-guard-bench.html      # C1: Agent 防空转防假绿 MAST 轨迹巡检台（合成演示集）
+│   ├── dirty-table-hitl.html       # C2: 非标脏表规则初筛与 HITL 审核台（全合成 60 行）
+│   ├── llm-gateway-lab.html        # C3: 模型网关故障注入与延迟压测看板（本地 Mock）
+│   ├── eval-spec-studio/           # C4: 评测契约与 Cohen's κ 校准三栏静态台
+│   ├── prd-studio/                 # 脱敏版 PM 8 步决策链工作台
+│   └── ...                         # 成本仪表盘 / 多版本原型 / 三栏人机校准台
 └── README.md
 ```
 

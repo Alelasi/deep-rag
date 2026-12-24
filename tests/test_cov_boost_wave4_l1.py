@@ -938,8 +938,18 @@ class TestCostTrackerWave4L1:
             tracker = ct_iso.CostTracker()
             assert tracker.count_tokens("hello") == int(5 * 1.3)
 
-        # __main__ (630-655)
-        runpy.run_path(ct.__file__, run_name="__main__")
+        # __main__ (630-655)：隔离 tiktoken，避免无缓存时联网拉取 BPE 词表
+        with monkeypatch.context() as m:
+            m.setitem(
+                sys.modules,
+                "tiktoken",
+                SimpleNamespace(
+                    encoding_for_model=lambda _m: SimpleNamespace(
+                        encode=lambda text: list(text)
+                    )
+                ),
+            )
+            runpy.run_path(ct.__file__, run_name="__main__")
 
 
 # ============================================================

@@ -125,6 +125,8 @@ class _FakeRetriever:
 def _make_fake_indexer(monkeypatch, retriever: _FakeRetriever, embedder=None):
     import src.retrieval.qdrant_indexer as qi
 
+    # 离线单测隔离 tiktoken 词表下载，避免干净 Runner 无缓存触发 SocketBlockedError
+    monkeypatch.setattr(qi, "_token_length", len)
     monkeypatch.setattr(qi, "get_qdrant_retriever", lambda name: retriever)
     idx = qi.QdrantIndexer(retriever.collection_name)
     idx._embedder = embedder or _FakeEmbedder()

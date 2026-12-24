@@ -169,10 +169,21 @@ pytestmark = pytest.mark.L1
 def test_answer_similarity_ranks_related_higher():
     """相似度口径的护栏：同一句话趋近 1，不相关句子明显更低。
 
-    这条用例不需要跑整个测试集，只验证 AccuracyTester 打分逻辑本身没被改坏。
+    注入轻量确定性假向量器，纯离线验证 AccuracyTester 余弦相似度排序逻辑。
     """
-    pytest.importorskip("sentence_transformers")
+    import numpy as np
+
+    class _CharBagEmbedder:
+        def encode(self, texts):
+            vocab = sorted({ch for t in texts for ch in t})
+            mat = []
+            for t in texts:
+                vec = np.array([float(t.count(ch)) for ch in vocab], dtype=float)
+                mat.append(vec)
+            return mat
+
     tester = AccuracyTester()
+    tester._embedder = _CharBagEmbedder()
     same = tester._compute_similarity("牛顿第二定律：F=ma", "牛顿第二定律：F=ma")
     other = tester._compute_similarity(
         "牛顿第二定律：F=ma", "光合作用把二氧化碳变成氧气"

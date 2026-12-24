@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>llm-gateway-lab 对照压测看板</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23059669'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='26' font-family='sans-serif' font-weight='700'>C3</text></svg>" />
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #121a2f;
+      --surface-alt: #18233e;
+      --border: #263458;
+      --text: #e6ecf8;
+      --muted: #98a6c4;
+      --accent: #38bdf8;
+      --baseline: #f97316;
+      --hardened: #10b981;
+      --warn: #fbbf24;
+      --bad: #fb7185;
+      --good: #34d399;
+    }
+    html[data-theme="light"] {
+      --bg: #f4f7fb;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #dbe3ef;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #0284c7;
+      --baseline: #ea580c;
+      --hardened: #059669;
+      --warn: #d97706;
+      --bad: #e11d48;
+      --good: #059669;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+    .container {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 24px 18px 40px;
+    }
+    .banner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      padding: 18px 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      margin-bottom: 18px;
+    }
+    .banner h1 {
+      margin: 0 0 6px 0;
+      font-size: 1.35rem;
+      letter-spacing: 0.2px;
+    }
+    .scope-pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .meta-line {
+      margin-top: 8px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .theme-btn {
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 0.88rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .kpi-label {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .kpi-val {
+      font-size: 1.45rem;
+      font-weight: 700;
+      color: var(--good);
+    }
+    .kpi-sub {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+      min-width: 0;
+    }
+    .panel h2 {
+      margin: 0 0 12px 0;
+      font-size: 1.05rem;
+    }
+    .chart-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .grid-line { stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 3; }
+    .axis-text { fill: var(--muted); font-size: 11px; }
+    .axis-label { fill: var(--text); font-size: 11.5px; font-weight: 500; }
+    .bar-val { fill: var(--muted); font-size: 10.5px; }
+    .legend-text { fill: var(--text); font-size: 11.5px; }
+    .bar-baseline { fill: var(--baseline); }
+    .bar-hardened { fill: var(--hardened); }
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    table {
+      width: 100%;
+      min-width: 640px;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+    th, td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      word-break: break-word;
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      background: var(--surface-alt);
+    }
+    .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .bad { color: var(--bad); font-weight: 600; }
+    .good { color: var(--good); font-weight: 600; }
+    code {
+      background: var(--surface-alt);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+    }
+    @media (max-width: 920px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .charts-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 520px) {
+      .container { padding: 14px 12px 28px; }
+      .kpi-grid { grid-template-columns: 1fr; }
+      .banner h1 { font-size: 1.15rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div style="margin-bottom:12px;font-size:0.86rem;"><a href="index.html" style="color:var(--accent);text-decoration:none;font-weight:600;">← 返回作品集首页（C1–C4）</a></div>
+    <header class="banner">
+      <div>
+        <h1>llm-gateway-lab 多厂商免费模型网关故障注入与延迟压测看板</h1>
+        <span class="scope-pill">本地受控故障注入实验（非公网真实厂商 SLA）</span>
+        <div class="meta-line">
+          Seed: <code>20261224</code> ｜
+          每策略请求数: <code>120</code> ｜
+          流式模式: <code>True</code> ｜
+          生成时间(UTC): <code>2026-12-24T03:53:31Z</code>
+        </div>
+      </div>
+      <button id="themeToggle" class="theme-btn" type="button">切换浅色主题</button>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">有效正文率提升</div>
+        <div class="kpi-val">75.8%</div>
+        <div class="kpi-sub">Baseline 54.2%（+21.66 pp）</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">端到端 P95 延迟降幅</div>
+        <div class="kpi-val">-32.9%</div>
+        <div class="kpi-sub">329.4 ms -> 220.9 ms</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">平均尝试次数降幅</div>
+        <div class="kpi-val">-34.1%</div>
+        <div class="kpi-sub">1.71 -> 1.12 次/请求</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">死节点复打拦截</div>
+        <div class="kpi-val">0 次</div>
+        <div class="kpi-sub">Baseline 复打 89 次（401/403 隔离生效）</div>
+      </div>
+    </section>
+
+    <section class="charts-grid">
+      <div class="panel">
+        <h2>延迟分位对比（ms，越低越好）</h2>
+        <svg viewBox="0 0 640 290" class="chart-svg" role="img" aria-label="延迟分位对照柱状图">
+<line x1="56" y1="238.0" x2="616" y2="238.0" class="grid-line" />
+<text x="48" y="242.0" text-anchor="end" class="axis-text">0 ms</text>
+<line x1="56" y1="187.0" x2="616" y2="187.0" class="grid-line" />
+<text x="48" y="191.0" text-anchor="end" class="axis-text">99 ms</text>
+<line x1="56" y1="136.0" x2="616" y2="136.0" class="grid-line" />
+<text x="48" y="140.0" text-anchor="end" class="axis-text">199 ms</text>
+<line x1="56" y1="85.0" x2="616" y2="85.0" class="grid-line" />
+<text x="48" y="89.0" text-anchor="end" class="axis-text">298 ms</text>
+<line x1="56" y1="34.0" x2="616" y2="34.0" class="grid-line" />
+<text x="48" y="38.0" text-anchor="end" class="axis-text">397 ms</text>
+<rect x="84.0" y="215.8" width="38.0" height="22.2" rx="4" class="bar-baseline"><title>端到端 P50 Baseline: 43.3 ms</title></rect>
+<text x="103.0" y="210.8" text-anchor="middle" class="bar-val">43.3</text>
+<rect x="130.0" y="216.9" width="38.0" height="21.1" rx="4" class="bar-hardened"><title>端到端 P50 Hardened: 41.2 ms</title></rect>
+<text x="149.0" y="211.9" text-anchor="middle" class="bar-val">41.2</text>
+<text x="126.0" y="266" text-anchor="middle" class="axis-label">端到端 P50</text>
+<rect x="224.0" y="68.9" width="38.0" height="169.1" rx="4" class="bar-baseline"><title>端到端 P95 Baseline: 329.4 ms</title></rect>
+<text x="243.0" y="63.9" text-anchor="middle" class="bar-val">329.4</text>
+<rect x="270.0" y="124.6" width="38.0" height="113.4" rx="4" class="bar-hardened"><title>端到端 P95 Hardened: 220.9 ms</title></rect>
+<text x="289.0" y="119.6" text-anchor="middle" class="bar-val">220.9</text>
+<text x="266.0" y="266" text-anchor="middle" class="axis-label">端到端 P95</text>
+<rect x="364.0" y="34.0" width="38.0" height="204.0" rx="4" class="bar-baseline"><title>端到端 P99 Baseline: 397.3 ms</title></rect>
+<text x="383.0" y="29.0" text-anchor="middle" class="bar-val">397.3</text>
+<rect x="410.0" y="119.9" width="38.0" height="118.1" rx="4" class="bar-hardened"><title>端到端 P99 Hardened: 230.0 ms</title></rect>
+<text x="429.0" y="114.9" text-anchor="middle" class="bar-val">230.0</text>
+<text x="406.0" y="266" text-anchor="middle" class="axis-label">端到端 P99</text>
+<rect x="504.0" y="222.8" width="38.0" height="15.2" rx="4" class="bar-baseline"><title>TTFT P95 Baseline: 29.5 ms</title></rect>
+<text x="523.0" y="217.8" text-anchor="middle" class="bar-val">29.5</text>
+<rect x="550.0" y="222.7" width="38.0" height="15.3" rx="4" class="bar-hardened"><title>TTFT P95 Hardened: 29.9 ms</title></rect>
+<text x="569.0" y="217.7" text-anchor="middle" class="bar-val">29.9</text>
+<text x="546.0" y="266" text-anchor="middle" class="axis-label">TTFT P95</text>
+<rect x="430" y="8" width="12" height="12" rx="3" class="bar-baseline" /><text x="448" y="18" class="legend-text">Baseline</text><rect x="525" y="8" width="12" height="12" rx="3" class="bar-hardened" /><text x="543" y="18" class="legend-text">Hardened</text>
+</svg>
+      </div>
+      <div class="panel">
+        <h2>注入故障构成分布（服务端实测命中次数）</h2>
+        <svg viewBox="0 0 640 314" class="chart-svg" role="img" aria-label="故障注入构成分布图">
+<rect x="430" y="6" width="12" height="12" rx="3" class="bar-baseline" />
+<text x="448" y="16" class="legend-text">Baseline 命中</text>
+<rect x="535" y="6" width="12" height="12" rx="3" class="bar-hardened" />
+<text x="553" y="16" class="legend-text">Hardened 命中</text>
+<text x="178" y="48" text-anchor="end" class="axis-label">正常快响 (200)</text>
+<rect x="188" y="34" width="284.3" height="10" rx="3" class="bar-baseline" />
+<text x="478.3" y="43" class="bar-val">65</text>
+<rect x="188" y="47" width="398.0" height="10" rx="3" class="bar-hardened" />
+<text x="592.0" y="56" class="bar-val">91</text>
+<text x="178" y="86" text-anchor="end" class="axis-label">SSE 半截断流</text>
+<rect x="188" y="72" width="48.1" height="10" rx="3" class="bar-baseline" />
+<text x="242.1" y="81" class="bar-val">11</text>
+<rect x="188" y="85" width="43.7" height="10" rx="3" class="bar-hardened" />
+<text x="237.7" y="94" class="bar-val">10</text>
+<text x="178" y="124" text-anchor="end" class="axis-label">仅 reasoning_content 空正文</text>
+<rect x="188" y="110" width="56.9" height="10" rx="3" class="bar-baseline" />
+<text x="250.9" y="119" class="bar-val">13</text>
+<rect x="188" y="123" width="35.0" height="10" rx="3" class="bar-hardened" />
+<text x="229.0" y="132" class="bar-val">8</text>
+<text x="178" y="162" text-anchor="end" class="axis-label">429 限流</text>
+<rect x="188" y="148" width="39.4" height="10" rx="3" class="bar-baseline" />
+<text x="233.4" y="157" class="bar-val">9</text>
+<rect x="188" y="161" width="52.5" height="10" rx="3" class="bar-hardened" />
+<text x="246.5" y="170" class="bar-val">12</text>
+<text x="178" y="200" text-anchor="end" class="axis-label">503 服务不可用</text>
+<rect x="188" y="186" width="35.0" height="10" rx="3" class="bar-baseline" />
+<text x="229.0" y="195" class="bar-val">8</text>
+<rect x="188" y="199" width="17.5" height="10" rx="3" class="bar-hardened" />
+<text x="211.5" y="208" class="bar-val">4</text>
+<text x="178" y="238" text-anchor="end" class="axis-label">挂起超时 (504)</text>
+<rect x="188" y="224" width="39.4" height="10" rx="3" class="bar-baseline" />
+<text x="233.4" y="233" class="bar-val">9</text>
+<rect x="188" y="237" width="39.4" height="10" rx="3" class="bar-hardened" />
+<text x="233.4" y="246" class="bar-val">9</text>
+<text x="178" y="276" text-anchor="end" class="axis-label">401/403 永久封禁</text>
+<rect x="188" y="262" width="393.6" height="10" rx="3" class="bar-baseline" />
+<text x="587.6" y="271" class="bar-val">90</text>
+<rect x="188" y="275" width="4.4" height="10" rx="3" class="bar-hardened" />
+<text x="198.4" y="284" class="bar-val">1</text>
+</svg>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Baseline vs Hardened 策略对照明细</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>指标</th>
+              <th>Baseline（反面基线）</th>
+              <th>Hardened（加固策略）</th>
+              <th>工程解读</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>HTTP 200 返回率</td><td class="num bad">74.2%</td><td class="num good">75.8%</td><td>Baseline 含假 200（断流/空正文）</td></tr>
+<tr><td>有效正文率（排除空正文与断流）</td><td class="num bad">54.2%</td><td class="num good">75.8%</td><td>+21.66 pp</td></tr>
+<tr><td>总 HTTP 尝试次数</td><td class="num bad">205</td><td class="num good">135</td><td>单请求均值 1.71 -&gt; 1.12</td></tr>
+<tr><td>端到端 P50 延迟</td><td class="num bad">43.3 ms</td><td class="num good">41.2 ms</td><td>中位响应速度</td></tr>
+<tr><td>端到端 P95 延迟</td><td class="num bad">329.4 ms</td><td class="num good">220.9 ms</td><td>下降 32.9%</td></tr>
+<tr><td>端到端 P99 延迟</td><td class="num bad">397.3 ms</td><td class="num good">230.0 ms</td><td>长尾故障遏制</td></tr>
+<tr><td>TTFT P50 / P95</td><td class="num bad">21.1 ms / 29.5 ms</td><td class="num good">22.7 ms / 29.9 ms</td><td>流式首字延迟</td></tr>
+<tr><td>超时放大倍数（超时请求均值÷单次超时）</td><td class="num bad">1.48x</td><td class="num good">1.03x</td><td>峰值比 1.87x vs 1.18x</td></tr>
+<tr><td>冷却跳过 / 故障转移次数</td><td class="num bad">0 / 0</td><td class="num good">303 / 15</td><td>429/503 冷却与快速换槽</td></tr>
+<tr><td>永久隔离数 / 死节点复打次数</td><td class="num bad">0 / 89</td><td class="num good">1 / 0</td><td>401/403 永久熔断防线</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>模拟槽位池配置（严格脱敏，零真实密钥）</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>槽位 ID</th>
+              <th>模拟提供商</th>
+              <th>模拟模型</th>
+              <th>脱敏凭证</th>
+              <th>预设状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>slot-alpha</code></td><td>mock-vendor-a</td><td>mock-free-70b</td><td><code>demo***1001</code></td><td>可动态注入故障</td></tr>
+<tr><td><code>slot-beta</code></td><td>mock-vendor-b</td><td>mock-free-32b</td><td><code>demo***2002</code></td><td>可动态注入故障</td></tr>
+<tr><td><code>slot-gamma</code></td><td>mock-vendor-c</td><td>mock-free-72b</td><td><code>demo***3003</code></td><td>可动态注入故障</td></tr>
+<tr><td><code>slot-delta</code></td><td>mock-vendor-d</td><td>mock-free-14b</td><td><code>demo***4004</code></td><td>默认封禁槽位 (401/403)</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>典型差异请求追踪样本（前 16 条）</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>请求</th>
+              <th>Baseline 路径</th>
+              <th>Hardened 路径</th>
+              <th>有效正文变化</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="num">#2</td><td>slot-beta (reasoning_only, 1次, 39.0ms)</td><td>slot-gamma (ok, 2次, 78.8ms)</td><td>无效 -> 有效</td></tr>
+<tr><td class="num">#3</td><td>slot-gamma (reasoning_only, 2次, 329.2ms)</td><td>slot-gamma (hang_timeout, 1次, 221.0ms)</td><td>无效 -> 无效</td></tr>
+<tr><td class="num">#4</td><td>slot-delta (auth_banned_401_403, 3次, 165.7ms)</td><td>slot-alpha (ok, 2次, 49.8ms)</td><td>无效 -> 有效</td></tr>
+<tr><td class="num">#8</td><td>slot-delta (auth_banned_401_403, 3次, 185.4ms)</td><td>slot-alpha (ok, 1次, 39.5ms)</td><td>无效 -> 有效</td></tr>
+<tr><td class="num">#12</td><td>slot-delta (auth_banned_401_403, 3次, 165.6ms)</td><td>slot-alpha (ok, 1次, 36.1ms)</td><td>无效 -> 有效</td></tr>
+<tr><td class="num">#15</td><td>slot-gamma (ok, 2次, 87.6ms)</td><td>slot-beta (ok, 3次, 89.6ms)</td><td>有效 -> 有效</td></tr>
+<tr><td class="num">#16</td><td>slot-delta (auth_banned_401_403, 3次, 166.3ms)</td><td>slot-beta (hang_timeout, 1次, 221.6ms)</td><td>无效 -> 无效</td></tr>
+<tr><td class="num">#18</td><td>slot-beta (ok, 1次, 31.6ms)</td><td>slot-alpha (hang_timeout, 1次, 220.9ms)</td><td>有效 -> 无效</td></tr>
+<tr><td class="num">#20</td><td>slot-delta (auth_banned_401_403, 3次, 166.8ms)</td><td>slot-gamma (ok, 1次, 37.3ms)</td><td>无效 -> 有效</td></tr>
+<tr><td class="num">#22</td><td>slot-beta (ok, 1次, 32.1ms)</td><td>slot-gamma (sse_truncated, 1次, 32.3ms)</td><td>有效 -> 无效</td></tr>
+<tr><td class="num">#23</td><td>slot-gamma (sse_truncated, 3次, 210.0ms)</td><td>slot-beta (ok, 1次, 45.4ms)</td><td>无效 -> 有效</td></tr>
+<tr><td class="num">#24</td><td>slot-delta (auth_banned_401_403, 3次, 166.9ms)</td><td>slot-beta (ok, 1次, 40.8ms)</td><td>无效 -> 有效</td></tr>
+<tr><td class="num">#26</td><td>slot-beta (sse_truncated, 1次, 25.6ms)</td><td>slot-gamma (ok, 2次, 65.3ms)</td><td>无效 -> 有效</td></tr>
+<tr><td class="num">#27</td><td>slot-gamma (ok, 3次, 449.6ms)</td><td>slot-gamma (hang_timeout, 1次, 231.8ms)</td><td>有效 -> 无效</td></tr>
+<tr><td class="num">#28</td><td>slot-delta (auth_banned_401_403, 3次, 165.1ms)</td><td>slot-beta (reasoning_only, 1次, 45.6ms)</td><td>无效 -> 无效</td></tr>
+<tr><td class="num">#31</td><td>slot-gamma (ok, 1次, 34.5ms)</td><td>slot-alpha (rate_limit_429, 1次, 5.9ms)</td><td>有效 -> 无效</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+  <script>
+    (function () {
+      var btn = document.getElementById("themeToggle");
+      var root = document.documentElement;
+      if (!btn) return;
+      btn.addEventListener("click", function () {
+        var cur = root.getAttribute("data-theme") || "dark";
+        var next = cur === "dark" ? "light" : "dark";
+        root.setAttribute("data-theme", next);
+        btn.textContent = next === "dark" ? "切换浅色主题" : "切换深色主题";
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -361,7 +361,7 @@ class TestRetrieversSuite:
 # 3. AgenticTools & AgentRouter & Cache
 # ---------------------------------------------------------------------------
 class TestToolsRouterAndCache:
-    def test_exact_match_graph_kbstats_and_toolbox(self, tmp_path):
+    def test_exact_match_graph_kbstats_and_toolbox(self, tmp_path, monkeypatch):
         from src.retrieval.agentic_tools import (
             AgenticRAGToolbox,
             ExactMatchTool,
@@ -399,7 +399,12 @@ class TestToolsRouterAndCache:
             assert len(g_hits) == 2
             assert {h["metadata"]["direction"] for h in g_hits} == {"out", "in"}
 
-        # KBStatsTool（已修 os.rglob -> Path.rglob）
+        # KBStatsTool（隔离 Chroma HttpClient 与 DOCS_DIR，避免无超时探测 localhost:8000）
+        monkeypatch.setattr(
+            "src.config.get_chroma_client",
+            lambda: SimpleNamespace(list_collections=lambda: []),
+        )
+        monkeypatch.setattr("src.config.DOCS_DIR", tmp_path)
         stats_doc = KBStatsTool().search("stats")
         assert len(stats_doc) == 1 and "Embedding 模型" in stats_doc[0]["page_content"]
 

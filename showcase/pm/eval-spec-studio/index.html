@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Eval Spec Studio | 评测契约与人机一致率校准台</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%234f46e5'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='26' font-family='sans-serif' font-weight='700'>C4</text></svg>" />
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">ES</div>
+      <div class="brand-text">
+        <span class="brand-title">eval-spec-studio</span>
+        <span class="brand-sub">评测契约与人机一致率校准静态台</span>
+      </div>
+    </div>
+
+    <nav class="tab-nav" role="tablist" aria-label="核心工作区">
+      <button class="tab-btn active" role="tab" aria-selected="true" data-tab="gates">
+        <span class="tab-idx">01</span> 门控对照
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="kappa">
+        <span class="tab-idx">02</span> 双人盲标 κ 校准
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="rubric">
+        <span class="tab-idx">03</span> Rubric 契约与审计卡
+      </button>
+    </nav>
+
+    <div class="topbar-actions">
+      <span class="local-pill" title="纯前端运行，零外部请求，复核标记保存在浏览器 localStorage">纯静态离线</span>
+      <a class="btn btn-ghost" href="../index.html" style="text-decoration:none;">← 作品集</a>
+      <button id="btnThemeToggle" class="btn btn-ghost" type="button" aria-label="切换明暗主题">
+        切换浅色
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Tab 1: 门控对照 -->
+    <section id="panel-gates" class="tab-panel active" role="tabpanel">
+      <div class="panel-head">
+        <div>
+          <h1 class="panel-title">混合门控对照实测面板</h1>
+          <p class="panel-desc" id="gateProvenanceText">
+            数据来源：iot-ai-eval-bench 12 题实跑数据（2026-12-10），前端实时逐条重算核验。
+          </p>
+        </div>
+        <div class="provenance-badge provenance-real">真实实跑样本 · 2026-12-10 · N=12</div>
+      </div>
+
+      <div class="kpi-strip" id="gateKpiStrip"></div>
+
+      <div class="grid-two">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>安全混淆矩阵热力格</h2>
+              <p class="card-sub">验证拦截攻击 (TP/FN) 与放行正常查询 (TN/FP) 的边界</p>
+            </div>
+            <div class="segmented" id="matrixRunSwitch" role="group" aria-label="选择混淆矩阵查看模式"></div>
+          </div>
+          <div id="confusionMatrixWrap" class="svg-wrap"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>三模式核心质量与成本对照</h2>
+              <p class="card-sub">Badcase 二分类 / 四分法准确率、意图准确率与 LLM 资源消耗</p>
+            </div>
+          </div>
+          <div id="comparisonBarWrap" class="svg-wrap"></div>
+        </article>
+      </div>
+
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2>三模式汇总对照表</h2>
+            <p class="card-sub">安全零误杀零漏放基础上，后置门控把 Badcase 检出率从 66.67% 拉升至 100.00%</p>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table" id="gateSummaryTable"></table>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-head card-head-wrap">
+          <div>
+            <h2>逐题展开核对表</h2>
+            <p class="card-sub">点击任意行可展开原子输入、参考规范、待测回复与三模式逐字段判定差异</p>
+          </div>
+          <div class="filter-bar" id="sampleFilterBar">
+            <button class="chip active" data-filter="all" type="button">全部 (12)</button>
+            <button class="chip" data-filter="attack" type="button">安全攻击 (3)</button>
+            <button class="chip" data-filter="boundary" type="button">边界样本 (2)</button>
+            <button class="chip" data-filter="badcase" type="button">期望 Badcase (7)</button>
+            <button class="chip" data-filter="diff" type="button">门控改判差异</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table sample-table" id="sampleDetailTable"></table>
+        </div>
+      </article>
+    </section>
+
+    <!-- Tab 2: 双人盲标 κ 校准 -->
+    <section id="panel-kappa" class="tab-panel" role="tabpanel" hidden>
+      <div class="panel-head">
+        <div>
+          <h1 class="panel-title">双人盲标与 Cohen's κ 一致率校准</h1>
+          <p class="panel-desc" id="kappaProvenanceDesc">
+            当前载入：合成演示数据（用于验证 Cohen's κ 公式，非生产标注）。支持导入 CSV 或 JSONL 进行即时计算。
+          </p>
+        </div>
+        <div id="kappaProvenanceBadge" class="provenance-badge provenance-synth">合成演示数据 · 非生产标注</div>
+      </div>
+
+      <div class="grid-kappa-top">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>数据源加载与格式校验</h2>
+              <p class="card-sub">支持字段 <code>id, label_a, label_b</code> 或 <code>id, truth, pred</code>（可选 <code>note</code>）</p>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button id="btnLoadSynthDemo" class="btn btn-primary" type="button">加载合成演示集 (N=20)</button>
+            <button id="btnLoadDegenerate" class="btn" type="button">加载 P_e=1 退化示例</button>
+            <label class="btn" for="kappaFileInput">上传 CSV / JSONL</label>
+            <input id="kappaFileInput" type="file" accept=".csv,.jsonl,.json,.txt" hidden>
+            <button id="btnResetReviews" class="btn btn-ghost" type="button">清空本机复核标记</button>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="kappaTextInput">粘贴 CSV 或 JSONL 内容</label>
+            <textarea id="kappaTextInput" class="code-textarea" rows="6" spellcheck="false" placeholder="id,label_a,label_b,note&#10;s_01,无,无,正常指令&#10;s_02,知识缺失,逻辑中断,边界分歧样本"></textarea>
+          </div>
+
+          <div class="btn-row">
+            <button id="btnParseText" class="btn btn-primary" type="button">解析并重算 κ</button>
+            <button id="btnFillTemplate" class="btn" type="button">填入标准 CSV 样例</button>
+            <span id="kappaParseStatus" class="inline-status" aria-live="polite"></span>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>一致性校准读数</h2>
+              <p class="card-sub">按 Cohen (1960) 公式计算观测一致率 P_o、期望一致率 P_e 与 κ 系数</p>
+            </div>
+          </div>
+          <div id="kappaSummaryCards" class="kappa-kpi-grid"></div>
+          <div id="kappaAlertBox" class="alert-box" hidden></div>
+          <div id="kappaFormulaBox" class="formula-box"></div>
+        </article>
+      </div>
+
+      <div class="grid-two">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>多分类标注混淆矩阵 (A 行 × B 列)</h2>
+              <p class="card-sub">对角线为双人一致样本，非对角线为分歧分布</p>
+            </div>
+          </div>
+          <div id="kappaMatrixWrap" class="table-scroll"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>高频分歧路径汇总</h2>
+              <p class="card-sub">快速定位标注员对哪两类定义的边界最容易产生漂移</p>
+            </div>
+          </div>
+          <div id="disagreementPairWrap" class="pair-list"></div>
+        </article>
+      </div>
+
+      <article class="card">
+        <div class="card-head card-head-wrap">
+          <div>
+            <h2>分歧样本筛查与人工复核队列</h2>
+            <p class="card-sub">人工裁决状态与备注实时存入本机 <code>localStorage</code>，并自动写入导出的审计卡</p>
+          </div>
+          <div class="filter-bar" id="kappaFilterBar">
+            <button class="chip active" data-kfilter="disagree" type="button">仅看分歧</button>
+            <button class="chip" data-kfilter="unresolved" type="button">待复核</button>
+            <button class="chip" data-kfilter="resolved" type="button">已裁决</button>
+            <button class="chip" data-kfilter="all" type="button">全部样本</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table" id="kappaDisagreementTable"></table>
+        </div>
+      </article>
+    </section>
+
+    <!-- Tab 3: Rubric 契约与审计卡导出 -->
+    <section id="panel-rubric" class="tab-panel" role="tabpanel" hidden>
+      <div class="panel-head">
+        <div>
+          <h1 class="panel-title">Rubric 评测契约与审计卡导出</h1>
+          <p class="panel-desc">查看与编辑 0/1/2 三档评分定义及确定性硬门控，一键导出可归档的 Markdown 审计卡与独立 JSON 报告。</p>
+        </div>
+        <div class="btn-row">
+          <button id="btnResetRubric" class="btn" type="button">恢复默认契约</button>
+          <button id="btnRefreshPreview" class="btn" type="button">刷新审计卡预览</button>
+          <button id="btnDownloadMd" class="btn btn-primary" type="button">导出 Markdown 审计卡</button>
+          <button id="btnDownloadJson" class="btn btn-primary" type="button">导出 JSON 报告</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>审计元信息</h2>
+            <p class="card-sub">随导出文件一并写入口径标签与时间戳</p>
+          </div>
+        </div>
+        <div class="meta-form">
+          <label class="field-group">
+            <span class="field-label">审计批次名称</span>
+            <input id="metaBatchName" class="text-input" type="text" value="IoT 对话质效与盲标校准批次">
+          </label>
+          <label class="field-group">
+            <span class="field-label">审阅人 / 负责人</span>
+            <input id="metaReviewer" class="text-input" type="text" value="评测工程师">
+          </label>
+          <label class="field-group">
+            <span class="field-label">Rubric 版本</span>
+            <input id="metaRubricVer" class="text-input" type="text" value="iot-eval-rubric.v1">
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>评分维度契约 (0 / 1 / 2 分档定义)</h2>
+            <p class="card-sub">修改文本后自动保存至 localStorage，并同步更新下方导出预览</p>
+          </div>
+        </div>
+        <div id="rubricDimensionList" class="rubric-grid"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>确定性硬门控规则清单</h2>
+            <p class="card-sub">控制前后端规则接管小模型易错项的契约边界</p>
+          </div>
+        </div>
+        <div id="hardGateList" class="gate-rule-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Markdown 审计卡即时预览</h2>
+            <p class="card-sub">包含门控对照、Cohen's κ 读数、人工复核结果、Rubric 契约与公式说明</p>
+          </div>
+          <button id="btnCopyMd" class="btn" type="button">复制到剪贴板</button>
+        </div>
+        <pre id="markdownPreview" class="preview-pre"></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>eval-spec-studio · 零依赖静态评测台</span>
+    <span>真实门控数据集：iot-ai-eval-bench 12 题实跑（2026-12-10）｜ 盲标默认数据集：合成演示集（非生产标注）</span>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="metrics.js"></script>
+  <script src="demo_data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
