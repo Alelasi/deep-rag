@@ -400,10 +400,8 @@ def _get_pm() -> PromptManager:
     if _pm is None:
         from pathlib import Path
 
-        # 项目根目录下的 prompts/ 文件夹
-        project_root = Path(
-            __file__
-        ).parent.parent.parent  # src/tools/modules/ -> project root
+        # src/tools/modules/prompt_manager.py -> 上溯四级到仓库根目录
+        project_root = Path(__file__).resolve().parent.parent.parent.parent
         prompts_dir = project_root / "prompts"
         _pm = PromptManager(prompts_dir=str(prompts_dir))
     return _pm
