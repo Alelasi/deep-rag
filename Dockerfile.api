@@ -2,7 +2,7 @@
 # 与根目录重型 Dockerfile（含 streamlit / chromadb / 本地模型）隔离维护。
 # 用法：docker build -f Dockerfile.api -t deep-rag-api-slim .
 
-FROM python:3.11-slim
+FROM python:3.15-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
