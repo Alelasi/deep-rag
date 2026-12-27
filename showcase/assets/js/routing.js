@@ -1,174 +1,168 @@
-/* routing.js - D3.js Agentic 工具路由力导向图 */
+/* routing.js - D3.js 动态工具路由示意（低饱和哑光工程图） */
 
 document.addEventListener('DOMContentLoaded', () => {
   const container = document.getElementById('routing-graph');
   if (!container || !window.d3) return;
 
-  const width = container.clientWidth;
-  const height = 450;
+  const width = Math.max(container.clientWidth || 860, 640);
+  const height = 390;
 
   const svg = d3.select('#routing-graph')
     .append('svg')
-    .attr('width', width)
+    .attr('viewBox', `0 0 ${width} ${height}`)
+    .attr('preserveAspectRatio', 'xMidYMid meet')
+    .attr('width', '100%')
     .attr('height', height);
 
-  // 定义箭头和渐变
-  const defs = svg.append('defs');
-  const colors = { blue: '#6366f1', purple: '#8b5cf6', pink: '#ec4899', cyan: '#06b6d4', green: '#10b981', orange: '#f59e0b', muted: '#4a4a5e' };
-
-  Object.entries(colors).forEach(([name, color]) => {
-    const grad = defs.append('linearGradient')
-      .attr('id', `grad-${name}`)
-      .attr('x1', '0%').attr('y1', '0%')
-      .attr('x2', '0%').attr('y2', '100%');
-    grad.append('stop').attr('offset', '0%').attr('stop-color', color).attr('stop-opacity', 0.8);
-    grad.append('stop').attr('offset', '100%').attr('stop-color', color).attr('stop-opacity', 0.3);
-  });
-
-  // 节点数据
-  const nodes = [
-    { id: 'router', label: 'Agent Router\n智能路由', type: 'router', x: width / 2, y: 80 },
-    { id: 'exact', label: 'Exact Match\n精确匹配', type: 'tool', desc: '版本号/订单号', x: width * 0.15, y: 250 },
-    { id: 'vector', label: 'Vector Search\n向量检索', type: 'tool', desc: '语义检索', x: width * 0.38, y: 250 },
-    { id: 'graph', label: 'Graph Search\n图检索', type: 'tool', desc: '依赖/对比关系', x: width * 0.62, y: 250 },
-    { id: 'web', label: 'Web Search\n网络搜索', type: 'tool', desc: '实时信息', x: width * 0.85, y: 250 },
-    { id: 'aggregate', label: 'Result Aggregation\n结果汇总', type: 'aggregate', x: width / 2, y: 400 }
-  ];
-
-  const links = [
-    { source: 'router', target: 'exact', active: false },
-    { source: 'router', target: 'vector', active: false },
-    { source: 'router', target: 'graph', active: false },
-    { source: 'router', target: 'web', active: false },
-    { source: 'exact', target: 'aggregate', active: true },
-    { source: 'vector', target: 'aggregate', active: true },
-    { source: 'graph', target: 'aggregate', active: true },
-    { source: 'web', target: 'aggregate', active: true }
-  ];
-
-  // 路由场景
-  const scenarios = {
-    'concept': { tools: ['vector'], label: '概念查询' },
-    'version': { tools: ['exact', 'web'], label: '版本+实时' },
-    'compare': { tools: ['vector', 'graph'], label: '对比查询' },
-    'complex': { tools: ['vector', 'web', 'graph'], label: '复杂多跳' }
+  const palette = {
+    accent: '#1d4e5f',
+    accentSoft: '#eaf1f3',
+    ok: '#235c45',
+    okSoft: '#edf3f0',
+    ink: '#161b21',
+    secondary: '#4a5460',
+    muted: '#b5bdc7',
+    surface: '#ffffff',
+    surfaceSubtle: '#f4f5f6',
+    border: '#c2c8d0',
   };
 
-  // 绘制连线
-  const linkGroup = svg.append('g').attr('class', 'links');
-  const linkElements = linkGroup.selectAll('line')
-    .data(links)
-    .enter().append('line')
-    .attr('stroke', d => d.active ? colors.muted : colors.muted)
-    .attr('stroke-width', 2)
-    .attr('stroke-dasharray', d => d.active ? 'none' : '4 4')
-    .attr('opacity', 0.6);
+  const nodes = [
+    { id: 'router', label: 'Agent Router', sub: '意图与策略分发', type: 'router', x: width / 2, y: 62, w: 168, h: 52 },
+    { id: 'exact', label: 'Exact Match', sub: '版本号 / 专名编号', type: 'tool', x: width * 0.14, y: 205, w: 142, h: 56 },
+    { id: 'vector', label: 'Vector Search', sub: '语义向量召回', type: 'tool', x: width * 0.38, y: 205, w: 142, h: 56 },
+    { id: 'graph', label: 'Graph Search', sub: '依赖 / 对比关系', type: 'tool', x: width * 0.62, y: 205, w: 142, h: 56 },
+    { id: 'web', label: 'Web Search', sub: '实时信息兜底', type: 'tool', x: width * 0.86, y: 205, w: 142, h: 56 },
+    { id: 'aggregate', label: 'Result Aggregation', sub: 'RRF 融合与引用归并', type: 'aggregate', x: width / 2, y: 336, w: 186, h: 52 },
+  ];
 
-  // 绘制节点
-  const nodeGroup = svg.append('g').attr('class', 'nodes');
-  const nodeElements = nodeGroup.selectAll('g.node')
-    .data(nodes)
-    .enter().append('g')
-    .attr('class', 'node')
-    .attr('transform', d => `translate(${d.x}, ${d.y})`);
+  const nodeById = Object.fromEntries(nodes.map(n => [n.id, n]));
 
-  // 节点圆形
-  nodeElements.append('circle')
-    .attr('r', d => d.type === 'router' ? 45 : d.type === 'aggregate' ? 40 : 38)
-    .attr('fill', d => {
-      if (d.type === 'router') return 'url(#grad-blue)';
-      if (d.type === 'aggregate') return 'url(#grad-green)';
-      return 'url(#grad-purple)';
-    })
-    .attr('stroke', d => {
-      if (d.type === 'router') return colors.blue;
-      if (d.type === 'aggregate') return colors.green;
-      return colors.purple;
-    })
-    .attr('stroke-width', 2)
-    .attr('opacity', 0.9);
+  const links = [
+    { source: 'router', target: 'exact', dir: 'down' },
+    { source: 'router', target: 'vector', dir: 'down' },
+    { source: 'router', target: 'graph', dir: 'down' },
+    { source: 'router', target: 'web', dir: 'down' },
+    { source: 'exact', target: 'aggregate', dir: 'merge' },
+    { source: 'vector', target: 'aggregate', dir: 'merge' },
+    { source: 'graph', target: 'aggregate', dir: 'merge' },
+    { source: 'web', target: 'aggregate', dir: 'merge' },
+  ];
 
-  // 节点文字
-  nodeElements.append('text')
-    .attr('text-anchor', 'middle')
-    .attr('dy', d => d.desc ? '-0.3em' : '0.3em')
-    .attr('fill', '#e4e4ef')
-    .attr('font-size', d => d.type === 'router' ? '11px' : '10px')
-    .attr('font-weight', '600')
-    .each(function(d) {
-      const lines = d.label.split('\n');
-      const text = d3.select(this);
-      if (lines.length > 1) {
-        text.text('');
-        lines.forEach((line, i) => {
-          text.append('tspan')
-            .attr('x', 0)
-            .attr('dy', i === 0 ? `-${(lines.length - 1) * 0.6}em` : '1.2em')
-            .text(line);
-        });
-      } else {
-        text.text(lines[0]);
-      }
-    });
+  const scenarios = {
+    concept: { tools: ['vector'] },
+    version: { tools: ['exact', 'web'] },
+    compare: { tools: ['vector', 'graph'] },
+    complex: { tools: ['vector', 'web', 'graph'] },
+  };
 
-  // 节点描述
-  nodeElements.filter(d => d.desc)
-    .append('text')
-    .attr('text-anchor', 'middle')
-    .attr('dy', '3em')
-    .attr('fill', '#666680')
-    .attr('font-size', '9px')
-    .text(d => d.desc);
-
-  // 高亮路由路径
-  function highlightRoute(scenarioKey) {
-    const scenario = scenarios[scenarioKey];
-    if (!scenario) return;
-
-    // 重置所有
-    linkElements
-      .attr('stroke', colors.muted)
-      .attr('stroke-width', 2)
-      .attr('opacity', 0.3)
-      .attr('stroke-dasharray', '4 4');
-
-    nodeElements.select('circle')
-      .attr('opacity', 0.3);
-
-    // 高亮路由器到工具的路径
-    scenario.tools.forEach(toolId => {
-      linkElements
-        .filter(d => (d.source.id || d.source) === 'router' && (d.target.id || d.target) === toolId)
-        .attr('stroke', colors.cyan)
-        .attr('stroke-width', 3)
-        .attr('opacity', 1)
-        .attr('stroke-dasharray', 'none');
-
-      // 高亮工具到汇总
-      linkElements
-        .filter(d => (d.source.id || d.source) === toolId && (d.target.id || d.target) === 'aggregate')
-        .attr('stroke', colors.green)
-        .attr('stroke-width', 3)
-        .attr('opacity', 1)
-        .attr('stroke-dasharray', 'none');
-
-      // 高亮工具节点
-      nodeElements
-        .filter(d => d.id === toolId)
-        .select('circle')
-        .attr('opacity', 1)
-        .attr('stroke', colors.cyan)
-        .attr('stroke-width', 3);
-    });
-
-    // 始终高亮路由器和汇总
-    nodeElements
-      .filter(d => d.id === 'router' || d.id === 'aggregate')
-      .select('circle')
-      .attr('opacity', 1);
+  function linkPath(d) {
+    const s = nodeById[d.source];
+    const t = nodeById[d.target];
+    const x1 = s.x;
+    const y1 = s.y + s.h / 2;
+    const x2 = t.x;
+    const y2 = t.y - t.h / 2;
+    const midY = (y1 + y2) / 2;
+    return `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`;
   }
 
-  // 按钮事件
+  const linkElements = svg.append('g')
+    .selectAll('path')
+    .data(links)
+    .enter()
+    .append('path')
+    .attr('d', linkPath)
+    .attr('fill', 'none')
+    .attr('stroke', palette.muted)
+    .attr('stroke-width', 1.5)
+    .attr('stroke-dasharray', '4 4');
+
+  const nodeElements = svg.append('g')
+    .selectAll('g.node')
+    .data(nodes)
+    .enter()
+    .append('g')
+    .attr('class', 'node')
+    .attr('transform', d => `translate(${d.x - d.w / 2}, ${d.y - d.h / 2})`);
+
+  nodeElements.append('rect')
+    .attr('width', d => d.w)
+    .attr('height', d => d.h)
+    .attr('rx', 6)
+    .attr('ry', 6)
+    .attr('fill', d => d.type === 'router' ? palette.accentSoft : d.type === 'aggregate' ? palette.okSoft : palette.surface)
+    .attr('stroke', d => d.type === 'router' ? palette.accent : d.type === 'aggregate' ? palette.ok : palette.border)
+    .attr('stroke-width', 1.5);
+
+  nodeElements.append('text')
+    .attr('x', d => d.w / 2)
+    .attr('y', d => d.h / 2 - 5)
+    .attr('text-anchor', 'middle')
+    .attr('fill', palette.ink)
+    .attr('font-size', '12.5px')
+    .attr('font-weight', '600')
+    .attr('font-family', 'Inter, Noto Sans SC, sans-serif')
+    .text(d => d.label);
+
+  nodeElements.append('text')
+    .attr('x', d => d.w / 2)
+    .attr('y', d => d.h / 2 + 12)
+    .attr('text-anchor', 'middle')
+    .attr('fill', palette.secondary)
+    .attr('font-size', '11px')
+    .attr('font-family', 'Inter, Noto Sans SC, sans-serif')
+    .text(d => d.sub);
+
+  function highlightRoute(key) {
+    const scenario = scenarios[key];
+    if (!scenario) return;
+
+    linkElements
+      .attr('stroke', palette.muted)
+      .attr('stroke-width', 1.25)
+      .attr('stroke-dasharray', '4 4')
+      .attr('opacity', 0.45);
+
+    nodeElements.filter(d => d.type === 'tool')
+      .select('rect')
+      .attr('fill', palette.surfaceSubtle)
+      .attr('stroke', palette.border)
+      .attr('stroke-width', 1.25);
+
+    nodeElements.filter(d => d.type === 'tool')
+      .selectAll('text')
+      .attr('opacity', 0.55);
+
+    scenario.tools.forEach(toolId => {
+      linkElements
+        .filter(d => d.source === 'router' && d.target === toolId)
+        .attr('stroke', palette.accent)
+        .attr('stroke-width', 2.2)
+        .attr('stroke-dasharray', 'none')
+        .attr('opacity', 1);
+
+      linkElements
+        .filter(d => d.source === toolId && d.target === 'aggregate')
+        .attr('stroke', palette.ok)
+        .attr('stroke-width', 2.2)
+        .attr('stroke-dasharray', 'none')
+        .attr('opacity', 1);
+
+      nodeElements
+        .filter(d => d.id === toolId)
+        .select('rect')
+        .attr('fill', palette.accentSoft)
+        .attr('stroke', palette.accent)
+        .attr('stroke-width', 1.8);
+
+      nodeElements
+        .filter(d => d.id === toolId)
+        .selectAll('text')
+        .attr('opacity', 1);
+    });
+  }
+
   document.querySelectorAll('.routing-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.routing-btn').forEach(b => b.classList.remove('active'));
@@ -177,6 +171,5 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // 默认高亮概念查询
   highlightRoute('concept');
 });

@@ -5,15 +5,15 @@
     "package_version": "0.2.9",
     "tagline": "Agentic RAG 技术文档问答系统",
     "description": "基于 LangGraph 的自纠错 RAG：混合检索 + Corrective RAG + 可选 Self-RAG 闭环（默认关）",
-    "positioning": "开源实验项目 —— 无生产用户、未上生产"
+    "positioning": "开源实验项目，无生产用户、未上生产"
   },
   "evaluation_results": {
     "source": "evaluation/reports/e2e_20_20260722_qdrant_up.json · multidim_latest.json · docs/审计真相表_P0.md",
     "note": "全部为离线启发式口径（关键词命中），非官方 RAGAS 云分数、非生产 SLA。说数字前必须说题集规模与口径。",
     "data": [
-      {"name": "e2e_20 主路径回归", "accuracy": 95.0, "color": "#6366f1", "detail": "20 题 · 单次最好 19/20（2026-07-22），最近重跑 12/20 · 离线启发式"},
-      {"name": "多学科自建题集", "accuracy": 97.4, "color": "#8b5cf6", "detail": "39 题 · 综合分 7.16/10"},
-      {"name": "意图专项 L1", "accuracy": 72.0, "color": "#ec4899", "detail": "150 题 · 仅意图分类"}
+      {"name": "e2e_20 主路径回归", "accuracy": 95.0, "color": "#1d4e5f", "detail": "20 题 · 单次最好 19/20（2026-07-22），最近重跑 12/20 · 离线启发式"},
+      {"name": "多学科自建题集", "accuracy": 97.4, "color": "#4f6d7a", "detail": "39 题 · 综合分 7.16/10"},
+      {"name": "意图专项 L1", "accuracy": 72.0, "color": "#8799a3", "detail": "150 题 · 仅意图分类"}
     ]
   },
   "hallucination_control": {
@@ -24,11 +24,11 @@
       "生成后事实校验（fact_check 节点）",
       "Self-RAG 再生成开关（ENABLE_SELF_RAG_LOOP，默认关）"
     ],
-    "note": "本项目不宣称「幻觉率 X%」——幻觉不能归零，只能管理；拒答率本身就是一个产品指标。"
+    "note": "本项目不宣称「幻觉率 X%」：幻觉不能归零，只能管理；拒答率本身就是一个产品指标。"
   },
   "ragas_scores": {
     "source": "evaluation_reports/ragas_report_20260521_140012.json",
-    "note": "⚠️ 仅 5 题样例，且 Answer Relevancy 因英文分词对中文失效被判 0（后已改 jieba/bigram）。这不是官方 RAGAS 云分数，样本过小，仅作历史存档展示。",
+    "note": "仅 5 题样例，且 Answer Relevancy 因英文分词对中文失效被判 0（后已改 jieba/bigram）。这不是官方 RAGAS 云分数，样本过小，仅作历史存档展示。",
     "data": [
       {"metric": "Context Recall", "score": 0.900},
       {"metric": "Faithfulness", "score": 0.904},
@@ -42,23 +42,24 @@
       {"name": "Golden 主测试集", "count": 60, "purpose": "主 golden 测试（在仓，最近一次未跑满量）"},
       {"name": "意图专项评测", "count": 150, "purpose": "L1≈72%，仅意图分类"},
       {"name": "多学科细分支", "count": 39, "purpose": "通过率 97.4%，综合分 7.16/10"},
-      {"name": "E2E 回归测试", "count": 20, "purpose": "主路径 src.graph 回归，accuracy 0.95"},
+      {"name": "E2E 回归测试", "count": 20, "purpose": "主路径 src.graph 回归，单次最好 19/20"},
       {"name": "RAGAS 样例", "count": 5, "purpose": "历史启发式报告（样本过小，仅存档）"}
     ]
   },
   "engineering_scale": {
-    "source": "2026-12-23 实测 src/**/*.py（不含 __init__.py）及 scripts/api.py",
-    "note": "截至 2026-12-23 实测：src 下 104 个文件（不含 __init__.py 为 87 个）/ 28,518 行（不含 __init__.py 28,157 行）；测试层 58 个文件 / 659 个 AST 函数，L1 离线 584 passed, 2 skipped（行覆盖率 96.76%）。",
+    "source": "2026-12-27 实测 src/**/*.py 及 scripts/api.py",
+    "note": "截至 2026-12-27 实测：src 下 109 个文件（不含 __init__.py 为 92 个）/ 30,474 行（不含 __init__.py 为 30,113 行）；测试层 60 个文件 / 666 个 AST 函数，L1 离线 612 passed, 2 skipped（行覆盖率 96.05% 为 2026-12-24 快照）。",
     "data": [
-      {"name": "src 代码行数", "value": 28518, "unit": "行"},
-      {"name": "src 文件数", "value": 87, "unit": "个"},
+      {"name": "src 代码行数（不含 __init__）", "value": 30113, "unit": "行"},
+      {"name": "AST 测试函数", "value": 666, "unit": "个"},
+      {"name": "src 文件数（不含 __init__）", "value": 92, "unit": "个"},
       {"name": "运行时业务路由", "value": 36, "unit": "条"},
       {"name": "LangGraph 节点", "value": 9, "unit": "个"}
     ]
   },
   "version_evolution": {
     "source": "README.md - 版本演进（里程碑口径，不附准确率曲线）",
-    "note": "早期版本的准确率数字口径不一，已全部废弃——本页只列里程碑，不画准确率曲线。",
+    "note": "早期版本的准确率数字口径不一，已全部废弃，本页只列里程碑，不画准确率曲线。",
     "data": [
       {"version": "v0.1", "date": "2025.11", "milestone": "简单 RAG（111 行）"},
       {"version": "v1.0", "date": "2025.12", "milestone": "Corrective RAG（300 行）"},
@@ -67,7 +68,7 @@
       {"version": "v2.2", "date": "2026.06", "milestone": "增强检索 + 多层评测体系"},
       {"version": "v2.3", "date": "2026.06", "milestone": "LLMOps 工程化（CI / Docker / k8s）"},
       {"version": "v2.4-v2.8", "date": "2026.06-07", "milestone": "ReAct Agent + 多模型路由 + Reranker API + Ollama 优化"},
-      {"version": "v2.9.x", "date": "2026.07", "milestone": "GitHub 上线 + CI/CD + 展示网站 + Railway 部署配置 ⭐"}
+      {"version": "v2.9.x", "date": "2026.07-12", "milestone": "GitHub Pages 展示站 + FTS5 BM25 + RRF k=10 离线消融 + 红队回归集"}
     ]
   }
 }

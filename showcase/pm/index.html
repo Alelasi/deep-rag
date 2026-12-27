@@ -4,58 +4,69 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>AI 产品原型与质效评测实验台 · DeepRAG</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%231e3a5f'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='30' font-family='sans-serif' font-weight='700'>PM</text></svg>" />
-<meta name="description" content="围绕 DeepRAG（121 次提交、2026-05 起持续迭代）延伸的 AI 可靠性护栏、评测校准与成本治理实证：按岗位分流直达，免登录直开，合成与 Mock 数据边界均已显式标明。" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%231d4e5f'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='26' font-family='sans-serif' font-weight='700'>PM</text></svg>" />
+<meta name="description" content="围绕 DeepRAG（2026-05 起持续迭代）延伸的 AI 可靠性护栏、评测校准与成本治理实证：按岗位分流直达，免登录直开，合成与 Mock 数据边界均已显式标明。" />
 <style>
   :root {
-    --bg: #f8fafc;
+    --bg: #f4f5f6;
     --card: #ffffff;
-    --ink: #0f172a;
-    --muted: #475569;
-    --faint: #64748b;
-    --line: #e2e8f0;
-    --navy: #1e3a5f;
-    --blue: #2563eb;
-    --blue-soft: #eff6ff;
-    --ok: #15803d;
-    --ok-soft: #dcfce7;
-    --warn: #b45309;
-    --warn-soft: #fef3c7;
-    --bad: #b91c1c;
-    --bad-soft: #fee2e2;
-    --radius: 12px;
+    --subtle: #ebeeef;
+    --ink: #161b21;
+    --muted: #4a5460;
+    --faint: #6c7682;
+    --line: #dcdfe4;
+    --line-strong: #c2c8d0;
+    --navy: #161b21;
+    --blue: #1d4e5f;
+    --blue-hover: #153c49;
+    --blue-soft: #eaf1f3;
+    --blue-border: #c3d6dd;
+    --ok: #235c45;
+    --ok-soft: #edf3f0;
+    --warn: #805518;
+    --warn-soft: #f7f2e9;
+    --bad: #8a3131;
+    --bad-soft: #f6eded;
+    --radius: 8px;
   }
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
+  html { scroll-behavior: smooth; color-scheme: light; }
   body {
     margin: 0;
     background: var(--bg);
     color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    line-height: 1.6;
+    font-family: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.68;
+    font-size: 14.5px;
+    -webkit-font-smoothing: antialiased;
   }
   a { color: var(--blue); text-decoration: none; }
-  a:hover { text-decoration: underline; }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  a:focus-visible, button:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+  }
   code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    background: #f1f5f9;
-    padding: 1px 6px;
-    border-radius: 5px;
-    font-size: 0.88em;
-    color: #0f172a;
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: var(--subtle);
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 0.87em;
+    color: var(--ink);
   }
   .topbar {
     position: sticky;
     top: 0;
     z-index: 30;
-    background: rgba(255, 255, 255, 0.94);
-    backdrop-filter: blur(8px);
+    background: rgba(244, 245, 246, 0.94);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--line);
   }
   .topbar-inner {
-    max-width: 1160px;
+    max-width: 1120px;
     margin: 0 auto;
-    padding: 12px 20px;
+    padding: 12px 24px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -64,51 +75,57 @@
   }
   .brand {
     font-weight: 700;
-    font-size: 16px;
-    color: var(--navy);
+    font-size: 15.5px;
+    color: var(--ink);
     display: flex;
     align-items: center;
     gap: 8px;
+    letter-spacing: -0.01em;
   }
   .brand-tag {
     font-size: 11.5px;
-    font-weight: 600;
+    font-weight: 500;
     padding: 2px 8px;
-    border-radius: 999px;
+    border-radius: 5px;
     background: var(--blue-soft);
+    border: 1px solid var(--blue-border);
     color: var(--blue);
   }
   .nav {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 18px;
     flex-wrap: wrap;
     font-size: 13.5px;
   }
   .nav a { color: var(--muted); font-weight: 500; }
-  .nav a:hover { color: var(--blue); text-decoration: none; }
+  .nav a:hover { color: var(--ink); text-decoration: none; }
   .container {
-    max-width: 1160px;
+    max-width: 1120px;
     margin: 0 auto;
-    padding: 28px 20px 64px;
+    padding: 36px 24px 64px;
   }
   .hero {
-    background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
-    color: #f8fafc;
-    border-radius: 16px;
-    padding: 32px 28px;
-    margin-bottom: 24px;
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 32px 30px;
+    margin-bottom: 28px;
   }
   .hero h1 {
-    margin: 0 0 10px;
-    font-size: 28px;
-    line-height: 1.3;
+    margin: 0 0 12px;
+    font-size: clamp(1.55rem, 2.8vw, 2.05rem);
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    color: var(--ink);
   }
   .hero p {
-    margin: 0 0 18px;
-    color: #cbd5e1;
-    max-width: 820px;
-    font-size: 15px;
+    margin: 0 0 20px;
+    color: var(--muted);
+    max-width: 72ch;
+    font-size: 14.5px;
+    line-height: 1.72;
   }
   .btn-row {
     display: flex;
@@ -119,54 +136,64 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 9px 15px;
-    border-radius: 8px;
+    padding: 8px 14px;
+    border-radius: 6px;
     font-size: 13.5px;
     font-weight: 600;
     cursor: pointer;
-    border: 1px solid var(--line);
-    background: #fff;
+    border: 1px solid var(--line-strong);
+    background: var(--card);
     color: var(--ink);
+    transition: background-color 0.15s ease, border-color 0.15s ease;
   }
-  .btn:hover { text-decoration: none; opacity: 0.94; }
+  .btn:hover { text-decoration: none; background: var(--subtle); border-color: var(--muted); }
   .btn-primary {
     background: var(--blue);
     border-color: var(--blue);
     color: #fff;
   }
-  .btn-ghost {
-    background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.25);
+  .btn-primary:hover {
+    background: var(--blue-hover);
+    border-color: var(--blue-hover);
     color: #fff;
+  }
+  .btn-ghost {
+    background: var(--card);
+    border-color: var(--line-strong);
+    color: var(--ink);
+  }
+  .btn-ghost:hover {
+    background: var(--subtle);
+    color: var(--ink);
   }
   .kpi-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 14px;
+    gap: 12px;
     margin-bottom: 28px;
   }
   .grid-2 {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: 16px;
+    gap: 14px;
   }
   .grid-3 {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 14px;
+    gap: 12px;
   }
   .grid-2 > *, .grid-3 > *, .card { min-width: 0; }
   .role-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 14px;
-    margin-bottom: 24px;
+    gap: 12px;
+    margin-bottom: 28px;
   }
   .role-card {
     background: var(--card);
     border: 1px solid var(--line);
     border-radius: var(--radius);
-    padding: 16px 18px;
+    padding: 18px;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -174,7 +201,8 @@
   .role-card h3 {
     margin: 0;
     font-size: 14.5px;
-    color: var(--navy);
+    font-weight: 600;
+    color: var(--ink);
   }
   .role-card p {
     margin: 0;
@@ -185,19 +213,20 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    margin-top: 4px;
+    margin-top: 6px;
     font-size: 13px;
   }
   .role-links a {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 6px 10px;
+    padding: 7px 10px;
     border: 1px solid var(--line);
-    border-radius: 7px;
-    background: #f8fafc;
+    border-radius: 6px;
+    background: var(--bg);
     color: var(--ink);
     font-weight: 500;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
   }
   .role-links a:hover {
     border-color: var(--blue);
@@ -218,9 +247,9 @@
   }
   details.archive-fold > summary {
     cursor: pointer;
-    font-weight: 700;
-    color: var(--navy);
-    font-size: 15px;
+    font-weight: 600;
+    color: var(--ink);
+    font-size: 14.5px;
     list-style: none;
     display: flex;
     justify-content: space-between;
@@ -229,29 +258,32 @@
   }
   details.archive-fold > summary::-webkit-details-marker { display: none; }
   details.archive-fold > summary::after {
-    content: "点击展开";
+    content: "展开";
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--blue);
     background: var(--blue-soft);
     padding: 2px 9px;
-    border-radius: 999px;
+    border-radius: 5px;
   }
-  details.archive-fold[open] > summary::after { content: "点击收起"; }
+  details.archive-fold[open] > summary::after { content: "收起"; }
   details.archive-fold .fold-body { margin-top: 14px; }
   .trust-strip {
     display: flex;
-    gap: 10px;
+    gap: 8px;
     flex-wrap: wrap;
-    margin-top: 14px;
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
   }
   .trust-badge {
     font-size: 12px;
-    padding: 3px 10px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.14);
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    color: #e2e8f0;
+    padding: 3px 9px;
+    border-radius: 5px;
+    background: var(--subtle);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
   @media (max-width: 960px) {
     .kpi-grid { grid-template-columns: repeat(2, 1fr); }
@@ -259,14 +291,16 @@
   }
   @media (max-width: 560px) {
     .kpi-grid { grid-template-columns: 1fr; }
-    .hero { padding: 24px 18px; }
-    .hero h1 { font-size: 22px; }
+    .container { padding: 20px 14px 48px; }
+    .topbar-inner { padding: 10px 14px; }
+    .hero { padding: 22px 18px; }
+    .hero h1 { font-size: 1.35rem; }
   }
   .card {
     background: var(--card);
     border: 1px solid var(--line);
     border-radius: var(--radius);
-    padding: 18px 20px;
+    padding: 20px;
     margin-bottom: 20px;
   }
   .kpi-card {
@@ -275,8 +309,8 @@
     border-radius: var(--radius);
     padding: 16px;
   }
-  .kpi-label { font-size: 12px; color: var(--faint); font-weight: 600; }
-  .kpi-num { font-size: 22px; font-weight: 800; color: var(--navy); margin: 4px 0; }
+  .kpi-label { font-size: 12px; color: var(--faint); font-weight: 500; }
+  .kpi-num { font-size: 20px; font-weight: 700; color: var(--ink); margin: 4px 0; font-variant-numeric: tabular-nums; }
   .kpi-desc { font-size: 12.5px; color: var(--muted); }
   .sec-head {
     display: flex;
@@ -284,21 +318,23 @@
     align-items: flex-end;
     gap: 12px;
     flex-wrap: wrap;
-    margin: 28px 0 14px;
-    border-bottom: 2px solid var(--line);
+    margin: 32px 0 14px;
+    border-bottom: 1px solid var(--line);
     padding-bottom: 8px;
   }
   .sec-head h2 {
     margin: 0;
-    font-size: 20px;
-    color: var(--navy);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--ink);
   }
   .pill {
     display: inline-block;
-    padding: 2px 9px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 5px;
+    font-size: 11.5px;
+    font-weight: 500;
   }
   .pill-ok { background: var(--ok-soft); color: var(--ok); }
   .pill-warn { background: var(--warn-soft); color: var(--warn); }
@@ -316,14 +352,14 @@
     vertical-align: top;
   }
   th {
-    background: #f8fafc;
+    background: var(--bg);
     color: var(--muted);
     font-weight: 600;
   }
   .table-wrap { overflow-x: auto; }
   .fig-box {
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: var(--radius);
     overflow: hidden;
     background: #fff;
   }
@@ -338,7 +374,7 @@
     font-size: 12px;
     color: var(--muted);
     border-top: 1px solid var(--line);
-    background: #f8fafc;
+    background: var(--bg);
   }
   .filter-bar {
     display: flex;
@@ -348,13 +384,14 @@
   }
   .filter-btn {
     padding: 5px 11px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--line-strong);
     border-radius: 6px;
     background: #fff;
     font-size: 12.5px;
     cursor: pointer;
     color: var(--muted);
   }
+  .filter-btn:hover { background: var(--subtle); color: var(--ink); }
   .filter-btn.active {
     background: var(--blue);
     border-color: var(--blue);
@@ -365,24 +402,25 @@
     max-height: 360px;
     overflow-y: auto;
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: 6px;
   }
   .code-block {
-    background: #0f172a;
-    color: #e2e8f0;
+    background: var(--subtle);
+    color: var(--ink);
+    border: 1px solid var(--line);
     padding: 12px 14px;
-    border-radius: 8px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    border-radius: 6px;
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 12px;
     overflow-x: auto;
-    line-height: 1.6;
+    line-height: 1.65;
     white-space: pre-wrap;
     word-break: break-word;
   }
   .lightbox {
     position: fixed;
     inset: 0;
-    background: rgba(15, 23, 42, 0.85);
+    background: rgba(22, 27, 33, 0.86);
     display: none;
     align-items: center;
     justify-content: center;
@@ -394,11 +432,11 @@
   .lightbox img {
     max-width: 96vw;
     max-height: 92vh;
-    border-radius: 8px;
+    border-radius: 6px;
     background: #fff;
   }
   footer {
-    margin-top: 32px;
+    margin-top: 36px;
     padding-top: 16px;
     border-top: 1px solid var(--line);
     color: var(--faint);
@@ -433,15 +471,15 @@
   <section class="hero">
     <h1>AI 可靠性护栏、评测校准与成本治理实证</h1>
     <p>
-      围绕同一条个人工程主线 <a href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener" style="color:#bfdbfe;text-decoration:underline;">Alelasi/deep-rag</a> 持续演进：聚焦「防死循环与假绿」「故障隔离不放大延迟」「规则 + 人工把关」「可复现评测口径」四类实际落地难题。下方按招聘方向提供精简推荐入口，无需逐页翻找。
+      围绕同一条个人工程主线 <a href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener" style="text-decoration:underline;text-underline-offset:3px;">Alelasi/deep-rag</a> 持续演进：聚焦「防死循环与假绿」「故障隔离不放大延迟」「规则 + 人工把关」「可复现评测口径」四类实际落地难题。下方按招聘方向提供精简推荐入口，无需逐页翻找。
     </p>
     <div class="btn-row">
       <a class="btn btn-primary" href="#routes">按目标岗位选 2–3 项看</a>
       <a class="btn btn-ghost" href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener">查看 GitHub 源码与提交史</a>
     </div>
     <div class="trust-strip">
-      <span class="trust-badge">主仓 121 commits · 2026-05 起持续迭代</span>
-      <span class="trust-badge">59 个测试文件 / 663 个测试函数</span>
+      <span class="trust-badge">主仓 2026-05 起持续迭代</span>
+      <span class="trust-badge">60 个测试文件 / 666 个 AST 测试函数（L1 612 passed）</span>
       <span class="trust-badge">无外部付费用户 · 合成与 Mock 均显式标注</span>
     </div>
   </section>
@@ -487,7 +525,7 @@
     <span class="pill pill-warn">合成/Mock 仅作方法验证 · 非生产 SLA</span>
   </div>
   <section class="grid-2" style="margin-bottom:24px;">
-    <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-top:3px solid #ef4444;">
+    <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-left:3px solid var(--bad);">
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
           <strong style="font-size:15.5px;color:var(--navy);">Agent 执行轨迹防假绿巡检</strong>
@@ -505,7 +543,7 @@
       </div>
     </article>
 
-    <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-top:3px solid #2563eb;">
+    <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-left:3px solid var(--blue);">
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
           <strong style="font-size:15.5px;color:var(--navy);">非标脏表入库前 HITL 审核台</strong>
@@ -523,7 +561,7 @@
       </div>
     </article>
 
-    <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-top:3px solid #10b981;">
+    <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-left:3px solid var(--ok);">
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
           <strong style="font-size:15.5px;color:var(--navy);">模型网关故障注入与延迟压测</strong>
@@ -541,7 +579,7 @@
       </div>
     </article>
 
-    <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-top:3px solid #6366f1;">
+    <article class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;border-left:3px solid #4f6d7a;">
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
           <strong style="font-size:15.5px;color:var(--navy);">评测契约与人机一致率 κ 校准台</strong>
@@ -772,7 +810,7 @@
         <h3 style="margin-top:0;">已验证可复现资产</h3>
         <ul style="font-size:13px; padding-left:18px; margin:0;">
           <li><strong>四项延伸实证模块</strong>：离线自测 <code>16/16</code> 通过；其中轨迹巡检（20 条合成轨迹）、脏表审核（60 行全合成）、网关压测（<code>seed=20261224</code>，120 次本地 Mock）、κ 校准（合成双人盲标集）均显式标注为合成或本地受控数据，非生产日志或公网厂商 SLA。</li>
-          <li><strong>DeepRAG 主仓</strong>：<code>121</code> 次提交（<code>2026-05</code> 起持续迭代），<code>59</code> 个 <code>test_*.py</code> 文件 / <code>663</code> 个测试函数（<code>2026-12-24</code> AST 实测）；<code>e2e_20</code> 单次最好 <code>0.95</code>、最近重跑 <code>12/20</code>（离线启发式）；意图 L1 约 <code>72%</code>（150 题）；中位延迟 <code>1.25s</code> / 慢峰 <code>60–122s</code>。</li>
+          <li><strong>DeepRAG 主仓</strong>：<code>2026-05</code> 起持续迭代，<code>60</code> 个 <code>test_*.py</code> 文件 / <code>666</code> 个 AST 测试函数（<code>2026-12-27</code> 实测；<code>L1</code> 离线 <code>612 passed, 2 skipped</code>；行覆盖率 <code>96.05%</code> 为 <code>12-24</code> 快照）；<code>e2e_20</code> 单次最好 <code>0.95</code>、最近重跑 <code>12/20</code>（离线启发式）；意图 L1 约 <code>72%</code>（150 题）；中位延迟 <code>1.25s</code> / 慢峰 <code>60–122s</code>。</li>
           <li><strong>IoT-AI 评测台</strong>：<code>5</code> 条离线单元测试全过；12 题四路实测留存完整 JSON 报告。</li>
           <li><strong>prd-studio</strong>：纯静态零后端依赖，支持导入/导出 JSON 与一键 Markdown 导出。</li>
         </ul>
