@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 log = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ def get_qdrant_client(force_new: bool = False):
         host = os.getenv("QDRANT_HOST") or _CFG_HOST
         port = int(os.getenv("QDRANT_PORT") or _CFG_PORT)
         api_key = os.getenv("QDRANT_API_KEY")
-        kwargs = {"host": host, "port": port, "timeout": 30}
+        kwargs: dict[str, Any] = {"host": host, "port": port, "timeout": 30}
         if api_key:
             kwargs["api_key"] = api_key
             kwargs["https"] = True
@@ -74,7 +74,7 @@ def get_qdrant_client(force_new: bool = False):
         cloud_key = os.getenv("QDRANT_CLOUD_KEY", "")
         if not cloud_url:
             raise ValueError("QDRANT_MODE=cloud 但未设置 QDRANT_CLOUD_URL")
-        kwargs = {"url": cloud_url, "timeout": 60}
+        kwargs: dict[str, Any] = {"url": cloud_url, "timeout": 60}
         if cloud_key:
             kwargs["api_key"] = cloud_key
         log.info("[Qdrant] cloud client %s (api_key=%s)", cloud_url, bool(cloud_key))

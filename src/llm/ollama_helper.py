@@ -35,7 +35,7 @@ def ollama_chat(
     model: str,
     temperature: float = 0.3,
     num_predict: int = 300,
-    think: bool = None,
+    think: bool | None = None,
     timeout: int = 60,
 ) -> tuple[str, str]:
     """调用 Ollama 原生 /api/chat 接口

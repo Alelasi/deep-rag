@@ -21,7 +21,7 @@ import threading
 import time
 
 try:
-    import zstandard as _zstd  # type: ignore
+    import zstandard as _zstd
 except ImportError:  # pragma: no cover - 可选无损压缩依赖
     _zstd = None
 from collections import OrderedDict

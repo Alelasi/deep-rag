@@ -802,7 +802,7 @@ function renderDiagnostics(diag) {
   </details>`;
 }
 
-function renderTrace(steps, conflicts) {
+function renderTrace(steps, _conflicts) {
   const list = (steps || []).map((s) => `<li>${esc(s)}</li>`).join("");
   if (!list) return "";
   return `<details class="trace"><summary>执行轨迹（${(steps || []).length} 步）</summary><ol>${list}</ol></details>`;
@@ -1584,7 +1584,7 @@ function wire() {
       toast("模型已切换");
       refreshStatus();
       // 切完重读一次设置，降级链会跟着变
-      try { renderChain(await api("/settings/llm")); } catch (e) { /* 读不到就沿用旧的 */ }
+      try { renderChain(await api("/settings/llm")); } catch (_e) { /* 读不到就沿用旧的 */ }
     } catch (e) { toast("切换失败：" + e.message); }
   };
   const smallBox = $("#set-small-models");

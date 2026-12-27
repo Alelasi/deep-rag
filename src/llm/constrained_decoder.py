@@ -267,7 +267,7 @@ def get_structured_llm(llm, schema: dict, backend: str = "auto"):
             return StructuredOllamaWrapper(llm, schema)
 
 
-def safe_parse_json(content: str, schema: dict = None) -> Optional[dict]:
+def safe_parse_json(content: str, schema: dict | None = None) -> Optional[dict]:
     """安全解析JSON内容（带fallback）
 
     用于在结构化输出失败时的降级解析。

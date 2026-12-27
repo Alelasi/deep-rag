@@ -627,7 +627,7 @@ def get_a2a_protocol() -> A2AProtocol:
     return _protocol_instance
 
 
-def export_agent_card_json(output_path: str = None) -> Dict[str, Any]:
+def export_agent_card_json(output_path: str | None = None) -> Dict[str, Any]:
     """导出Agent Card为JSON格式
 
     符合A2A规范的 /.well-known/agent-card.json 格式。

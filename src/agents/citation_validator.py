@@ -143,7 +143,7 @@ class CitationValidator:
 
 
 # 全局单例
-_validator_instance: CitationValidator = None
+_validator_instance: CitationValidator | None = None
 
 
 def get_validator() -> CitationValidator:

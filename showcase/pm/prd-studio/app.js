@@ -54,10 +54,10 @@ function loadView() {
     else if (v === 'lean') viewMode = 'standard';   // 旧版二选一的存档，迁过来
     const dm = localStorage.getItem(DISPLAY_KEY);
     if (dm === 'reader' || dm === 'editor') displayMode = dm;
-  } catch (e) {}
+  } catch (_e) {}
 }
 function saveView() {
-  try { localStorage.setItem(VIEW_KEY, viewMode); localStorage.setItem(DISPLAY_KEY, displayMode); } catch (e) {}
+  try { localStorage.setItem(VIEW_KEY, viewMode); localStorage.setItem(DISPLAY_KEY, displayMode); } catch (_e) {}
 }
 
 /* ══ 决策链上游：定位 → 竞品 → 需求 → KANO → 排序 ══════════════ */
@@ -821,7 +821,7 @@ const CHECKS = [
     id: 'antipattern', tier: 'core', name: '反模式关键词扫描',
     run: d => {
       const all = Object.entries(d.sections)
-        .map(([k, v]) => Array.isArray(v) ? v.map(r => Object.values(r).join(' ')).join(' ') : (typeof v === 'string' ? v : ''))
+        .map(([_k, v]) => Array.isArray(v) ? v.map(r => Object.values(r).join(' ')).join(' ') : (typeof v === 'string' ? v : ''))
         .join(' ');
       // 空文档上扫不出反模式词，那是"没东西可扫"，不是"扫过且干净"。
       // 不加这道判断，这行会在白卷上报 ✓ —— 又是一个不会失败的度量。
@@ -1027,10 +1027,10 @@ function allSections() {
 
 function loadStore() {
   let raw = null, fromKey = null;
-  try { raw = localStorage.getItem(STORE_KEY); } catch (e) { /* 读不了就当没有 */ }
+  try { raw = localStorage.getItem(STORE_KEY); } catch (_e) { /* 读不了就当没有 */ }
   if (!raw) {
     for (const k of LEGACY_KEYS) {
-      try { raw = localStorage.getItem(k); } catch (e) { raw = null; }
+      try { raw = localStorage.getItem(k); } catch (_e) { raw = null; }
       if (raw) { fromKey = k; break; }
     }
     if (fromKey) setSaveState(`已从旧版（${fromKey}）迁移存档`);
@@ -1355,7 +1355,7 @@ function renderRows(sec) {
   });
 }
 
-function renderSection(sec, blockTitle) {
+function renderSection(sec, _blockTitle) {
   const card = document.createElement('section');
   card.className = 'card';
   card.id = 'sec-' + sec.id;
@@ -1596,7 +1596,7 @@ function renderQuestions() {
   const doc = currentDoc();
   const rows = PM_QUESTIONS.filter(q => tierVisible(q.tier)).map(item => {
     let answered = false;
-    try { answered = !!item.probe(doc); } catch (e) { answered = false; }
+    try { answered = !!item.probe(doc); } catch (_e) { answered = false; }
     return { q: item.q, where: item.where, answered };
   });
   const yes = rows.filter(r => r.answered).length;
@@ -1665,7 +1665,7 @@ function renderAudit() {
 function overviewStats(doc) {
   const a = runAudit(doc);
   const f = fillStats(doc);
-  const pmYes = PM_QUESTIONS.filter(q => { try { return !!q.probe(doc); } catch (e) { return false; } }).length;
+  const pmYes = PM_QUESTIONS.filter(q => { try { return !!q.probe(doc); } catch (_e) { return false; } }).length;
   const now = userRows(doc, findSection('roadmap')).filter(r => r.when === 'Now');
   return {
     project: doc.meta.project || '—',
@@ -1758,7 +1758,7 @@ function computeCritique(doc) {
   });
   const okCnt = chkResults.filter(x => x.level === 'ok').length;
   const warnCnt = chkResults.filter(x => x.level === 'warn').length;
-  const pmYes = PM_QUESTIONS.filter(q => { try { return !!q.probe(doc); } catch (e) { return false; } }).length;
+  const pmYes = PM_QUESTIONS.filter(q => { try { return !!q.probe(doc); } catch (_e) { return false; } }).length;
 
   let score = 40;
   score += Math.round((pmYes / PM_QUESTIONS.length) * 30);
@@ -2266,7 +2266,7 @@ async function copyText(text, okMsg) {
   try {
     await navigator.clipboard.writeText(text);
     showToast(`${okMsg}　（${n.toLocaleString()} 字，直接粘到文档里就行）`);
-  } catch (e) {
+  } catch (_e) {
     const w = window.open('', '_blank');
     if (w) {
       w.document.write('<meta charset="utf-8"><title>复制</title><pre style="white-space:pre-wrap;font:13px/1.7 ui-monospace,Menlo,Consolas,monospace;padding:24px"></pre>');
@@ -2524,7 +2524,7 @@ function bind() {
   // 没有这条，先开着的旧标签页永远看不到新导入的文档（2026-09-26 实测踩过）。
   const absorbIncoming = () => {
     let incoming;
-    try { incoming = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { return; }
+    try { incoming = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (_e) { return; }
     if (!incoming || !incoming.docs) return;
     let added = false;
     Object.keys(incoming.docs).forEach(k => {

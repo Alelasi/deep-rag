@@ -16,8 +16,8 @@ class HallucinationAwareRetriever:
     def __init__(
         self,
         collection_name: str = "full_docs",
-        model_name: str = None,
-        device: str = None,
+        model_name: str | None = None,
+        device: str | None = None,
         similarity_threshold: float = 0.5,
     ):
         """初始化检索器并选定后端（Qdrant 优先，Chroma 兜底）。

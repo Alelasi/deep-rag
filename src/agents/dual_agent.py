@@ -167,7 +167,7 @@ def _invoke_agent(
     question: str,
     context: str,
     model_name: str,
-    temperature: float = None,
+    temperature: float | None = None,
 ) -> str:
     """单个Agent调用指定模型生成答案"""
     from langchain_core.messages import HumanMessage, SystemMessage

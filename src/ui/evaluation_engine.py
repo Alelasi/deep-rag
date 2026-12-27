@@ -87,8 +87,8 @@ class EvaluationEngine:
         response_time: float = 0.0,
         question: str = "",
         answer: str = "",
-        contexts: List[str] = None,
-        agent_trace: List = None,
+        contexts: List[str] | None = None,
+        agent_trace: List | None = None,
     ) -> dict:
         """运行所有评估指标
 

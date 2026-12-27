@@ -83,9 +83,9 @@ def query(
     question: str,
     collection_name: str = "default",
     max_retries: int = 2,
-    mode: str = None,
+    mode: str | None = None,
     prior_context: str = "",
-    dialog_turns: list = None,
+    dialog_turns: list | None = None,
 ) -> dict:
     """执行一次RAG查询，返回完整结果
 
@@ -122,9 +122,9 @@ def _query_impl(
     question: str,
     collection_name: str = "default",
     max_retries: int = 2,
-    mode: str = None,
+    mode: str | None = None,
     prior_context: str = "",
-    dialog_turns: list = None,
+    dialog_turns: list | None = None,
     _build_diag=None,
 ) -> dict:
     # 多轮一致性：由 turns 生成 prior_context
@@ -375,9 +375,9 @@ def stream_query(
     question: str,
     collection_name: str = "default",
     max_retries: int = 2,
-    mode: str = None,
+    mode: str | None = None,
     prior_context: str = "",
-    dialog_turns: list = None,
+    dialog_turns: list | None = None,
     top_k: int = 8,
     run_checks: bool = True,
     allow_web: bool = True,
@@ -447,9 +447,9 @@ def _stream_query_body(
     question: str,
     collection_name: str = "default",
     max_retries: int = 2,
-    mode: str = None,
+    mode: str | None = None,
     prior_context: str = "",
-    dialog_turns: list = None,
+    dialog_turns: list | None = None,
     top_k: int = 8,
     run_checks: bool = True,
     allow_web: bool = True,
@@ -459,6 +459,12 @@ def _stream_query_body(
     _stage=None,
     _build_diag=None,
 ):
+    import time as _stdlib_time
+
+    _clock = _t if _t is not None else _stdlib_time
+    _emit_stage = _stage if callable(_stage) else (lambda _msg: None)
+    _t = _clock
+    _stage = _emit_stage
     from src.agents.conflict_resolver import (
         resolve_conflicts_offline as resolve_conflicts,
     )
@@ -839,7 +845,7 @@ def batch_query(
     questions: list[str],
     collection_name: str = "default",
     max_retries: int = 2,
-    mode: str = None,
+    mode: str | None = None,
     max_workers: int = 1,
 ) -> list[dict]:
     """串行批量查询 — 逐个处理，避免LLM并发导致429（v2.8更新）

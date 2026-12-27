@@ -39,8 +39,8 @@ try:
 except Exception:
     import logging
 
-    def get_logger(n):  # type: ignore
-        return logging.getLogger(n)
+    def get_logger(name: str):
+        return logging.getLogger(name)
 
 
 logger = get_logger(__name__)
@@ -210,7 +210,7 @@ class MultiPathRetriever:
         self.base_retriever = base_retriever
 
     def retrieve_multipath(
-        self, query: str, top_k: int = 5, paths: List[str] = None
+        self, query: str, top_k: int = 5, paths: List[str] | None = None
     ) -> Dict:
         """
         多路并行检索
@@ -613,7 +613,7 @@ class EnhancedKnowledgeRetrieval:
 
 
 def create_enhanced_retriever(
-    collection_name: str = "full_docs", model_name: str = None, device: str = None
+    collection_name: str = "full_docs", model_name: str | None = None, device: str | None = None
 ) -> EnhancedKnowledgeRetrieval:
     """创建增强检索器"""
     from src.config import DEVICE, EMBEDDING_MODEL

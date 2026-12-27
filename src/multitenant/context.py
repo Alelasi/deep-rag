@@ -38,7 +38,7 @@ import os
 import re
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
-from typing import Any, Iterator, Mapping, Optional, Tuple
+from typing import Any, Generator, Mapping, Optional, Tuple
 
 log = logging.getLogger(__name__)
 
@@ -216,7 +216,7 @@ def reset_current_tenant(token: Token) -> None:
 
 
 @contextlib.contextmanager
-def tenant_scope(tenant: Any) -> Iterator[TenantContext]:
+def tenant_scope(tenant: Any) -> Generator[TenantContext, None, None]:
     """临时切换当前租户的上下文管理器（支持嵌套，异常时也会还原）。
 
     使用方式：

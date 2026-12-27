@@ -187,7 +187,7 @@ class CostTracker:
         Returns:
             token数量
         """
-        if TIKTOKEN_AVAILABLE and not self._tiktoken_disabled:
+        if TIKTOKEN_AVAILABLE and tiktoken is not None and not self._tiktoken_disabled:
             # 编码对象构建需加锁（延迟初始化，非线程安全）
             with self._lock:
                 if model not in self.encodings:

@@ -63,7 +63,7 @@ def _load_langfuse() -> Optional[Dict[str, Any]]:
     缺少依赖或缺少配置时返回 None（静默降级），绝不抛出异常。
     """
     global _LANGFUSE_MODULES
-    if _load_langfuse._resolved:  # type: ignore[attr-defined]
+    if getattr(_load_langfuse, "_resolved", False):
         # 已解析过（成功或失败都缓存），直接返回缓存值
         return _LANGFUSE_MODULES
 
@@ -72,7 +72,7 @@ def _load_langfuse() -> Optional[Dict[str, Any]]:
     if not public_key or not secret_key:
         log.debug("LANGFUSE_PUBLIC_KEY/SECRET 未配置，跳过 langfuse（降级为 console）")
         _LANGFUSE_MODULES = None
-        _load_langfuse._resolved = True  # type: ignore[attr-defined]
+        setattr(_load_langfuse, "_resolved", True)
         return None
 
     try:
@@ -88,12 +88,12 @@ def _load_langfuse() -> Optional[Dict[str, Any]]:
         log.debug("langfuse 未安装，跳过（降级为 console）")
         _LANGFUSE_MODULES = None
 
-    _load_langfuse._resolved = True  # type: ignore[attr-defined]
+    setattr(_load_langfuse, "_resolved", True)
     return _LANGFUSE_MODULES
 
 
-# 标注解析状态（避免每次都重跑判断）
-_load_langfuse._resolved = False  # type: ignore[attr-defined]
+# 保留历史属性 _resolved 以兼容既有测试 fixture（_reset_langfuse_cache）
+setattr(_load_langfuse, "_resolved", False)
 
 
 # ========== 1. Tracer基类 ==========
@@ -255,7 +255,7 @@ def trace_node(name: Optional[str] = None) -> Callable:
     """
 
     def decorator(func: Callable) -> Callable:
-        node_name = name or func.__name__
+        node_name = name or getattr(func, "__name__", repr(func))
         return tracer.trace_node(node_name)(func)
 
     return decorator
@@ -365,7 +365,7 @@ class PerformanceMonitor:
     def record(self, name: str, value: float, unit: str = "ms") -> None:
         """记录指标（线程安全）"""
         with self._lock:
-            metric = self.metrics.get(name)
+            metric: Optional[Dict[str, Any]] = self.metrics.get(name)
             if metric is None:
                 metric = {
                     "values": deque(maxlen=self._window_size),

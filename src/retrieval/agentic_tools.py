@@ -20,8 +20,8 @@ try:
 except Exception:
     import logging
 
-    def get_logger(n):  # type: ignore
-        return logging.getLogger(n)
+    def get_logger(name: str):
+        return logging.getLogger(name)
 
 
 logger = get_logger(__name__)
@@ -50,7 +50,7 @@ class ExactMatchTool(RetrievalTool):
     - 查特定版本号 version == 'v3.5'
     """
 
-    def __init__(self, db_path: str = None):
+    def __init__(self, db_path: str | None = None):
         """初始化SQLite精确查询
 
         Args:
@@ -174,7 +174,7 @@ class GraphSearchTool(RetrievalTool):
     - 图检索能精准顺着"实体-关系-实体"的链条把跨模块的架构抓出来
     """
 
-    def __init__(self, graph_path: str = None):
+    def __init__(self, graph_path: str | None = None):
         """初始化知识图谱
 
         Args:

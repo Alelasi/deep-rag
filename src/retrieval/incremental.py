@@ -18,6 +18,7 @@ import hashlib
 import logging
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any, Dict
 
 log = logging.getLogger(__name__)
 
@@ -145,9 +146,9 @@ def scan_existing(qdrant_client, collection_name: str) -> dict[str, dict]:
             if not source:
                 continue
 
-            entry = result.get(source)
-            if entry is None:
-                entry = {
+            entry_opt = result.get(source)
+            if entry_opt is None:
+                entry: Dict[str, Any] = {
                     "content_hash": "",
                     "mtime": 0.0,
                     "doc_ids": set(),
@@ -156,6 +157,8 @@ def scan_existing(qdrant_client, collection_name: str) -> dict[str, dict]:
                     "point_id_by_doc": {},
                 }
                 result[source] = entry
+            else:
+                entry = entry_opt
 
             doc_id = payload.get("doc_id") or ""
             if "chunk_index" in payload:

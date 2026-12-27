@@ -40,7 +40,7 @@ class ErrorBook:
         hint = book.get_correction_hint("什么是RAG？")
     """
 
-    def __init__(self, storage_path: str = None):
+    def __init__(self, storage_path: str | None = None):
         """初始化错题集
 
         Args:

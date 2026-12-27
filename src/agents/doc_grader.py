@@ -2,6 +2,7 @@
 
 import json
 import logging
+from typing import Any, Mapping
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -12,7 +13,7 @@ from src.state import Document, GradedDocument
 log = logging.getLogger("deeprag.grader")
 
 
-def _get_doc_field(doc: dict, field: str, default=None):
+def _get_doc_field(doc: Mapping[str, Any], field: str, default: Any = None) -> Any:
     """兼容获取文档字段 — 同时支持 content/text, doc_id/id 等不同键名"""
     aliases = {
         "content": ["content", "text", "document", "page_content"],

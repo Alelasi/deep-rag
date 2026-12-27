@@ -16,8 +16,8 @@ class UnifiedRetriever:
     def __init__(
         self,
         collection_name: str = "full_docs",
-        model_name: str = None,
-        device: str = None,
+        model_name: str | None = None,
+        device: str | None = None,
         enable_query_optimization: bool = True,
         enable_hallucination_detection: bool = True,
         similarity_threshold: float = 0.5,

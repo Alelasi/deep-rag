@@ -782,7 +782,7 @@ _load_runtime_llm()
 
 
 def get_llm(
-    temperature: float = None,
+    temperature: float | None = None,
     question_type: str = "",
     profile: str = "",
 ) -> Optional[Any]:
@@ -865,7 +865,7 @@ def get_llm(
     return llm
 
 
-def get_llm_with_fallback(temperature: float = None):
+def get_llm_with_fallback(temperature: float | None = None):
     """多LLM降级（2026-07-18 免费模型实测，v2.9.x 升级为运行时故障转移）
 
     链：主后端 → Zhipu glm-4-flash → OpenRouter 免费模型 → Ollama → 规则。

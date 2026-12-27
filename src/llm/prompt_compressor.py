@@ -213,6 +213,8 @@ class PromptCompressor:
 {doc_text}"""
 
             llm = get_llm(temperature=get_temperature("generation"))
+            if llm is None:
+                return self._extractive_compress(question, docs, max_tokens)
             response = llm.invoke(
                 [
                     SystemMessage(

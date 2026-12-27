@@ -157,7 +157,7 @@ class ToolRegistry:
             raise KeyError(f"工具 [{tool_name}] 未注册")
         return self._tools[tool_name]
 
-    def list_tools(self, category: ToolCategory = None) -> List[Tool]:
+    def list_tools(self, category: ToolCategory | None = None) -> List[Tool]:
         """列出所有工具（可按分类过滤）"""
         tools = list(self._tools.values())
         if category:

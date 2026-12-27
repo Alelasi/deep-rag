@@ -10,6 +10,7 @@ DeepRAG 全局检索器缓存（从 god-module src/graph.py 抽出）。
 
 import logging
 import threading
+from typing import Any
 
 from src.retrieval.hybrid import HybridRetriever  # 主 Hybrid：HybridRetriever(indexer)
 from src.retrieval.indexer import Indexer
@@ -21,17 +22,23 @@ log = logging.getLogger("deeprag")
 from src.config import VECTOR_DB as _VECTOR_DB_CFG
 
 _QDRANT_IMPORT_ERROR = None
+QdrantIndexer: Any = None
+get_qdrant_indexer: Any = None
+QdrantHybridRetriever: Any = None
 try:
-    from src.retrieval.qdrant_hybrid import QdrantHybridRetriever
-    from src.retrieval.qdrant_indexer import QdrantIndexer, get_qdrant_indexer
+    from src.retrieval.qdrant_hybrid import QdrantHybridRetriever as _QdrantHybridRetriever
+    from src.retrieval.qdrant_indexer import (
+        QdrantIndexer as _QdrantIndexer,
+        get_qdrant_indexer as _get_qdrant_indexer,
+    )
 
+    QdrantIndexer = _QdrantIndexer
+    get_qdrant_indexer = _get_qdrant_indexer
+    QdrantHybridRetriever = _QdrantHybridRetriever
     _QDRANT_IMPORT_OK = True
 except Exception as e:  # noqa: BLE001 — 需要看到真实失败原因
     _QDRANT_IMPORT_OK = False
     _QDRANT_IMPORT_ERROR = e
-    QdrantIndexer = None  # type: ignore
-    get_qdrant_indexer = None  # type: ignore
-    QdrantHybridRetriever = None  # type: ignore
 
 # 默认 qdrant；仅当显式 chromadb 或导入彻底失败才回退
 USE_QDRANT = _QDRANT_IMPORT_OK and str(_VECTOR_DB_CFG or "qdrant").lower() != "chromadb"
@@ -69,7 +76,7 @@ def _batch_get_all(collection, batch_size: int = 5000) -> dict:
 
 
 # 全局索引器（按collection_name区分知识库）
-_indexers: dict[str, Indexer] = {}
+_indexers: dict[str, Any] = {}
 # Agentic RAG 全局缓存（避免每次 node_retrieve 重建 toolbox/router）
 _agentic_retrievers: dict[str, object] = {}
 # 增强检索器缓存（v2.2新增）
@@ -79,7 +86,7 @@ _enhanced_retrievers: dict[str, object] = {}
 _CACHE_LOCK = threading.Lock()
 
 
-def get_indexer(collection_name: str) -> Indexer:
+def get_indexer(collection_name: str) -> Any:
     """获取索引器（优先使用 Qdrant，回退到 ChromaDB）"""
     with _CACHE_LOCK:
         if collection_name not in _indexers:

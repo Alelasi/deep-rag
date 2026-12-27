@@ -25,7 +25,7 @@ class CollaborationMetrics:
         start_time: float,
         end_time: float,
         success: bool,
-        metadata: Dict = None,
+        metadata: Dict | None = None,
     ):
         """
         记录 Agent 执行日志
@@ -255,8 +255,8 @@ class DecisionMetrics:
         self,
         query: str,
         predicted_strategy: str,
-        actual_strategy: str = None,
-        confidence: float = None,
+        actual_strategy: str | None = None,
+        confidence: float | None = None,
     ):
         """
         记录路由决策
@@ -280,7 +280,7 @@ class DecisionMetrics:
         )
 
     def log_agent_decision(
-        self, agent_name: str, decision: str, correct: bool, confidence: float = None
+        self, agent_name: str, decision: str, correct: bool, confidence: float | None = None
     ):
         """
         记录 Agent 决策

@@ -25,8 +25,8 @@ try:
 except Exception:
     import logging
 
-    def get_logger(n):  # type: ignore
-        return logging.getLogger(n)
+    def get_logger(name: str):
+        return logging.getLogger(name)
 
 
 logger = get_logger(__name__)

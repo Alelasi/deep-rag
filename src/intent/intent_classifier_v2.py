@@ -22,14 +22,14 @@ try:
 except Exception:
     import logging
 
-    def get_logger(n):  # type: ignore
+    def get_logger(name: str):
         """兜底 logger 工厂：src.logging_config 不可用时退回标准 logging。
 
         为什么需要：本模块要能**脱离项目整体单独 import**（评测脚本会直接
         加载它做离线跑分），所以不能硬依赖 src.logging_config。
         签名与 src.logging_config.get_logger 保持一致，调用方无需感知走了哪条路。
         """
-        return logging.getLogger(n)
+        return logging.getLogger(name)
 
 
 logger = get_logger(__name__)

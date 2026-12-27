@@ -116,7 +116,9 @@ class _BoundFailover:
                 last_exc = exc
                 if not self._owner._failover(exc):
                     raise
-        raise last_exc  # type: ignore[misc]
+        if last_exc is None:
+            raise RuntimeError("RuntimeFailoverLLM: 无可用候选模型")
+        raise last_exc
 
     def stream(self, messages: Any, **kwargs: Any):
         last_exc: Optional[BaseException] = None
@@ -132,7 +134,9 @@ class _BoundFailover:
                 last_exc = exc
                 if yielded or not self._owner._failover(exc):
                     raise
-        raise last_exc  # type: ignore[misc]
+        if last_exc is None:
+            raise RuntimeError("RuntimeFailoverLLM: 无可用候选模型")
+        raise last_exc
 
 
 class RuntimeFailoverLLM:
@@ -224,7 +228,9 @@ class RuntimeFailoverLLM:
                 last_exc = exc
                 if not self._failover(exc):
                     raise
-        raise last_exc  # type: ignore[misc]
+        if last_exc is None:
+            raise RuntimeError("RuntimeFailoverLLM: 无可用候选模型")
+        raise last_exc
 
     def stream(self, messages: Any, **kwargs: Any):
         last_exc: Optional[BaseException] = None
@@ -242,7 +248,9 @@ class RuntimeFailoverLLM:
                 last_exc = exc
                 if yielded or not self._failover(exc):
                     raise
-        raise last_exc  # type: ignore[misc]
+        if last_exc is None:
+            raise RuntimeError("RuntimeFailoverLLM: 无可用候选模型")
+        raise last_exc
 
     def bind(self, **kwargs: Any) -> _BoundFailover:
         """绑定模型参数（langchain 惯例）。"""
