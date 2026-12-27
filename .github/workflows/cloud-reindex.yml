@@ -1,0 +1,218 @@
+name: cloud-reindex
+
+# 目标：零本机开机，每天在 Cloudflare UTC 00:00 重置 10,000 Neurons 后自动续跑档 B 扩库。
+# 依赖 Secrets：
+#   - 复用现有：QDRANT_CLOUD_URL、QDRANT_CLOUD_KEY
+#   - 新增必填：CLOUDFLARE_ACCOUNT_ID（32 位十六进制）、CLOUDFLARE_API_TOKEN、REINDEX_CORPUS_URL
+#   - 新增可选：REINDEX_CORPUS_TOKEN（私有数据集只读令牌）、REINDEX_CORPUS_SHA256（包校验）
+# 可选 Repo Variables：
+#   - REINDEX_PROVIDER：cf-m3（默认，兼容现网 Render 无需改码）或 cf-gemma2（~1.5 天灌满，需同步改查询端前缀）
+#   - REINDEX_DIM：1024（cf-m3）或 768/512/256（cf-gemma2）
+#   - REINDEX_TARGET：默认 multidisc_b_m3 / multidisc_b_gemma2_768
+#   - REINDEX_DAILY_NEURON_BUDGET：默认 9500（预留 500 Neurons/天给线上访客提问）
+
+on:
+  schedule:
+    - cron: "15 0 * * *"
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: "向量化通道（cf-m3 兼容现网；cf-gemma2 快 7 倍）"
+        required: false
+        type: choice
+        default: "cf-m3"
+        options:
+          - cf-m3
+          - cf-gemma2
+      dim:
+        description: "输出维度（cf-m3 固定 1024；cf-gemma2 可选 768/512/256）"
+        required: false
+        type: string
+        default: ""
+      target:
+        description: "目标 Qdrant 新集合名（留空自动生成，拒写 proj_* 与 multidisc_lite_m3）"
+        required: false
+        type: string
+        default: ""
+      daily_neuron_budget:
+        description: "当日 Neurons 刹车上限（预留 500 给线上查询）"
+        required: false
+        type: string
+        default: "9500"
+      max_chunks:
+        description: "本次最多写入条数（0 为不限，首测建议 500）"
+        required: false
+        type: string
+        default: "0"
+      dry_run:
+        description: "仅拉包核验与容量估算，不调用 CF API、不写库"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-reindex
+  cancel-in-progress: false
+
+jobs:
+  reindex:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      QDRANT_CLOUD_URL: ${{ secrets.QDRANT_CLOUD_URL }}
+      QDRANT_CLOUD_KEY: ${{ secrets.QDRANT_CLOUD_KEY }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      REINDEX_CORPUS_URL: ${{ secrets.REINDEX_CORPUS_URL }}
+      CORPUS_BEARER_TOKEN: ${{ secrets.REINDEX_CORPUS_TOKEN }}
+      REINDEX_CORPUS_SHA256: ${{ secrets.REINDEX_CORPUS_SHA256 }}
+      EVENT_NAME: ${{ github.event_name }}
+      VAR_PROVIDER: ${{ vars.REINDEX_PROVIDER }}
+      VAR_DIM: ${{ vars.REINDEX_DIM }}
+      VAR_TARGET: ${{ vars.REINDEX_TARGET }}
+      VAR_BUDGET: ${{ vars.REINDEX_DAILY_NEURON_BUDGET }}
+      IN_PROVIDER: ${{ inputs.provider }}
+      IN_DIM: ${{ inputs.dim }}
+      IN_TARGET: ${{ inputs.target }}
+      IN_BUDGET: ${{ inputs.daily_neuron_budget }}
+      IN_MAX_CHUNKS: ${{ inputs.max_chunks }}
+      IN_DRY_RUN: ${{ inputs.dry_run }}
+
+    steps:
+      - name: Resolve config and check secrets
+        id: cfg
+        run: |
+          if [ -z "$QDRANT_CLOUD_URL" ] || [ -z "$QDRANT_CLOUD_KEY" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::跳过：缺少 QDRANT_CLOUD_URL 或 QDRANT_CLOUD_KEY Secret。"
+            exit 0
+          fi
+          if [ -z "$REINDEX_CORPUS_URL" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::跳过：尚未配置 REINDEX_CORPUS_URL Secret（请先将 temp/tier_b_corpus.jsonl.gz 传至私有存储）。"
+            exit 0
+          fi
+          if [ "$IN_DRY_RUN" != "true" ] && { [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$CLOUDFLARE_API_TOKEN" ]; }; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::跳过：缺少 CLOUDFLARE_ACCOUNT_ID 或 CLOUDFLARE_API_TOKEN Secret。"
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$IN_PROVIDER" ]; then
+            PROVIDER="$IN_PROVIDER"
+          else
+            PROVIDER="${VAR_PROVIDER:-cf-m3}"
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$IN_DIM" ]; then
+            DIM="$IN_DIM"
+          elif [ -n "$VAR_DIM" ]; then
+            DIM="$VAR_DIM"
+          elif [ "$PROVIDER" = "cf-gemma2" ]; then
+            DIM="768"
+          else
+            DIM="1024"
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$IN_TARGET" ]; then
+            TARGET="$IN_TARGET"
+          elif [ -n "$VAR_TARGET" ]; then
+            TARGET="$VAR_TARGET"
+          elif [ "$PROVIDER" = "cf-gemma2" ]; then
+            TARGET="multidisc_b_gemma2_${DIM}"
+          else
+            TARGET="multidisc_b_m3"
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$IN_BUDGET" ]; then
+            BUDGET="$IN_BUDGET"
+          else
+            BUDGET="${VAR_BUDGET:-9500}"
+          fi
+
+          MAX_CHUNKS="${IN_MAX_CHUNKS:-0}"
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            MAX_CHUNKS="0"
+          fi
+
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          echo "provider=$PROVIDER" >> "$GITHUB_OUTPUT"
+          echo "dim=$DIM" >> "$GITHUB_OUTPUT"
+          echo "target=$TARGET" >> "$GITHUB_OUTPUT"
+          echo "budget=$BUDGET" >> "$GITHUB_OUTPUT"
+          echo "max_chunks=$MAX_CHUNKS" >> "$GITHUB_OUTPUT"
+          echo "已解析目标: provider=$PROVIDER dim=$DIM target=$TARGET budget=$BUDGET dry_run=$IN_DRY_RUN"
+
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ready == 'true'
+
+      - name: Set up Python 3.12
+        if: steps.cfg.outputs.ready == 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install minimal dependencies
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install httpx qdrant-client
+
+      - name: Restore reindex checkpoint cache
+        if: steps.cfg.outputs.ready == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: temp/.reindex_fts5_ab_${{ steps.cfg.outputs.target }}.sqlite
+          key: reindex-ckpt-${{ steps.cfg.outputs.target }}-${{ github.run_id }}
+          restore-keys: |
+            reindex-ckpt-${{ steps.cfg.outputs.target }}-
+
+      - name: Run daily Cloudflare reindex slice
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          if [ "$IN_DRY_RUN" = "true" ]; then
+            MODE="dry-run"
+          else
+            MODE="run"
+          fi
+          SHA_ARGS=""
+          if [ -n "$REINDEX_CORPUS_SHA256" ]; then
+            SHA_ARGS="--corpus-sha256 $REINDEX_CORPUS_SHA256"
+          fi
+          python scripts/reindex_fts5_ab.py \
+            --mode "$MODE" \
+            --provider "${{ steps.cfg.outputs.provider }}" \
+            --dim "${{ steps.cfg.outputs.dim }}" \
+            --target "${{ steps.cfg.outputs.target }}" \
+            --corpus-url "$REINDEX_CORPUS_URL" \
+            $SHA_ARGS \
+            --daily-neuron-budget "${{ steps.cfg.outputs.budget }}" \
+            --max-chunks "${{ steps.cfg.outputs.max_chunks }}" \
+            --concurrency 4 \
+            --upsert-batch 128 \
+            --seed-from-qdrant \
+            --indexing-threshold 20000 \
+            --max-minutes 42 \
+            --summary-out temp/reindex_last_summary.json
+
+      - name: Save reindex checkpoint cache
+        if: always() && steps.cfg.outputs.ready == 'true' && hashFiles(format('temp/.reindex_fts5_ab_{0}.sqlite', steps.cfg.outputs.target)) != ''
+        uses: actions/cache/save@v4
+        with:
+          path: temp/.reindex_fts5_ab_${{ steps.cfg.outputs.target }}.sqlite
+          key: reindex-ckpt-${{ steps.cfg.outputs.target }}-${{ github.run_id }}
+
+      - name: Publish job summary
+        if: always() && steps.cfg.outputs.ready == 'true' && hashFiles('temp/reindex_last_summary.json') != ''
+        run: |
+          python -c '
+          import json, os, pathlib
+          p = pathlib.Path("temp/reindex_last_summary.json")
+          s = json.loads(p.read_text(encoding="utf-8"))
+          lines = ["### cloud-reindex summary", "", "```json", json.dumps(s, ensure_ascii=False, indent=2), "```"]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          '
