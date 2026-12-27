@@ -3,41 +3,72 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PM 工作台 — 决策链 PRD · RICE 四象限 · AI 评审台</title>
-<link rel="icon" href="data:," />
+<title>PRD 工作台 · DeepRAG 决策链与 3 步导览</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%23186a76'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='26' font-family='sans-serif' font-weight='700'>PM</text></svg>" />
 <meta name="description" content="融合决策链八步、RICE 优先级四象限图、AI 边际成本算器、Roadmap 泳道与 PM Critique 评分抽屉。纯静态、免登录、数据仅存本机浏览器。">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="../../assets/css/tokens.css?v=2930">
+<link rel="stylesheet" href="../../assets/css/shell.css?v=2930">
+<link rel="stylesheet" href="../../assets/vendor/driver/driver.css">
+<link rel="stylesheet" href="style.css?v=2931">
+<script>
+  (function () {
+    try {
+      var s = localStorage.getItem('deeprag-theme');
+      document.documentElement.setAttribute('data-theme', s === 'dark' ? 'dark' : 'light');
+    } catch (_e) {
+      document.documentElement.setAttribute('data-theme', 'light');
+    }
+  })();
+</script>
 </head>
-<body>
+<body class="has-site-shell">
 
-<header class="topbar">
+<div id="site-shell-nav" data-active="prd" data-root="../.."></div>
+
+<!-- 一句话白话说明与 3 步新手导览入口 -->
+<div class="prd-intro-bar" id="prdIntroBar">
+  <div class="prd-intro-copy">
+    <strong>第一次打开？</strong>
+    <span>这里把复杂产品决策收拢为 3 步：① 切换预置 PRD 样例 → ② 先看精简「阅读展示」卡片 → ③ 打开「PM 评审」检查逻辑漏洞（38 栏编辑默认折叠为 11 栏核心项）。</span>
+  </div>
+  <div class="prd-intro-actions">
+    <button id="btnTour" class="btn btn-accent" type="button">▶ 开始 3 步导览</button>
+    <button id="btnIntroDismiss" class="btn btn-small" type="button" aria-label="收起提示">收起</button>
+  </div>
+</div>
+
+<header class="topbar" style="position:static;">
   <div class="brand">
-    <a href="../index.html" class="btn btn-small" style="text-decoration:none;margin-right:6px;">← 实验台首页</a>
-    <span class="brand-mark">PM</span>
-    <span class="brand-sub">工作台 v2</span>
+    <span class="brand-mark">PRD</span>
+    <span class="brand-sub">决策链工作台</span>
   </div>
 
-  <div class="doc-switch">
+  <div class="doc-switch" id="tourStepDoc">
     <label for="docSelect" class="sr-only">选择文档</label>
     <select id="docSelect"></select>
     <button id="btnNew" class="btn" title="新建一份空白文档">新建</button>
-    <button id="btnRename" class="btn" title="重命名当前文档">改名</button>
-    <button id="btnDelete" class="btn btn-danger" title="删除当前文档（会二次确认）">删除</button>
   </div>
 
   <div class="view-switch" id="viewSwitch" role="group" aria-label="工作模式切换">
     <button data-view="reader" class="on" title="展示态：卡片化 PRD、四象限图、路线图泳道与指标看板">阅读展示</button>
-    <button data-view="editor" title="编辑态：38 栏决策链表单逐项填写">逐栏编辑</button>
+    <button data-view="editor" title="编辑态：38 栏决策链表单（默认仅展核心 11 栏）">逐栏编辑</button>
   </div>
 
   <div class="actions">
     <button id="btnCritique" class="btn btn-accent" title="打开右侧 Senior PM Critique 评分与门禁抽屉">PM 评审 <span id="critiquePill" class="pill-mini">—</span></button>
-    <button id="btnOverview" class="btn" title="把本机所有项目摆在一起比">总览</button>
     <button id="btnMd" class="btn btn-primary" title="把当前文档复制成 Markdown 到剪贴板">复制 Markdown</button>
-    <button id="btnJson" class="btn" title="导出为 .json（跨浏览器搬运用）">导出 JSON</button>
-    <label class="btn" for="fileImport" title="导入之前导出的 .json">导入 JSON</label>
-    <input id="fileImport" type="file" accept="application/json,.json" hidden>
-    <button id="btnPrint" class="btn" title="打印，或另存为 PDF">打印 / PDF</button>
+    <details class="more-menu">
+      <summary class="btn">更多操作 ▾</summary>
+      <div class="more-menu-panel">
+        <button id="btnOverview" type="button">多项目总览</button>
+        <button id="btnRename" type="button">重命名当前文档</button>
+        <button id="btnJson" type="button">导出 JSON</button>
+        <label for="fileImport">导入 JSON</label>
+        <input id="fileImport" type="file" accept="application/json,.json" hidden>
+        <button id="btnPrint" type="button">打印 / 另存 PDF</button>
+        <button id="btnDelete" type="button" class="danger-item">删除当前文档</button>
+      </div>
+    </details>
   </div>
 </header>
 
@@ -48,23 +79,23 @@
   <span class="sep">·</span>
   <button id="btnCheck" class="linkish" title="打开自检 / PM 评审">自检 <span id="checkBadge" class="badge">—</span></button>
   <span class="sep">·</span>
-  <span class="tier-filter" id="tierFilter" title="按档位过滤：必填 11 栏 / 必填+按需 25 栏 / 全部 38 栏。切换只影响显示，已填内容不丢">
-    <button data-mode="core">必填 (11)</button>
-    <button data-mode="standard">必填+按需 (25)</button>
+  <span class="tier-filter" id="tierFilter" title="渐进式披露：默认只展必填 11 栏；切换只影响显示，已填内容不丢">
+    <button data-mode="core">核心 (11)</button>
+    <button data-mode="standard">进阶 (25)</button>
     <button data-mode="full">全部 (38)</button>
   </span>
   <span class="sep">·</span>
-  <span id="pathNote" class="path-note">纯静态免登录 · 数据存本机 localStorage</span>
+  <span id="pathNote" class="path-note">纯静态免登录 · 数据仅存本机浏览器</span>
 </div>
 
 <main class="layout">
 
   <aside class="toc">
     <div id="tocList"></div>
-    <div class="toc-foot">
-      <div class="toc-foot-title">缺哪栏</div>
+    <details class="toc-foot" open>
+      <summary class="toc-foot-title" style="cursor:pointer;">缺漏提示</summary>
       <div id="gapList" class="gap-list"></div>
-    </div>
+    </details>
   </aside>
 
   <section id="workspace" class="workspace">
@@ -102,7 +133,9 @@
   </div>
 </div>
 
+<script src="../../assets/js/shell.js?v=2930"></script>
+<script src="../../assets/vendor/driver/driver.js.iife.js"></script>
 <script src="seed_docs.js?v=20261217b"></script>
-<script src="app.js?v=20261217b"></script>
+<script src="app.js?v=2931"></script>
 </body>
 </html>

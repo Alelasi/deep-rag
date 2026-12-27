@@ -11,7 +11,7 @@
     --card: #ffffff;
     --border: #e2e8f0;
     --primary: #1f3864;
-    --accent: #2563eb;
+    --accent: var(--accent);
     --accent-soft: #eff6ff;
     --text: #1e293b;
     --muted: #64748b;
@@ -171,17 +171,22 @@
     margin-bottom: 10px;
   }
 </style>
+  <link rel="stylesheet" href="../assets/css/tokens.css?v=2930" />
+  <link rel="stylesheet" href="../assets/css/shell.css?v=2930" />
+  <link rel="stylesheet" href="../assets/css/lab-theme.css?v=2930" />
+  <script>(function(){try{var s=localStorage.getItem("deeprag-theme");document.documentElement.setAttribute("data-theme",s==="dark"?"dark":"light");}catch(_e){document.documentElement.setAttribute("data-theme","light");}})();</script>
 </head>
-<body>
+<body class="has-site-shell">
+<div id="site-shell-nav" data-active="pm" data-root=".."></div>
+<div class="lab-breadcrumb">
+  <div class="lab-crumb-trail"><a href="index.html">← 可靠性实验台</a><span>/</span><span>成本与缓存仪表盘原型</span></div>
+  <span class="lab-crumb-badge">PRD 配套原型</span>
+</div>
 <div class="layout">
   <aside class="sidebar">
     <div class="brand">
       AI 质效与成本原型台
       <small>DeepRAG 配套交互原型台</small>
-      <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;">
-        <a href="index.html" style="color:#93c5fd;font-size:12px;text-decoration:none;border:1px solid rgba(147,197,253,0.35);padding:3px 8px;border-radius:6px;">← 实验台首页</a>
-        <a href="prd-studio/index.html" style="color:#cbd5e1;font-size:12px;text-decoration:none;border:1px solid rgba(255,255,255,0.2);padding:3px 8px;border-radius:6px;">PM 工作台</a>
-      </div>
     </div>
     <button class="nav-btn active" onclick="switchView('v-cost', this)">1. 成本与缓存仪表盘（PRD 原型）</button>
     <button class="nav-btn" onclick="switchView('v-workflow', this)">2. 质效评测工作流演练台（Dify）</button>
@@ -231,15 +236,15 @@
           </div>
           <div class="bar-row" onclick="selectIntent('task', this)">
             <div class="bar-head"><span>任务与控制（多轮工具改写）</span><strong>¥ 10.90（25.5%）</strong></div>
-            <div class="bar-track"><div class="bar-fill" style="width:25.5%; background:#0284c7"></div></div>
+            <div class="bar-track"><div class="bar-fill" style="width:25.5%; background:var(--accent)"></div></div>
           </div>
           <div class="bar-row" onclick="selectIntent('recommend', this)">
             <div class="bar-head"><span>推荐与创作（长输出生成）</span><strong>¥ 5.40（12.6%）</strong></div>
-            <div class="bar-track"><div class="bar-fill" style="width:12.6%; background:#7c3aed"></div></div>
+            <div class="bar-track"><div class="bar-fill" style="width:12.6%; background:var(--info)"></div></div>
           </div>
           <div class="bar-row" onclick="selectIntent('refuse', this)">
             <div class="bar-head"><span>无效越界与规则拒识</span><strong>¥ 1.90（4.4%）</strong></div>
-            <div class="bar-track"><div class="bar-fill" style="width:4.4%; background:#dc2626"></div></div>
+            <div class="bar-track"><div class="bar-fill" style="width:4.4%; background:var(--bad)"></div></div>
           </div>
           <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;">
             <button class="btn btn-primary" onclick="toggleColdStart()">切换冷启动空态（&lt;100次）</button>
@@ -587,5 +592,6 @@ function runCustomWorkflow() {
 
 runWorkflow('good');
 </script>
+  <script defer src="../assets/js/shell.js?v=2930"></script>
 </body>
 </html>

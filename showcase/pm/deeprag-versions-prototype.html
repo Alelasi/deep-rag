@@ -210,7 +210,7 @@
   .bar-row { display: grid; grid-template-columns: 124px 1fr 78px; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 12.5px; }
   .bar-track { height: 12px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
   .bar-fill { height: 100%; background: linear-gradient(90deg, #2563eb, #0d9488); border-radius: 999px; transition: width 0.25s ease; }
-  .bar-fill.warn { background: linear-gradient(90deg, #d97706, #ef4444); }
+  .bar-fill.warn { background: linear-gradient(90deg, var(--warn), var(--bad)); }
   .bar-num { text-align: right; font-weight: 700; color: var(--navy); font-variant-numeric: tabular-nums; }
 
   /* 清单 */
@@ -245,8 +245,17 @@
     table { min-width: 440px; }
   }
 </style>
+  <link rel="stylesheet" href="../assets/css/tokens.css?v=2930" />
+  <link rel="stylesheet" href="../assets/css/shell.css?v=2930" />
+  <link rel="stylesheet" href="../assets/css/lab-theme.css?v=2930" />
+  <script>(function(){try{var s=localStorage.getItem("deeprag-theme");document.documentElement.setAttribute("data-theme",s==="dark"?"dark":"light");}catch(_e){document.documentElement.setAttribute("data-theme","light");}})();</script>
 </head>
-<body>
+<body class="has-site-shell">
+<div id="site-shell-nav" data-active="pm" data-root=".."></div>
+<div class="lab-breadcrumb">
+  <div class="lab-crumb-trail"><a href="index.html">← 可靠性实验台</a><span>/</span><span>DeepRAG 多版本产品原型</span></div>
+  <span class="lab-crumb-badge">历史归档原型</span>
+</div>
 
 <header class="topbar">
   <div class="topbar-inner">
@@ -256,7 +265,6 @@
       <span class="badge b-blue">零外链 · 可点击交互</span>
     </div>
     <nav class="top-links">
-      <a href="index.html">实验台总览</a>
       <a href="cost-dashboard.html">成本细化台</a>
       <a href="judge-calibration.html">人机校准台</a>
       <a href="prd-studio/index.html">PM 决策链</a>
@@ -831,5 +839,6 @@ function updateV3Gates() {
 document.querySelectorAll(".v3-chk").forEach((c) => c.addEventListener("change", updateV3Gates));
 updateV3Gates();
 </script>
+  <script defer src="../assets/js/shell.js?v=2930"></script>
 </body>
 </html>

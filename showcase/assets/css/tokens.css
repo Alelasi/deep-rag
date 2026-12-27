@@ -1,0 +1,220 @@
+/* tokens.css - DeepRAG 全站统一设计 Token（低饱和冷灰 Slate + 青黛 Teal）
+ * 参考：Radix Colors 3.0 (MIT) Slate/Teal 色阶语义 + Primer Primitives (MIT) 功能分层
+ * 默认浅色主题；深色主题通过 :root[data-theme="dark"] 切换
+ * 零 CDN、零构建、兼容 HTTP(S) 与双击 file:// 离线打开
+ */
+
+@view-transition {
+  navigation: auto;
+}
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* 字体栈：纯本地系统字体，零外网 CDN 断链风险 */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Slate 冷灰中性面（对应 Radix Slate 1-12） */
+  --bg: #eef2f5;
+  --bg-subtle: #f5f7f9;
+  --bg-panel: rgba(255, 255, 255, 0.84);
+  --surface-solid: #ffffff;
+  --surface-muted: #f2f5f8;
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-surface-bg: rgba(255, 255, 255, 0.86);
+  --glass-bar: rgba(248, 251, 253, 0.86);
+  --glass-border: rgba(255, 255, 255, 0.92);
+  --glass-border-strong: rgba(18, 42, 62, 0.16);
+  --glass-rim: rgba(255, 255, 255, 1);
+
+  --line: rgba(18, 42, 62, 0.10);
+  --line-soft: rgba(18, 42, 62, 0.068);
+  --line-strong: rgba(18, 42, 62, 0.18);
+
+  --chip-bg: rgba(242, 246, 249, 0.90);
+  --chip-hover: rgba(232, 239, 245, 0.98);
+  --inset-bg: rgba(244, 247, 250, 0.88);
+  --cite-bg: rgba(255, 255, 255, 0.96);
+
+  /* 文字层级 */
+  --ink: #13202c;
+  --heading: #0e1923;
+  --ink-secondary: #3e5266;
+  --ink-muted: #5d7184;
+  --ink-faint: #758697;
+
+  /* 代码块 */
+  --code-bg: rgba(18, 42, 62, 0.06);
+  --code-ink: #15404d;
+
+  /* 主品牌色：青黛 Teal */
+  --accent: #186a76;
+  --accent-text: #145863;
+  --accent-btn: #186a76;
+  --accent-btn-hover: #12545e;
+  --accent-soft: rgba(24, 106, 118, 0.09);
+  --accent-border: rgba(24, 106, 118, 0.25);
+
+  /* 低饱和克制语义色（替代高饱和红/黄/橙「番茄炒蛋」） */
+  --ok: #276951;
+  --ok-text: #1f5541;
+  --ok-soft: rgba(39, 105, 81, 0.085);
+  --ok-border: rgba(39, 105, 81, 0.24);
+
+  --warn: #7a5c32;
+  --warn-text: #654b27;
+  --warn-soft: rgba(122, 92, 50, 0.08);
+  --warn-border: rgba(122, 92, 50, 0.22);
+
+  --bad: #864549;
+  --bad-text: #6e373b;
+  --bad-soft: rgba(134, 69, 73, 0.08);
+  --bad-border: rgba(134, 69, 73, 0.22);
+
+  --info: #3f6278;
+  --info-text: #2f4e61;
+  --info-soft: rgba(63, 98, 120, 0.085);
+  --info-border: rgba(63, 98, 120, 0.24);
+
+  /* 导航与 Hero 氛围 */
+  --nav-height: 58px;
+  --toc-width: 196px;
+  --nav-bg: rgba(245, 248, 250, 0.84);
+  --nav-bg-scrolled: rgba(250, 252, 254, 0.94);
+  --nav-primary-bg: #13202c;
+  --nav-primary-ink: #f7fafc;
+  --nav-primary-hover-ink: #ffffff;
+
+  --hero-bg: linear-gradient(180deg, #f3f6f9 0%, #e9eff4 100%);
+  --orb-teal: linear-gradient(180deg, rgba(24, 106, 118, 0.05) 0%, transparent 100%);
+  --orb-steel: none;
+  --orb-horizon: none;
+  --grid-line: rgba(20, 54, 78, 0.034);
+  --cta-glow: linear-gradient(135deg, rgba(24, 106, 118, 0.055) 0%, rgba(255, 255, 255, 0) 65%);
+  --dot-idle: #899bad;
+  --bullet-bg: rgba(18, 42, 62, 0.24);
+
+  /* 阴影与圆角 */
+  --shadow-glass:
+    inset 0 1px 0 var(--glass-rim),
+    inset 0 -1px 0 rgba(18, 42, 62, 0.04),
+    0 1px 3px rgba(18, 42, 62, 0.045),
+    0 12px 28px -18px rgba(18, 42, 62, 0.14);
+  --shadow-float:
+    inset 0 1px 0 var(--glass-rim),
+    0 1px 4px rgba(18, 42, 62, 0.05),
+    0 20px 44px -22px rgba(18, 42, 62, 0.18);
+  --shadow-node:
+    inset 0 1px 0 var(--glass-rim),
+    0 4px 14px -8px rgba(18, 42, 62, 0.14);
+  --shadow-panel: 0 1px 3px rgba(18, 42, 62, 0.04), 0 8px 20px -14px rgba(18, 42, 62, 0.10);
+
+  --chart-grid: rgba(18, 42, 62, 0.09);
+  --chart-tick: #5a6d80;
+  --chart-label: #1c2d3d;
+  --chart-val: #13202c;
+  --chart-bar-track: rgba(18, 42, 62, 0.07);
+  --chart-ring: rgba(18, 42, 62, 0.14);
+
+  --radius: 12px;
+  --radius-sm: 7px;
+  --radius-xs: 5px;
+  --blur: 14px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0c1117;
+  --bg-subtle: #111821;
+  --bg-panel: rgba(20, 27, 36, 0.80);
+  --surface-solid: #131b24;
+  --surface-muted: #18212c;
+  --glass-bg: rgba(20, 27, 36, 0.74);
+  --glass-surface-bg: rgba(18, 25, 34, 0.80);
+  --glass-bar: rgba(24, 33, 44, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.10);
+  --glass-border-strong: rgba(255, 255, 255, 0.18);
+  --glass-rim: rgba(255, 255, 255, 0.08);
+
+  --line: rgba(255, 255, 255, 0.085);
+  --line-soft: rgba(255, 255, 255, 0.06);
+  --line-strong: rgba(255, 255, 255, 0.16);
+
+  --chip-bg: rgba(255, 255, 255, 0.045);
+  --chip-hover: rgba(255, 255, 255, 0.09);
+  --inset-bg: rgba(10, 15, 21, 0.45);
+  --cite-bg: rgba(10, 15, 21, 0.56);
+
+  --ink: #ecf1f5;
+  --heading: #f4f7fa;
+  --ink-secondary: #9fb0c2;
+  --ink-muted: #7c8da1;
+  --ink-faint: #627387;
+
+  --code-bg: rgba(255, 255, 255, 0.065);
+  --code-ink: #b9e4e9;
+
+  --accent: #4ec4cf;
+  --accent-text: #7fd6de;
+  --accent-btn: #1f7d87;
+  --accent-btn-hover: #25919c;
+  --accent-soft: rgba(78, 196, 207, 0.11);
+  --accent-border: rgba(78, 196, 207, 0.28);
+
+  /* 低饱和深色语义色 */
+  --ok: #59b389;
+  --ok-text: #86cfa9;
+  --ok-soft: rgba(89, 179, 137, 0.11);
+  --ok-border: rgba(89, 179, 137, 0.28);
+
+  --warn: #c7a675;
+  --warn-text: #d8be96;
+  --warn-soft: rgba(199, 166, 117, 0.10);
+  --warn-border: rgba(199, 166, 117, 0.26);
+
+  --bad: #c78387;
+  --bad-text: #daa4a7;
+  --bad-soft: rgba(199, 131, 135, 0.10);
+  --bad-border: rgba(199, 131, 135, 0.26);
+
+  --info: #7ea3ba;
+  --info-text: #a5c3d6;
+  --info-soft: rgba(126, 163, 186, 0.11);
+  --info-border: rgba(126, 163, 186, 0.26);
+
+  --nav-bg: rgba(12, 17, 23, 0.78);
+  --nav-bg-scrolled: rgba(12, 17, 23, 0.92);
+  --nav-primary-bg: #eef2f6;
+  --nav-primary-ink: #0c1117;
+  --nav-primary-hover-ink: #071015;
+
+  --hero-bg: radial-gradient(ellipse 100% 70% at 50% 0%, #15212d 0%, #0c1117 70%);
+  --orb-teal: radial-gradient(ellipse 80% 70% at 50% 0%, rgba(46, 134, 152, 0.14) 0%, transparent 72%);
+  --orb-steel: none;
+  --orb-horizon: none;
+  --grid-line: rgba(255, 255, 255, 0.025);
+  --cta-glow: linear-gradient(135deg, rgba(78, 196, 207, 0.08) 0%, transparent 65%);
+  --dot-idle: #5d7085;
+  --bullet-bg: rgba(255, 255, 255, 0.26);
+
+  --shadow-glass:
+    inset 0 1px 0 var(--glass-rim),
+    0 18px 40px -22px rgba(0, 0, 0, 0.56);
+  --shadow-float:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 24px 56px -22px rgba(0, 0, 0, 0.68);
+  --shadow-node:
+    inset 0 1px 0 var(--glass-rim),
+    0 8px 20px -12px rgba(0, 0, 0, 0.55);
+  --shadow-panel: 0 10px 26px -16px rgba(0, 0, 0, 0.50);
+
+  --chart-grid: rgba(255, 255, 255, 0.08);
+  --chart-tick: #8698ac;
+  --chart-label: #cbd6e2;
+  --chart-val: #eef2f6;
+  --chart-bar-track: rgba(255, 255, 255, 0.07);
+  --chart-ring: rgba(255, 255, 255, 0.14);
+}

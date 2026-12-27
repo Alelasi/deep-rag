@@ -4,11 +4,24 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Eval Spec Studio | 评测契约与人机一致率校准台</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%234f46e5'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='26' font-family='sans-serif' font-weight='700'>C4</text></svg>" />
-  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23186a76'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='26' font-family='sans-serif' font-weight='700'>ES</text></svg>" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css?v=2930">
+  <link rel="stylesheet" href="../../assets/css/shell.css?v=2930">
+  <link rel="stylesheet" href="styles.css?v=2930">
+  <script>
+    (function () {
+      try {
+        var s = localStorage.getItem('deeprag-theme');
+        document.documentElement.setAttribute('data-theme', s === 'dark' ? 'dark' : 'light');
+      } catch (_e) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    })();
+  </script>
 </head>
-<body>
-  <header class="topbar">
+<body class="has-site-shell">
+  <div id="site-shell-nav" data-active="eval" data-root="../.."></div>
+  <header class="topbar" style="position:static;">
     <div class="brand">
       <div class="brand-mark">ES</div>
       <div class="brand-text">
@@ -31,10 +44,6 @@
 
     <div class="topbar-actions">
       <span class="local-pill" title="纯前端运行，零外部请求，复核标记保存在浏览器 localStorage">纯静态离线</span>
-      <a class="btn btn-ghost" href="../index.html" style="text-decoration:none;">← 作品集</a>
-      <button id="btnThemeToggle" class="btn btn-ghost" type="button" aria-label="切换明暗主题">
-        切换浅色
-      </button>
     </div>
   </header>
 
@@ -284,5 +293,6 @@
   <script src="metrics.js"></script>
   <script src="demo_data.js"></script>
   <script src="app.js"></script>
+  <script defer src="../../assets/js/shell.js?v=2930"></script>
 </body>
 </html>

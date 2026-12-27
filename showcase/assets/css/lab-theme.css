@@ -1,0 +1,138 @@
+/* lab-theme.css - 统一收口 6 个历史单文件实验子页与 Studio 的配色，彻底清除高饱和「番茄炒蛋」红黄橙
+ * 依赖：tokens.css
+ */
+
+:root,
+:root[data-theme="light"],
+html[data-theme="light"] {
+  --bg: #eef2f5 !important;
+  --surface: #ffffff !important;
+  --surface-alt: #f4f7fa !important;
+  --surface-2: #f4f7fa !important;
+  --card: #ffffff !important;
+  --panel: #ffffff !important;
+  --panel-2: #f4f7fa !important;
+  --ink: #13202c !important;
+  --text: #13202c !important;
+  --muted: #4b5e71 !important;
+  --faint: #67798b !important;
+  --border: rgba(18, 42, 62, 0.12) !important;
+  --line: rgba(18, 42, 62, 0.11) !important;
+  --navy: #13202c !important;
+  --primary: #186a76 !important;
+  --primary-soft: rgba(24, 106, 118, 0.09) !important;
+  --blue: #186a76 !important;
+  --blue-soft: rgba(24, 106, 118, 0.09) !important;
+  --accent: #186a76 !important;
+  --accent-soft: rgba(24, 106, 118, 0.09) !important;
+  --teal: #186a76 !important;
+  --teal-soft: rgba(24, 106, 118, 0.09) !important;
+  --baseline: #6b5f52 !important;
+  --hardened: #186a76 !important;
+  --good: #276951 !important;
+  --ok: #276951 !important;
+  --ok-soft: rgba(39, 105, 81, 0.09) !important;
+  --ok-bg: rgba(39, 105, 81, 0.09) !important;
+  --warn: #7a5c32 !important;
+  --p1: #7a5c32 !important;
+  --warn-soft: rgba(122, 92, 50, 0.09) !important;
+  --warn-bg: rgba(122, 92, 50, 0.09) !important;
+  --p1-soft: rgba(122, 92, 50, 0.09) !important;
+  --bad: #864549 !important;
+  --p0: #864549 !important;
+  --bad-soft: rgba(134, 69, 73, 0.085) !important;
+  --bad-bg: rgba(134, 69, 73, 0.085) !important;
+  --p0-soft: rgba(134, 69, 73, 0.085) !important;
+  --p2: #3f6278 !important;
+  --p2-soft: rgba(63, 98, 120, 0.09) !important;
+}
+
+:root[data-theme="dark"],
+html[data-theme="dark"] {
+  --bg: #0c1117 !important;
+  --surface: #131b24 !important;
+  --surface-alt: #18222e !important;
+  --surface-2: #18222e !important;
+  --card: #131b24 !important;
+  --panel: #131b24 !important;
+  --panel-2: #18222e !important;
+  --ink: #ecf1f5 !important;
+  --text: #ecf1f5 !important;
+  --muted: #9fb0c2 !important;
+  --faint: #7c8da1 !important;
+  --border: rgba(255, 255, 255, 0.10) !important;
+  --line: rgba(255, 255, 255, 0.09) !important;
+  --navy: #f4f7fa !important;
+  --primary: #4ec4cf !important;
+  --primary-soft: rgba(78, 196, 207, 0.12) !important;
+  --blue: #4ec4cf !important;
+  --blue-soft: rgba(78, 196, 207, 0.12) !important;
+  --accent: #4ec4cf !important;
+  --accent-soft: rgba(78, 196, 207, 0.12) !important;
+  --teal: #4ec4cf !important;
+  --teal-soft: rgba(78, 196, 207, 0.12) !important;
+  --baseline: #b3a088 !important;
+  --hardened: #4ec4cf !important;
+  --good: #59b389 !important;
+  --ok: #59b389 !important;
+  --ok-soft: rgba(89, 179, 137, 0.12) !important;
+  --ok-bg: rgba(89, 179, 137, 0.12) !important;
+  --warn: #c7a675 !important;
+  --p1: #c7a675 !important;
+  --warn-soft: rgba(199, 166, 117, 0.12) !important;
+  --warn-bg: rgba(199, 166, 117, 0.12) !important;
+  --p1-soft: rgba(199, 166, 117, 0.12) !important;
+  --bad: #c78387 !important;
+  --p0: #c78387 !important;
+  --bad-soft: rgba(199, 131, 135, 0.12) !important;
+  --bad-bg: rgba(199, 131, 135, 0.12) !important;
+  --p0-soft: rgba(199, 131, 135, 0.12) !important;
+  --p2: #7ea3ba !important;
+  --p2-soft: rgba(126, 163, 186, 0.12) !important;
+}
+
+/* 统一收口常见高饱和黄/红警示条为低饱和冷灰温棕 */
+.banner,
+.demo-pill,
+.notice-banner {
+  background: var(--warn-soft) !important;
+  border-color: var(--warn-border) !important;
+  color: var(--warn-text) !important;
+}
+
+header.hero {
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+}
+
+/* cost-dashboard 侧边栏深青黛低饱和统一 */
+.sidebar {
+  background: #172733 !important;
+}
+:root[data-theme="dark"] .sidebar {
+  background: #0f1720 !important;
+  border-right: 1px solid var(--line);
+}
+
+/* 让原有子页内部顶栏在 shell.js 挂载后优雅降为次级标题条 */
+body.has-site-shell .topbar {
+  position: static !important;
+  background: transparent !important;
+  border-bottom: 1px solid var(--line-soft) !important;
+  color: var(--ink) !important;
+  box-shadow: none !important;
+}
+
+body.has-site-shell .topbar .ver-tab,
+body.has-site-shell .topbar .nav-btn,
+body.has-site-shell .topbar a {
+  color: var(--ink-secondary) !important;
+}
+
+body.has-site-shell .topbar .ver-tab.active,
+body.has-site-shell .topbar a.active {
+  background: var(--accent-soft) !important;
+  color: var(--accent-text) !important;
+  border-color: var(--accent-border) !important;
+}

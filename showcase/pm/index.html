@@ -3,43 +3,73 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>AI 产品原型与质效评测实验台 · DeepRAG</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%231d4e5f'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='26' font-family='sans-serif' font-weight='700'>PM</text></svg>" />
-<meta name="description" content="围绕 DeepRAG（2026-05 起持续迭代）延伸的 AI 可靠性护栏、评测校准与成本治理实证：按岗位分流直达，免登录直开，合成与 Mock 数据边界均已显式标明。" />
+<title>DeepRAG 可靠性实验台 · 容错 / 评测 / 成本</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%23186a76'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='26' font-family='sans-serif' font-weight='700'>DR</text></svg>" />
+<meta name="description" content="围绕 DeepRAG（2026-05 起持续迭代）的 AI 上线可靠性三道关：跑得稳（容错与护栏）、测得准（评测契约与校准）、算得清（HITL 与成本治理）。" />
+<link rel="stylesheet" href="../assets/css/tokens.css?v=2930" />
+<link rel="stylesheet" href="../assets/css/shell.css?v=2930" />
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem('deeprag-theme');
+      document.documentElement.setAttribute('data-theme', saved === 'dark' ? 'dark' : 'light');
+    } catch (_e) {
+      document.documentElement.setAttribute('data-theme', 'light');
+    }
+  })();
+</script>
 <style>
   :root {
-    --bg: #f4f5f6;
-    --card: #ffffff;
-    --subtle: #ebeeef;
-    --ink: #161b21;
-    --muted: #4a5460;
-    --faint: #6c7682;
-    --line: #dcdfe4;
-    --line-strong: #c2c8d0;
-    --navy: #161b21;
-    --blue: #1d4e5f;
-    --blue-hover: #153c49;
-    --blue-soft: #eaf1f3;
-    --blue-border: #c3d6dd;
-    --ok: #235c45;
-    --ok-soft: #edf3f0;
-    --warn: #805518;
-    --warn-soft: #f7f2e9;
-    --bad: #8a3131;
-    --bad-soft: #f6eded;
-    --radius: 8px;
+    --card: var(--surface-solid);
+    --subtle: var(--surface-muted);
+    --muted: var(--ink-secondary);
+    --faint: var(--ink-muted);
+    --navy: var(--heading);
+    --blue: var(--accent-text);
+    --blue-hover: var(--accent-btn-hover);
+    --blue-soft: var(--accent-soft);
+    --blue-border: var(--accent-border);
+    --radius: 10px;
   }
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; color-scheme: light; }
+  html { scroll-behavior: smooth; }
   body {
     margin: 0;
     background: var(--bg);
     color: var(--ink);
-    font-family: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-family: var(--font-sans);
     line-height: 1.68;
     font-size: 14.5px;
     -webkit-font-smoothing: antialiased;
   }
+  .focus-banner {
+    display: none;
+    margin: 0 0 18px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent-text);
+    font-size: 13px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .focus-banner.is-visible { display: flex; }
+  .role-card.is-focused {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent-border), var(--shadow-panel);
+  }
+  .role-card .gate-idx {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent-text);
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+    display: block;
+  }
+  .role-card.is-dimmed { opacity: 0.78; }
   a { color: var(--blue); text-decoration: none; }
   a:hover { text-decoration: underline; text-underline-offset: 3px; }
   a:focus-visible, button:focus-visible, summary:focus-visible {
@@ -450,31 +480,36 @@
 </head>
 <body>
 
-<header class="topbar">
-  <div class="topbar-inner">
-    <div class="brand">
-      AI 产品原型与质效评测实验台
-      <span class="brand-tag">免登录直开</span>
-    </div>
-    <nav class="nav">
-      <a href="#routes" style="color:var(--blue);font-weight:700;">按岗位直达</a>
-      <a href="#modules">核心实证模块</a>
-      <a href="#cost-prd">成本 PRD</a>
-      <a href="#boundaries">诚实边界</a>
-      <a href="#archive">更多归档</a>
-      <a href="../index.html">DeepRAG 主架构</a>
-    </nav>
-  </div>
-</header>
+<div id="site-shell-nav" data-active="pm" data-root=".."></div>
 
-<main class="container">
+<div class="doc-shell" style="padding-top:24px;">
+  <aside class="doc-toc-aside" aria-label="本页目录">
+    <div class="doc-toc-title">本页目录</div>
+    <ul class="doc-toc-list">
+      <li><a href="#routes">可靠性三道关</a></li>
+      <li><a href="#modules">核心实证四模块</a></li>
+      <li><a href="#cost-prd">成本 PRD 工作台</a></li>
+      <li><a href="#iot-eval">IoT-AI 混合门控</a></li>
+      <li><a href="#boundaries">诚实边界</a></li>
+      <li><a href="#archive">历史归档</a></li>
+    </ul>
+    <div class="doc-toc-divider"></div>
+    <div class="doc-toc-meta">
+      <span>切换独立页面</span>
+      <a href="../index.html">← 引擎总览主页</a>
+      <a href="prd-studio/index.html">→ PRD 工作台</a>
+      <a href="eval-spec-studio/index.html">→ 评测契约台</a>
+    </div>
+  </aside>
+
+<main class="doc-main container" style="max-width:none;padding:0 0 64px;margin:0;">
   <section class="hero">
-    <h1>AI 可靠性护栏、评测校准与成本治理实证</h1>
+    <h1>AI 系统上线可靠性实验台</h1>
     <p>
-      围绕同一条个人工程主线 <a href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener" style="text-decoration:underline;text-underline-offset:3px;">Alelasi/deep-rag</a> 持续演进：聚焦「防死循环与假绿」「故障隔离不放大延迟」「规则 + 人工把关」「可复现评测口径」四类实际落地难题。下方按招聘方向提供精简推荐入口，无需逐页翻找。
+      围绕同一条个人工程主线 <a href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener" style="text-decoration:underline;text-underline-offset:3px;">Alelasi/deep-rag</a> 持续演进，把上线前绕不开的难题收拢为一条闭环：<strong>跑得稳</strong>（容错与护栏）→ <strong>测得准</strong>（评测契约与校准）→ <strong>算得清</strong>（人机兜底与边际成本）。
     </p>
     <div class="btn-row">
-      <a class="btn btn-primary" href="#routes">按目标岗位选 2–3 项看</a>
+      <a class="btn btn-primary" href="#routes">按三道关直达</a>
       <a class="btn btn-ghost" href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener">查看 GitHub 源码与提交史</a>
     </div>
     <div class="trust-strip">
@@ -484,37 +519,40 @@
     </div>
   </section>
 
-  <!-- 按岗位分流：每位面试官只看最相关的 2-3 个页面 -->
+  <!-- 可靠性三道关：单一工程闭环叙事，模块不重复平铺 -->
   <div class="sec-head" id="routes" style="margin-top:8px;">
-    <h2>按岗位推荐阅读路径（各精简为 3 项，约 90 秒速览）</h2>
-    <span class="pill pill-blue">避免平铺 · 聚焦决策与边界</span>
+    <h2>上线可靠性三道关（一条主线，6 个交互模块零重复）</h2>
+    <span class="pill pill-blue">工程 → 评测 → 交付闭环</span>
   </div>
-  <section class="role-grid">
-    <div class="role-card">
-      <h3>AI 应用开发 / 后端工程</h3>
-      <p>关注故障隔离、重试放大治理、运行轨迹护栏与真实迁库排障。</p>
+  <section class="role-grid" id="gate-grid">
+    <div class="role-card" data-gate="dev">
+      <span class="gate-idx">GATE 01 · RUN RELIABLY</span>
+      <h3>跑得稳 · 线上容错与护栏</h3>
+      <p>解决超时放大、重试雪崩与 Agent 工具调用空转假绿，把故障挡在用户侧之前。</p>
       <div class="role-links">
         <a href="../index.html">DeepRAG 工程主架构 <span>主仓 · Qdrant</span></a>
         <a href="llm-gateway-lab.html">模型网关故障注入压测 <span>本地 Mock</span></a>
         <a href="agent-guard-bench.html">Agent 轨迹防假绿巡检 <span>合成轨迹</span></a>
       </div>
     </div>
-    <div class="role-card">
-      <h3>AI 质效评测 / 测试开发</h3>
-      <p>关注死循环与假绿拦截、混淆矩阵与双人一致率 κ 校准。</p>
+    <div class="role-card" data-gate="qa">
+      <span class="gate-idx">GATE 02 · MEASURE HONESTLY</span>
+      <h3>测得准 · 评测契约与校准</h3>
+      <p>拒绝拍脑袋打分：明确混淆矩阵权衡、双人盲标一致率 κ 与前置规则分流。</p>
       <div class="role-links">
-        <a href="agent-guard-bench.html">Agent 轨迹防假绿巡检 <span>7 类规则</span></a>
         <a href="eval-spec-studio/index.html">评测契约与 κ 校准台 <span>12 题实跑+示例</span></a>
         <a href="#iot-eval">IoT-AI 混合门控对照 <span>四路消融</span></a>
+        <a href="judge-calibration.html">早期单页 κ 校准原型 <span>归档对照</span></a>
       </div>
     </div>
-    <div class="role-card">
-      <h3>AI 产品助理 / B 端交付</h3>
-      <p>关注规则与模型边界、人工复核队列（HITL）与单次边际成本核算。</p>
+    <div class="role-card" data-gate="pm">
+      <span class="gate-idx">GATE 03 · SHIP SUSTAINABLY</span>
+      <h3>算得清 · 人机兜底与成本</h3>
+      <p>确定性规则先拦、低置信度交人工复核（HITL），同时把单次 Token 成本算明白。</p>
       <div class="role-links">
         <a href="dirty-table-hitl.html">非标脏表 HITL 审核台 <span>全合成 60 行</span></a>
         <a href="cost-dashboard.html">成本与缓存仪表盘原型 <span>PRD 配套</span></a>
-        <a href="eval-spec-studio/index.html">评测契约与 κ 校准台 <span>口径校准</span></a>
+        <a href="prd-studio/index.html">渐进披露 PRD 工作台 <span>含 3 步导览</span></a>
       </div>
     </div>
   </section>
@@ -691,12 +729,12 @@
             <div style="font-size:12px; color:var(--muted);">JTBD、KANO、一句话、目标、用例，给足原料后可辅助成文。</div>
           </div>
           <div style="border:1px solid var(--line); border-radius:8px; padding:10px;">
-            <div style="font-weight:700; color:var(--warn); font-size:13px;">AI 半代（19 栏）</div>
+            <div style="font-weight:700; color:var(--warn); font-size:13px;">AI 半代（26 栏）</div>
             <div style="font-size:12px; color:var(--muted);">AI 出结构框架，事实来源、评测命令与裁决必须人工填写。</div>
           </div>
           <div style="border:1px solid var(--line); border-radius:8px; padding:10px;">
-            <div style="font-weight:700; color:var(--bad); font-size:13px;">AI 不能写（4 栏）</div>
-            <div style="font-size:12px; color:var(--muted);">需求行为证据、用户旅程现状、结论、复盘严禁 AI 编造填充。</div>
+            <div style="font-weight:700; color:var(--bad); font-size:13px;">AI 不能写（7 栏）</div>
+            <div style="font-size:12px; color:var(--muted);">E3 / F1 / F3 / F4 / G1 / G6 / G10 涉及真实证据、用户现状与复盘，严禁 AI 编造。</div>
           </div>
         </div>
         <div class="btn-row">
@@ -891,10 +929,31 @@ JP = (逗号顿号数 &gt;= 6) ? J : P                 // 命中率 50.0%（阈�
     <span>托管于 GitHub Pages（免登录） · <a href="../index.html">返回 DeepRAG 工程主页</a></span>
   </footer>
 </main>
+</div>
 
 <div id="lightbox" class="lightbox" onclick="closeLightbox()">
   <img id="lightbox-img" src="" alt="放大预览" />
 </div>
+
+<script defer src="../assets/js/shell.js?v=2930"></script>
+<script>
+// 静默聚焦模式：支持 ?focus=dev / ?focus=qa / ?focus=pm（只静默置顶对应卡片，不弹「查看全部三道关」露底横幅）
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var focus = (params.get('focus') || '').toLowerCase();
+  var valid = { dev: true, qa: true, pm: true };
+  if (!valid[focus]) return;
+  var grid = document.getElementById('gate-grid');
+  if (grid) {
+    var target = grid.querySelector('[data-gate="' + focus + '"]');
+    grid.querySelectorAll('[data-gate]').forEach(function (card) {
+      if (card === target) card.classList.add('is-focused');
+      else card.classList.add('is-dimmed');
+    });
+    if (target) grid.prepend(target);
+  }
+})();
+</script>
 
 <script>
 const SAMPLES = [

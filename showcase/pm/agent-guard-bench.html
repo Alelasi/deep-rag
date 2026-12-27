@@ -55,9 +55,9 @@ h1 {
 }
 .demo-pill {
   display: inline-block;
-  background: rgba(245, 158, 11, 0.16);
+  background: var(--warn-soft);
   border: 1px solid var(--p1);
-  color: #fde68a;
+  color: var(--warn-text);
   border-radius: 999px;
   padding: 4px 12px;
   font-size: 0.82rem;
@@ -192,8 +192,8 @@ h1 {
   font-size: 0.74rem;
   font-weight: 700;
 }
-.badge-P0 { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid var(--p0); }
-.badge-P1 { background: rgba(245, 158, 11, 0.2); color: #fcd34d; border: 1px solid var(--p1); }
+.badge-P0 { background: var(--bad-soft); color: var(--bad-text); border: 1px solid var(--p0); }
+.badge-P1 { background: var(--warn-soft); color: var(--warn-text); border: 1px solid var(--p1); }
 .badge-P2 { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid var(--p2); }
 .badge-CLEAN { background: rgba(34, 197, 94, 0.16); color: #86efac; border: 1px solid var(--ok); }
 .findings-list { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
@@ -265,10 +265,18 @@ th { color: var(--muted); font-weight: 600; }
   .line-tag { margin-left: 0; }
 }
 </style>
+  <link rel="stylesheet" href="../assets/css/tokens.css?v=2930" />
+  <link rel="stylesheet" href="../assets/css/shell.css?v=2930" />
+  <link rel="stylesheet" href="../assets/css/lab-theme.css?v=2930" />
+  <script>(function(){try{var s=localStorage.getItem("deeprag-theme");document.documentElement.setAttribute("data-theme",s==="dark"?"dark":"light");}catch(_e){document.documentElement.setAttribute("data-theme","light");}})();</script>
 </head>
-<body>
+<body class="has-site-shell">
+<div id="site-shell-nav" data-active="pm" data-root=".."></div>
+<div class="lab-breadcrumb">
+  <div class="lab-crumb-trail"><a href="index.html">← 可靠性实验台</a><span>/</span><span>Agent 轨迹防假绿巡检</span></div>
+  <span class="lab-crumb-badge">合成轨迹 · 7 类规则</span>
+</div>
 <main class="container">
-  <div style="margin-bottom:12px;font-size:0.86rem;"><a href="index.html" style="color:var(--accent);text-decoration:none;font-weight:600;">← 返回作品集首页（C1–C4）</a></div>
   <header class="hero">
     <div class="hero-row">
       <h1>agent-guard-bench 执行巡检报告</h1>
@@ -388,5 +396,6 @@ th { color: var(--muted); font-weight: 600; }
   searchEl.addEventListener("input", applyFilter);
 })();
 </script>
+  <script defer src="../assets/js/shell.js?v=2930"></script>
 </body>
 </html>

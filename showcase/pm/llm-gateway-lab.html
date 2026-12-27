@@ -190,10 +190,18 @@
       .banner h1 { font-size: 1.15rem; }
     }
   </style>
+  <link rel="stylesheet" href="../assets/css/tokens.css?v=2930" />
+  <link rel="stylesheet" href="../assets/css/shell.css?v=2930" />
+  <link rel="stylesheet" href="../assets/css/lab-theme.css?v=2930" />
+  <script>(function(){try{var s=localStorage.getItem("deeprag-theme");document.documentElement.setAttribute("data-theme",s==="dark"?"dark":"light");}catch(_e){document.documentElement.setAttribute("data-theme","light");}})();</script>
 </head>
-<body>
+<body class="has-site-shell">
+<div id="site-shell-nav" data-active="pm" data-root=".."></div>
+<div class="lab-breadcrumb">
+  <div class="lab-crumb-trail"><a href="index.html">← 可靠性实验台</a><span>/</span><span>模型网关故障注入压测</span></div>
+  <span class="lab-crumb-badge">本地 Mock 模拟</span>
+</div>
   <div class="container">
-    <div style="margin-bottom:12px;font-size:0.86rem;"><a href="index.html" style="color:var(--accent);text-decoration:none;font-weight:600;">← 返回作品集首页（C1–C4）</a></div>
     <header class="banner">
       <div>
         <h1>llm-gateway-lab 多厂商免费模型网关故障注入与延迟压测看板</h1>
@@ -412,5 +420,6 @@
       });
     })();
   </script>
+  <script defer src="../assets/js/shell.js?v=2930"></script>
 </body>
 </html>

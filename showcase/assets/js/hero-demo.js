@@ -191,4 +191,71 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   render();
+
+  /* === 克制微 3D 悬浮与滚轮微景深（仅桌面精准指针启用，尊重 reduced-motion） === */
+  initHeroTilt(root);
+
+  function initHeroTilt(card) {
+    const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!canHover || reduceMotion) return;
+
+    const MAX_TILT = 3.0; // 最大 ±3°，避免眩晕与干扰角标点击
+    let tiltRaf = null;
+    let scrollRaf = null;
+    let pendingPointer = null;
+
+    card.classList.add('is-tilt-ready');
+
+    function flushPointer() {
+      tiltRaf = null;
+      if (!pendingPointer) return;
+      const { nx, ny, px, py } = pendingPointer;
+      pendingPointer = null;
+      card.style.setProperty('--tilt-x', `${(-ny * MAX_TILT).toFixed(2)}deg`);
+      card.style.setProperty('--tilt-y', `${(nx * MAX_TILT).toFixed(2)}deg`);
+      card.style.setProperty('--glare-x', `${(px * 100).toFixed(1)}%`);
+      card.style.setProperty('--glare-y', `${(py * 100).toFixed(1)}%`);
+      card.style.setProperty('--glare-opacity', '1');
+    }
+
+    card.addEventListener('pointerenter', () => {
+      card.classList.add('is-tilting');
+    });
+
+    card.addEventListener('pointermove', (e) => {
+      if (e.pointerType && e.pointerType !== 'mouse') return;
+      const rect = card.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const px = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+      const py = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+      pendingPointer = { nx: (px - 0.5) * 2, ny: (py - 0.5) * 2, px, py };
+      if (!tiltRaf) tiltRaf = requestAnimationFrame(flushPointer);
+    });
+
+    card.addEventListener('pointerleave', () => {
+      pendingPointer = null;
+      if (tiltRaf) {
+        cancelAnimationFrame(tiltRaf);
+        tiltRaf = null;
+      }
+      card.classList.remove('is-tilting');
+      card.style.setProperty('--tilt-x', '0deg');
+      card.style.setProperty('--tilt-y', '0deg');
+      card.style.setProperty('--glare-opacity', '0');
+    });
+
+    function flushScroll() {
+      scrollRaf = null;
+      const progress = Math.min(1, Math.max(0, window.scrollY / 420));
+      card.style.setProperty('--scroll-y', `${(-progress * 12).toFixed(1)}px`);
+      card.style.setProperty('--scroll-rx', `${(progress * 2.6).toFixed(2)}deg`);
+      card.style.setProperty('--scroll-scale', `${(1 - progress * 0.018).toFixed(4)}`);
+    }
+
+    window.addEventListener('scroll', () => {
+      if (!scrollRaf) scrollRaf = requestAnimationFrame(flushScroll);
+    }, { passive: true });
+    flushScroll();
+  }
 });

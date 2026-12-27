@@ -65,7 +65,7 @@
   .btn-primary { background: var(--blue); border-color: var(--blue); color: #fff; }
   .btn-primary:hover { opacity: 0.92; background: var(--blue); }
   .btn-ok { background: var(--ok-soft); border-color: #86efac; color: var(--ok); }
-  .btn-bad { background: var(--bad-soft); border-color: #fca5a5; color: var(--bad); }
+  .btn-bad { background: var(--bad-soft); border-color: var(--bad-border); color: var(--bad); }
   .wrap { max-width: 1260px; margin: 0 auto; padding: 18px 20px 56px; }
   .banner {
     background: #fffbeb;
@@ -142,8 +142,8 @@
   }
   .sample-item:hover { background: #f8fafc; }
   .sample-item.active { border-color: var(--blue); background: var(--blue-soft); }
-  .sample-item.disagree { border-left: 4px solid #f59e0b; background: #fffbeb; }
-  .sample-item.disagree.active { border-color: #d97706; background: #fef3c7; }
+  .sample-item.disagree { border-left: 4px solid var(--warn); background: var(--warn-soft); }
+  .sample-item.disagree.active { border-color: var(--warn); background: var(--warn-soft); }
   .sample-title { font-size: 12.5px; font-weight: 700; display: flex; justify-content: space-between; gap: 6px; }
   .sample-q { font-size: 12px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .three-cols {
@@ -183,12 +183,20 @@
   .gate-on { background: #fff7ed; }
   code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 0.88em; }
 </style>
+  <link rel="stylesheet" href="../assets/css/tokens.css?v=2930" />
+  <link rel="stylesheet" href="../assets/css/shell.css?v=2930" />
+  <link rel="stylesheet" href="../assets/css/lab-theme.css?v=2930" />
+  <script>(function(){try{var s=localStorage.getItem("deeprag-theme");document.documentElement.setAttribute("data-theme",s==="dark"?"dark":"light");}catch(_e){document.documentElement.setAttribute("data-theme","light");}})();</script>
 </head>
-<body>
+<body class="has-site-shell">
+<div id="site-shell-nav" data-active="pm" data-root=".."></div>
+<div class="lab-breadcrumb">
+  <div class="lab-crumb-trail"><a href="index.html">← 可靠性实验台</a><span>/</span><span>早期单页 κ 校准原型</span></div>
+  <span class="lab-crumb-badge">历史归档原型</span>
+</div>
 
 <header class="topbar">
   <div class="brand">
-    <a href="index.html" class="btn">← 实验台首页</a>
     <span>LLM 裁判三栏人机校准与规则门控台</span>
     <span class="pill pill-blue">零后端 · 本地即时重算</span>
   </div>
@@ -229,7 +237,7 @@
     </div>
     <div class="kpi">
       <div class="lbl">人机分歧条目（标橙）</div>
-      <div class="val" id="k-disagree" style="color:#d97706;">—</div>
+      <div class="val" id="k-disagree" style="color:var(--warn-text);">—</div>
       <div class="sub">切换下方后置门控直观对比变化</div>
     </div>
   </section>
@@ -715,5 +723,6 @@ renderList();
 renderDetail();
 updatePareto();
 </script>
+  <script defer src="../assets/js/shell.js?v=2930"></script>
 </body>
 </html>

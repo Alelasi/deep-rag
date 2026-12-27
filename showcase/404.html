@@ -4,76 +4,117 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>404 - 页面未找到 | DeepRAG</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%23186a76'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='26' font-family='sans-serif' font-weight='700'>DR</text></svg>">
+  <link rel="stylesheet" href="assets/css/tokens.css?v=2930">
+  <link rel="stylesheet" href="assets/css/shell.css?v=2930">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      background: #0a0a0f;
-      color: #a0a0b8;
-      font-family: 'Inter', -apple-system, sans-serif;
-      display: flex;
-      justify-content: center;
-      align-items: center;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
       min-height: 100vh;
-      overflow: hidden;
+      display: flex;
+      flex-direction: column;
     }
-    .container {
+    .wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1.25rem;
+    }
+    .card {
+      max-width: 460px;
+      width: 100%;
       text-align: center;
-      padding: 2rem;
+      padding: 2.5rem 2rem;
+      border-radius: var(--radius);
+      background: var(--surface-solid);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow-panel);
     }
     .code {
-      font-size: 8rem;
-      font-weight: 800;
-      background: linear-gradient(135deg, #6366f1, #8b5cf6);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
+      font-family: var(--font-mono);
+      font-size: 4.5rem;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      color: var(--accent);
       line-height: 1;
-      margin-bottom: 1rem;
+      margin-bottom: 0.85rem;
     }
     .message {
-      font-size: 1.25rem;
-      color: #a0a0b8;
-      margin-bottom: 0.5rem;
+      font-size: 1.15rem;
+      font-weight: 600;
+      color: var(--heading);
+      margin-bottom: 0.45rem;
     }
     .hint {
-      font-size: 0.9rem;
-      color: #666680;
-      margin-bottom: 2rem;
+      font-size: 0.88rem;
+      color: var(--ink-muted);
+      margin-bottom: 1.6rem;
+      line-height: 1.55;
     }
-    .cta {
-      display: inline-block;
-      padding: 0.75rem 2rem;
-      background: linear-gradient(135deg, #6366f1, #8b5cf6);
-      color: #ffffff;
-      text-decoration: none;
-      border-radius: 8px;
+    .actions {
+      display: flex;
+      justify-content: center;
+      gap: 0.7rem;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.56rem 1.1rem;
+      border-radius: var(--radius-sm);
+      font-size: 0.86rem;
       font-weight: 600;
-      font-size: 1rem;
-      transition: transform 0.2s, box-shadow 0.2s;
+      text-decoration: none;
+      border: 1px solid var(--line);
+      color: var(--ink);
+      background: var(--chip-bg);
     }
-    .cta:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 8px 24px rgba(99, 102, 241, 0.3);
+    .btn:hover { background: var(--chip-hover); }
+    .btn-primary {
+      background: var(--accent-btn);
+      border-color: var(--accent-btn);
+      color: #fff;
     }
+    .btn-primary:hover { background: var(--accent-btn-hover); }
     .auto-redirect {
-      font-size: 0.8rem;
-      color: #555570;
-      margin-top: 1.5rem;
+      font-size: 0.76rem;
+      color: var(--ink-muted);
+      margin-top: 1.25rem;
     }
   </style>
+  <script>
+    (function () {
+      try {
+        var s = localStorage.getItem('deeprag-theme');
+        document.documentElement.setAttribute('data-theme', s === 'dark' ? 'dark' : 'light');
+      } catch (_e) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    })();
+  </script>
 </head>
 <body>
-  <div class="container">
-    <div class="code">404</div>
-    <p class="message">页面未找到</p>
-    <p class="hint">您访问的页面可能已被移动或删除</p>
-    <a href="https://alelasi.github.io/deep-rag/" class="cta">返回 DeepRAG 首页</a>
-    <p class="auto-redirect">5 秒后自动跳转...</p>
-  </div>
+  <div id="site-shell-nav" data-active="none" data-root="." data-progress="false"></div>
+  <main class="wrap">
+    <div class="card">
+      <div class="code">404</div>
+      <p class="message">页面未找到</p>
+      <p class="hint">访问的页面可能已移动或更名，可以返回总览页或前往可靠性实验台。</p>
+      <div class="actions">
+        <a href="index.html" class="btn btn-primary">返回 DeepRAG 总览</a>
+        <a href="pm/index.html" class="btn">打开可靠性实验台</a>
+      </div>
+      <p class="auto-redirect">5 秒后自动返回首页…</p>
+    </div>
+  </main>
+  <script defer src="assets/js/shell.js?v=2930"></script>
   <script>
-    setTimeout(function() {
-      window.location.href = 'https://alelasi.github.io/deep-rag/';
+    setTimeout(function () {
+      window.location.href = 'index.html';
     }, 5000);
   </script>
 </body>

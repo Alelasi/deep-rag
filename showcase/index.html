@@ -3,73 +3,68 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DeepRAG - Agentic RAG 技术文档问答系统</title>
-  <meta name="description" content="基于 LangGraph 的自纠错 RAG 系统：混合检索 + Corrective RAG + 可选 Self-RAG 闭环 + 离线启发式评测">
+  <title>DeepRAG：能说「不知道」的文档问答引擎</title>
+  <meta name="description" content="DeepRAG：依据不足主动拒答、提示注入前置短路、每条回答带出处与可复现离线评测的技术文档问答引擎">
 
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%231a4d5c'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='26' font-family='sans-serif' font-weight='700'>DR</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%23186a76'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='26' font-family='sans-serif' font-weight='700'>DR</text></svg>">
 
   <meta property="og:type" content="website">
-  <meta property="og:title" content="DeepRAG - Agentic RAG 技术文档问答系统">
-  <meta property="og:description" content="基于 LangGraph 的自纠错 RAG 系统：混合检索 + Corrective RAG + 离线启发式评测">
+  <meta property="og:title" content="DeepRAG：能说「不知道」的文档问答引擎">
+  <meta property="og:description" content="依据不足主动拒答、提示注入前置短路、每条数字绑源码与可复现离线评测的技术文档问答引擎">
   <meta property="og:url" content="https://alelasi.github.io/deep-rag/">
   <meta property="og:site_name" content="DeepRAG">
 
-  <link rel="preconnect" href="https://fonts.loli.net" crossorigin>
-  <link href="https://fonts.loli.net/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=2912">
-
-  <script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="assets/css/tokens.css?v=2930">
+  <link rel="stylesheet" href="assets/css/shell.css?v=2930">
+  <link rel="stylesheet" href="assets/css/style.css?v=2931">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('deeprag-theme');
+        var theme = saved === 'dark' || saved === 'light' ? saved : 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (_e) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    })();
+  </script>
 </head>
 <body>
 
-<nav class="navbar" id="navbar">
-  <div class="nav-inner">
-    <a href="#hero" class="logo">
-      <svg viewBox="0 0 48 48" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" aria-hidden="true">
-        <circle cx="10" cy="12" r="4.5"></circle>
-        <circle cx="38" cy="12" r="4.5"></circle>
-        <circle cx="24" cy="38" r="4.5"></circle>
-        <path d="M13.5 15.5 20.5 34M34.5 15.5 27.5 34M15 12h18"></path>
-      </svg>
-      <span>DeepRAG</span>
-    </a>
-    <div class="nav-links">
-      <a href="#roles">视角速览</a>
-      <a href="#background">背景</a>
-      <a href="#pipeline">Pipeline</a>
-      <a href="#routing">路由</a>
-      <a href="#metrics">数据</a>
-      <a href="#boundary">边界</a>
-      <a href="pm/index.html" class="nav-btn">评测实验台</a>
-      <a href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener" class="nav-btn primary">GitHub</a>
-    </div>
-  </div>
-</nav>
+<div id="site-shell-nav" data-active="home" data-root="."></div>
 
-<div class="hero-band" id="hero">
+<div class="hero-stage" id="hero">
+  <div class="ambient-field" aria-hidden="true">
+    <div class="orb orb-teal"></div>
+    <div class="orb orb-steel"></div>
+    <div class="orb orb-horizon"></div>
+    <div class="grid-mask"></div>
+  </div>
+
   <header class="hero">
     <div class="hero-copy">
-      <div class="hero-version">开源实验项目 · v2.9.x · MIT</div>
-      <h1>DeepRAG<br>技术文档问答系统</h1>
+      <div class="hero-badge">
+        <span class="badge-dot" aria-hidden="true"></span>
+        <span>DeepRAG · v2.9.x · 开源实验项目</span>
+      </div>
+      <h1>DeepRAG<br><span class="hero-sub">能说「不知道」的<span class="nowrap">文档问答引擎</span></span></h1>
       <p class="tagline">
-        面向多站点分散的技术文档，用 LangGraph 状态机串联混合检索、文档评分、事实校验与无证据拒答。把每条回答的依据、失效模式和口径边界摊开在明处，可查代码，也可当场试回放。
+        大多数 RAG 演示都在展示答得有多顺；这个项目重点打磨三件上线前绕不开的事：依据不足主动拒答、提示注入前置短路，以及绑源码与实测报告的离线评测口径。
       </p>
       <div class="cta-group">
-        <a href="pm/index.html" class="btn btn-primary">打开评测与产品实验台</a>
-        <a href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener" class="btn">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+        <a href="pm/index.html" class="btn btn-primary">打开可靠性实验台</a>
+        <a href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener" class="btn btn-glass">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
           查看源码
         </a>
-        <a href="#pipeline" class="btn btn-quiet">架构流程</a>
+        <a href="#pipeline" class="btn btn-quiet">本页架构流程</a>
       </div>
       <p class="hero-note">
-        个人主工程（2026-05 起持续提交），免登录直开静态演示；合成与 Mock 数据均在对应页面显式标明。
+        2026-05 起持续迭代 · 免登录直开 · 合成与 Mock 均已标注
       </p>
     </div>
 
-    <aside class="demo-window" id="hero-demo" aria-label="DeepRAG 离线管线回放演示">
+    <aside class="demo-window glass-panel" id="hero-demo" aria-label="DeepRAG 离线管线回放演示">
       <div class="demo-chrome">
         <div class="chrome-left">
           <span class="chrome-dots" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -85,362 +80,314 @@
     </aside>
   </header>
 
-  <div class="proof-strip" aria-label="核心实测快照（2026-12-27）">
-    <div class="proof-inner">
-      <div class="proof-cell">
-        <div class="proof-val">9 节点</div>
-        <div class="proof-label">LangGraph 主路径编排</div>
-      </div>
-      <div class="proof-cell">
-        <div class="proof-val">Qdrant + FTS5</div>
-        <div class="proof-label">RRF k=10 · 0.5/0.5 等权融合</div>
-      </div>
-      <div class="proof-cell">
-        <div class="proof-val">612 passed</div>
-        <div class="proof-label">L1 离线回归（60 文件 / 666 AST）</div>
-      </div>
-      <div class="proof-cell">
-        <div class="proof-val">36 条</div>
-        <div class="proof-label">FastAPI 去重业务路由</div>
-      </div>
-      <div class="proof-cell">
-        <div class="proof-val">109 / 30,474</div>
-        <div class="proof-label">src 文件与总行数（2026-12-27）</div>
-      </div>
+  <div class="proof-strip glass-bar" aria-label="核心实测快照（2026-12-27）">
+    <div class="proof-cell">
+      <div class="proof-val">9 节点</div>
+      <div class="proof-label">LangGraph 主路径</div>
+    </div>
+    <div class="proof-cell">
+      <div class="proof-val">Qdrant + FTS5</div>
+      <div class="proof-label">RRF k=10 · 0.5/0.5</div>
+    </div>
+    <div class="proof-cell">
+      <div class="proof-val">612 passed</div>
+      <div class="proof-label">L1 离线（60 文件 / 666 AST）</div>
+    </div>
+    <div class="proof-cell">
+      <div class="proof-val">36 条</div>
+      <div class="proof-label">FastAPI 业务路由</div>
+    </div>
+    <div class="proof-cell">
+      <div class="proof-val">109 / 30,474</div>
+      <div class="proof-label">src 文件与总行数</div>
     </div>
   </div>
 </div>
 
-<div class="band band-paper" id="roles">
-  <section class="section">
-    <div class="section-header">
-      <h2>按阅读视角 60 秒速览</h2>
-      <p>不同角色关心的问题各不相同。选你最关注的一栏，直接跳到对应证据与可交互原型。</p>
+<!-- 桌面双栏壳层：左侧细长吸顶目录（本页锚点） + 右侧主内容 -->
+<div class="doc-shell">
+  <aside class="doc-toc-aside" aria-label="本页目录">
+    <div class="doc-toc-title">本页目录</div>
+    <ul class="doc-toc-list">
+      <li><a href="#roles">阅读视角速览</a></li>
+      <li><a href="#pipeline">7 层自纠错 Pipeline</a></li>
+      <li><a href="#routing">动态工具路由</a></li>
+      <li><a href="#metrics">评测与工程数据</a></li>
+      <li><a href="#boundary">诚实边界</a></li>
+    </ul>
+    <div class="doc-toc-divider"></div>
+    <div class="doc-toc-meta">
+      <span>切换独立页面</span>
+      <a href="pm/index.html">→ 可靠性实验台</a>
+      <a href="pm/prd-studio/index.html">→ PRD 工作台</a>
+      <a href="pm/eval-spec-studio/index.html">→ 评测契约台</a>
     </div>
+  </aside>
 
-    <div class="role-trio">
-      <article class="role-pane">
-        <div class="role-top">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.6-3.6 4.4-5.5 8-5.5s6.4 1.9 8 5.5"/></svg>
-          <h3>HR 与招聘方</h3>
-        </div>
-        <p class="role-summary">10 秒看清项目定位、真实交付能力与诚信边界，零登录阻力即可转发评估。</p>
-        <div class="role-links">
-          <a href="#boundary"><span>诚实边界与已验证清单</span><em>本页</em></a>
-          <a href="pm/index.html#routes"><span>按岗位分流的作品集入口</span><em>实验台</em></a>
-        </div>
-      </article>
+  <main class="doc-main">
 
-      <article class="role-pane">
-        <div class="role-top">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="8 6 2 12 8 18"/><polyline points="16 6 22 12 16 18"/><line x1="14" y1="4" x2="10" y2="20"/></svg>
-          <h3>工程师与技术面试官</h3>
-        </div>
-        <p class="role-summary">看状态机路由、检索融合参数、安全注入告警与真实延迟瓶颈，数据均绑源码出处。</p>
-        <div class="role-links">
-          <a href="#pipeline"><span>7 层 Pipeline 与动态工具路由</span><em>本页</em></a>
-          <a href="pm/llm-gateway-lab.html"><span>模型网关故障注入压测</span><em>Mock</em></a>
-        </div>
-      </article>
-
-      <article class="role-pane">
-        <div class="role-top">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-          <h3>产品经理与业务方</h3>
-        </div>
-        <p class="role-summary">看问题拆解、拒答体验、人工复核队列（HITL）、人机一致率 κ 与成本核算原型。</p>
-        <div class="role-links">
-          <a href="pm/dirty-table-hitl.html"><span>非标脏表 HITL 审核台</span><em>交互</em></a>
-          <a href="pm/cost-dashboard.html"><span>成本与缓存仪表盘原型</span><em>PRD</em></a>
-        </div>
-      </article>
-    </div>
-  </section>
-</div>
-
-<div class="band band-canvas" id="background">
-  <section class="section">
-    <div class="section-header">
-      <h2>解决什么问题</h2>
-      <p>学习 LangChain 与 LangGraph 时，官方文档分散在 4–5 个站点且版本变化快，排查单个问题往往花费 10–30 分钟。</p>
-    </div>
-
-    <div class="pain-grid">
-      <div class="pain-item">
-        <div class="pain-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6h7M7.2 8.2 10.6 15.8M16.8 8.2 13.4 15.8"/></svg>
-        </div>
-        <h3>分散跨站</h3>
-        <p>同一概念散落在 Python 文档、JS 文档、API Reference 与 GitHub Issues，需人工拼齐。</p>
+    <section id="roles" class="section">
+      <div class="section-head-inline">
+        <h2>按阅读视角 60 秒速览</h2>
+        <p>本页展示 DeepRAG 引擎主干；点击顶栏可切换到独立的实验台与工作台页面。</p>
       </div>
-      <div class="pain-item">
-        <div class="pain-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
-        </div>
-        <h3>排查耗时</h3>
-        <p>频繁在多个标签页之间切换比对版本差异，单次查文档平均消耗 10–30 分钟。</p>
-      </div>
-      <div class="pain-item">
-        <div class="pain-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15.5-6.3L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 21v-5h5"/></svg>
-        </div>
-        <h3>重复劳动</h3>
-        <p>配置鉴权、LCEL 语法与报错定位反复检索，缺少结构化沉淀与引用溯源。</p>
-      </div>
-      <div class="pain-item">
-        <div class="pain-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V7l8-4z"/><path d="M12 8v4M12 16h.01"/></svg>
-        </div>
-        <h3>幻觉难验</h3>
-        <p>普通问答缺少「依据不足主动拒答」的闸门，回答流畅却未必能追溯到真实条款。</p>
-      </div>
-    </div>
 
-    <div class="sheet-pair">
-      <div class="sheet-col bad">
-        <h3><span class="status-dot bad" aria-hidden="true"></span>传统单路 RAG</h3>
-        <div class="mono-block">问题："LangChain 0.3 有什么新特性？有没有已知 bug？"
+      <div class="role-trio glass-panel">
+        <article class="role-pane">
+          <div class="role-top">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.6-3.6 4.4-5.5 8-5.5s6.4 1.9 8 5.5"/></svg>
+            <h3>快速评估定位</h3>
+          </div>
+          <p class="role-summary">10 秒看清技术边界、已验证资产与真实局限，免登录直开核查。</p>
+          <div class="role-links">
+            <a href="#boundary"><span>诚实边界清单</span><em>本页</em></a>
+            <a href="#metrics"><span>诚实评测区间图</span><em>本页</em></a>
+          </div>
+        </article>
 
-只能检索本地静态文档库
-无法响应实时变更与外部 Issue
-版本差异依赖人工逐条比对
-缺少检索评分与生成后校验环节</div>
+        <article class="role-pane">
+          <div class="role-top">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="8 6 2 12 8 18"/><polyline points="16 6 22 12 16 18"/><line x1="14" y1="4" x2="10" y2="20"/></svg>
+            <h3>深看架构与源码</h3>
+          </div>
+          <p class="role-summary">核查状态机路由、RRF 融合参数、注入拦截与延迟双峰，全部绑源码。</p>
+          <div class="role-links">
+            <a href="#pipeline"><span>横版 7 层 Pipeline</span><em>本页</em></a>
+            <a href="pm/llm-gateway-lab.html"><span>网关故障注入压测</span><em>独立页</em></a>
+          </div>
+        </article>
+
+        <article class="role-pane">
+          <div class="role-top">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            <h3>看评测与交付闭环</h3>
+          </div>
+          <p class="role-summary">看拒答体验、人工复核队列（HITL）、一致率 κ 与单位成本测算。</p>
+          <div class="role-links">
+            <a href="pm/index.html"><span>可靠性三道关实验台</span><em>独立页</em></a>
+            <a href="pm/eval-spec-studio/index.html"><span>评测契约与 κ 校准</span><em>独立页</em></a>
+          </div>
+        </article>
       </div>
-      <div class="sheet-col good">
-        <h3><span class="status-dot ok" aria-hidden="true"></span>Agentic RAG（本项目设计）</h3>
-        <div class="mono-block">问题："LangChain 0.3 有什么新特性？有没有已知 bug？"
+    </section>
 
-拆分意图：新特性（文档）+ 缺陷（实时）
-混合召回：Qdrant 向量 + FTS5 BM25 + RRF 融合
-文档评分：无依据则改写或拒答，不硬编结论
-生成后执行事实校验，Self-RAG 再生成默认关闭</div>
+    <section id="pipeline" class="section">
+      <div class="section-head-inline">
+        <h2>7 层自纠错 Pipeline</h2>
+        <p>点击任意节点，查看对应模块职责、默认配置与源码位置。</p>
       </div>
-    </div>
-  </section>
-</div>
 
-<div class="band band-paper" id="pipeline">
-  <section class="section">
-    <div class="section-header">
-      <h2>7 层自纠错 Pipeline</h2>
-      <p>基于 LangGraph 状态机组织查询分析、混合召回、文档评分、答案生成、事实校验与冲突检测。</p>
-    </div>
+      <div class="glass-surface">
+        <div id="pipeline-stage"></div>
+      </div>
 
-    <div class="surface-box drafting-surface">
-      <div id="mermaid-pipeline"></div>
-      <div class="pipeline-legend">
-        <div class="legend-item">
-          <span class="legend-swatch" style="background:#e9f1f3;border-color:#1a4d5c;"></span>
-          <span>核心节点</span>
+      <div class="compare-strip">
+        <div class="compare-cell bad">
+          <span class="compare-tag"><i class="dot bad"></i>传统单路 RAG</span>
+          <p>仅查静态库 · 难处理跨站版本差异 · 无文档评分 · 缺依据仍易硬编回答</p>
         </div>
-        <div class="legend-item">
-          <span class="legend-swatch" style="background:#ffffff;border-color:#4f6d7a;"></span>
-          <span>决策分支</span>
-        </div>
-        <div class="legend-item">
-          <span class="legend-swatch" style="background:#f7f2e9;border-color:#815316;"></span>
-          <span>事实校验</span>
-        </div>
-        <div class="legend-item">
-          <span class="legend-swatch" style="background:#edf3f0;border-color:#215a42;"></span>
-          <span>输出终态</span>
-        </div>
-        <div class="legend-item">
-          <span class="legend-swatch" style="background:#f3f4f6;border-color:#8c96a2;"></span>
-          <span>纠错与兜底</span>
+        <div class="compare-cell ok">
+          <span class="compare-tag"><i class="dot ok"></i>DeepRAG 设计</span>
+          <p>意图分流（文档+实时）· Qdrant + FTS5 + RRF · 无证据拒答 · 生成后事实校验（Self-RAG 默认关）</p>
         </div>
       </div>
-    </div>
-  </section>
-</div>
+    </section>
 
-<div class="band band-canvas" id="routing">
-  <section class="section">
-    <div class="section-header">
-      <h2>动态工具路由</h2>
-      <p>切换下方场景按钮，观察路由层如何按问题类型组合精确匹配、向量检索、图检索与联网兜底。</p>
-    </div>
-
-    <div class="surface-box">
-      <div class="routing-controls" role="tablist" aria-label="路由场景">
-        <button class="routing-btn active" type="button" data-scenario="concept">概念查询</button>
-        <button class="routing-btn" type="button" data-scenario="version">版本与实时</button>
-        <button class="routing-btn" type="button" data-scenario="compare">对比查询</button>
-        <button class="routing-btn" type="button" data-scenario="complex">复杂多跳</button>
+    <section id="routing" class="section">
+      <div class="section-head-inline">
+        <h2>动态工具路由</h2>
+        <p>切换问题类型或直点工具节点，观察路由层如何组合检索通道并归并引用。</p>
       </div>
-      <div id="routing-graph"></div>
-    </div>
-  </section>
-</div>
 
-<div class="band band-paper" id="tech">
-  <section class="section">
-    <div class="section-header">
-      <h2>技术栈与分层</h2>
-      <p>主路径默认走 Qdrant 与 SQLite FTS5 BM25，重排在 API 模式下使用 bge-reranker-v2-m3。</p>
-    </div>
-
-    <div class="tech-grid">
-      <div class="tech-cell"><div class="tech-layer">编排</div><div class="tech-name">LangGraph</div><div class="tech-role">状态机编排引擎</div></div>
-      <div class="tech-cell"><div class="tech-layer">向量库</div><div class="tech-name">Qdrant</div><div class="tech-role">默认向量数据库（INT8）</div></div>
-      <div class="tech-cell"><div class="tech-layer">关键词</div><div class="tech-name">SQLite FTS5 BM25</div><div class="tech-role">磁盘型低内存关键词检索</div></div>
-      <div class="tech-cell"><div class="tech-layer">融合</div><div class="tech-name">RRF (k=10)</div><div class="tech-role">等权排名融合（0.5 / 0.5）</div></div>
-      <div class="tech-cell"><div class="tech-layer">精排</div><div class="tech-name">BGE Reranker</div><div class="tech-role">Cross-Encoder 精排</div></div>
-      <div class="tech-cell"><div class="tech-layer">接口</div><div class="tech-name">FastAPI</div><div class="tech-role">36 条去重业务路由</div></div>
-      <div class="tech-cell"><div class="tech-layer">交互</div><div class="tech-name">Streamlit</div><div class="tech-role">运维交互台</div></div>
-      <div class="tech-cell"><div class="tech-layer">向量模型</div><div class="tech-name">bge-base-zh</div><div class="tech-role">本地 768 维中文向量</div></div>
-      <div class="tech-cell"><div class="tech-layer">分词</div><div class="tech-name">jieba</div><div class="tech-role">中文分词与专名保护</div></div>
-      <div class="tech-cell"><div class="tech-layer">云端</div><div class="tech-name">SiliconCloud</div><div class="tech-role">云端 LLM / Rerank API</div></div>
-      <div class="tech-cell"><div class="tech-layer">部署</div><div class="tech-name">Docker / k8s</div><div class="tech-role">容器化与部署清单</div></div>
-      <div class="tech-cell"><div class="tech-layer">协议</div><div class="tech-name">MCP Protocol</div><div class="tech-role">stdio / HTTP 工具接入</div></div>
-    </div>
-  </section>
-</div>
-
-<div class="band band-canvas" id="metrics">
-  <section class="section">
-    <div class="section-header">
-      <h2>评测与工程数据</h2>
-      <p>全部数字绑定仓库源文件与测试命令。引用评测结论前请同步说明题集规模与离线启发式口径。</p>
-    </div>
-
-    <div class="charts-grid">
-      <div class="chart-card">
-        <h3>评测通过率（按题集分列）</h3>
-        <div class="chart-source">来源：evaluation/reports/ · 全部为离线启发式口径，非官方 RAGAS、非生产 SLA</div>
-        <div class="chart-wrap"><canvas id="chart-retrieval"></canvas></div>
-      </div>
-      <div class="chart-card">
-        <h3>向量数据库写入速度对比</h3>
-        <div class="chart-source">来源：docs/向量数据库性能对比报告.md（合成基准，对数坐标）</div>
-        <div class="chart-wrap"><canvas id="chart-vectordb"></canvas></div>
-      </div>
-      <div class="chart-card">
-        <h3>工程规模（2026-12-27 实测）</h3>
-        <div class="chart-source">来源：src/**/*.py（不含 __init__.py）及 scripts/api.py（对数坐标）</div>
-        <div class="chart-wrap"><canvas id="chart-version"></canvas></div>
-      </div>
-      <div class="chart-card">
-        <h3>历史 RAGAS 样例雷达图</h3>
-        <div class="chart-source">来源：evaluation_reports/ragas_report_20260521_140012.md（仅 5 题存档）</div>
-        <div class="chart-wrap"><canvas id="chart-ragas"></canvas></div>
-      </div>
-    </div>
-
-    <div class="assets-strip">
-      <h3>评测资产与延迟分布</h3>
-      <div class="chart-source">来源：docs/审计真相表_P0.md（代码、文档、评测同口径）</div>
-      <div class="assets-grid">
-        <div class="asset-cell">
-          <div class="asset-num">60</div>
-          <div class="asset-label">Golden 主测试集<span class="asset-sub">在仓，最近一次未跑满量</span></div>
+      <div class="glass-surface">
+        <div class="routing-bar">
+          <div class="routing-controls" role="tablist" aria-label="路由场景">
+            <button class="routing-btn active" type="button" data-scenario="concept">概念查询</button>
+            <button class="routing-btn" type="button" data-scenario="version">版本与实时</button>
+            <button class="routing-btn" type="button" data-scenario="compare">对比查询</button>
+            <button class="routing-btn" type="button" data-scenario="complex">复杂多跳</button>
+          </div>
+          <span class="routing-note" id="routing-note">单概念定义查询 → 仅启用 Qdrant 语义召回，控制延迟与成本。</span>
         </div>
-        <div class="asset-cell">
-          <div class="asset-num">150</div>
-          <div class="asset-label">意图专项评测<span class="asset-sub">L1 ≈ 72%，仅限意图分类</span></div>
+        <div id="routing-graph"></div>
+      </div>
+
+      <div class="stack-row" aria-label="核心技术栈">
+        <span class="stack-chip"><em>编排</em>LangGraph</span>
+        <span class="stack-chip"><em>向量</em>Qdrant INT8</span>
+        <span class="stack-chip"><em>关键词</em>SQLite FTS5</span>
+        <span class="stack-chip"><em>融合</em>RRF k=10</span>
+        <span class="stack-chip"><em>精排</em>BGE Reranker</span>
+        <span class="stack-chip"><em>接口</em>FastAPI · 36</span>
+        <span class="stack-chip"><em>向量模型</em>bge-base-zh</span>
+        <span class="stack-chip"><em>分词</em>jieba</span>
+        <span class="stack-chip"><em>云端</em>SiliconCloud</span>
+        <span class="stack-chip"><em>界面</em>Streamlit</span>
+        <span class="stack-chip"><em>部署</em>Docker / k8s</span>
+        <span class="stack-chip"><em>协议</em>MCP</span>
+      </div>
+    </section>
+
+    <section id="metrics" class="section">
+      <div class="section-head-inline">
+        <h2>评测与工程数据</h2>
+        <p>全部为离线启发式与合成基准口径，绑定仓库源文件；按题集分列并给出 95% Wilson 置信区间，不做跨集直接做差。</p>
+      </div>
+
+      <div class="charts-grid">
+        <div class="chart-card chart-card-wide">
+          <h3>各题集评测范围（最近实测 vs 历史最好 / 基线）</h3>
+          <div class="chart-source">evaluation/reports/ · data/evaluation/ · 悬停或聚焦任意圆点查看报告源文件与 CI95</div>
+          <div class="eval-legend" aria-label="图例">
+            <span class="eval-legend-item"><i class="lg-dot latest"></i>最近重跑 / 当前默认口径</span>
+            <span class="eval-legend-item"><i class="lg-dot best"></i>历史最好 / 宽松对照</span>
+            <span class="eval-legend-item"><i class="lg-dot baseline"></i>早期 / 裸跑基线</span>
+            <span class="eval-legend-item"><i class="lg-dot ci"></i>95% Wilson 置信区间</span>
+          </div>
+          <div class="svg-chart" id="svg-retrieval"></div>
         </div>
-        <div class="asset-cell">
-          <div class="asset-num">20</div>
-          <div class="asset-label">E2E 主路径回归<span class="asset-sub">单次最好 19/20，最近重跑 12/20</span></div>
+        <div class="chart-card">
+          <h3>向量数据库写入速度（对数）</h3>
+          <div class="chart-source">docs/向量数据库性能对比报告.md · 384 维合成基准</div>
+          <div class="svg-chart" id="svg-vectordb"></div>
         </div>
-        <div class="asset-cell">
-          <div class="asset-num">1.2s</div>
-          <div class="asset-label">端到端延迟中位数<span class="asset-sub">双峰分布，慢题 60–122s（本地 7B）</span></div>
+        <div class="chart-card">
+          <h3>工程规模（2026-12-27 实测）</h3>
+          <div class="chart-source">src/**/*.py（不含 __init__.py）及 scripts/api.py</div>
+          <div class="svg-chart" id="svg-scale"></div>
         </div>
       </div>
-    </div>
 
-    <div class="timeline-card">
-      <h3>版本演进里程碑</h3>
-      <div class="chart-source">来源：README.md · 只列里程碑节点，不附旧版不可复现准确率曲线</div>
-      <div class="version-timeline" id="version-timeline"></div>
-    </div>
-  </section>
-</div>
+      <details class="archive-eval-details">
+        <summary>
+          <span>查看已降权归档的非默认与小样本记录（多学科 39 题备份 97.4% · 133/197 截断 · 5 题 RAGAS 样例）</span>
+        </summary>
+        <div class="archive-eval-grid">
+          <div id="archive-eval-list" style="display:contents;"></div>
+          <div class="archive-ragas-wrap">
+            <h4>历史 RAGAS 样例雷达（仅 5 题存档，非默认主集）</h4>
+            <div class="chart-source">ragas_report_20260521_140012.md · Answer Relevancy 因早期英文分词判 0，样本过小仅留档</div>
+            <div class="svg-chart" id="svg-ragas" style="max-width:480px;margin-top:0.35rem;"></div>
+          </div>
+        </div>
+      </details>
 
-<div class="band band-paper" id="boundary">
-  <section class="section">
-    <div class="section-header">
-      <h2>诚实边界</h2>
-      <p>写清楚项目已经做到什么、还有哪些未完成与已知限制，比堆砌装饰性数字更重要。</p>
-    </div>
+      <div class="inline-meta-bar">
+        <span><strong>60</strong> Golden 主集（未跑满量）</span>
+        <span><strong>150</strong> 意图评测（规则 72.0%）</span>
+        <span><strong>20</strong> E2E 回归（近跑 12/20，最好 19/20）</span>
+        <span><strong>1.2s</strong> 中位延迟（慢峰 60–122s）</span>
+      </div>
 
-    <div class="sheet-pair">
-      <div class="sheet-col good">
-        <h4><span class="status-dot ok" aria-hidden="true"></span>已验证实现</h4>
-        <ul class="clean-list">
-          <li>LangGraph 九节点状态机与 Corrective RAG 主路径</li>
-          <li>混合检索：Qdrant 向量 + SQLite FTS5 BM25 + RRF（k=10 等权 0.5/0.5）</li>
-          <li>中文分词改用 jieba/bigram，修复英文分词失效问题</li>
-          <li>三种索引模式：<code>skip</code> / <code>incremental</code>（md5 指纹）/ <code>force</code></li>
-          <li>无证据拒答、生成后事实校验、冲突检测与 Base64/间接注入告警</li>
-          <li>FastAPI 36 条去重业务路由 + 原生前端 / Streamlit 运维台</li>
-          <li>GitHub Actions CI + Docker/compose + k8s 部署清单</li>
-          <li>可复现的离线演示探针（8/8 通过）与红队 JSONL 回归集</li>
-        </ul>
+      <div class="timeline-surface">
+        <div class="timeline-head">
+          <h3>版本演进里程碑</h3>
+          <span class="chart-source">README.md · 仅列里程碑节点</span>
+        </div>
+        <div class="version-timeline" id="version-timeline"></div>
       </div>
-      <div class="sheet-col bad">
-        <h4><span class="status-dot bad" aria-hidden="true"></span>明确未实现与限制</h4>
-        <ul class="clean-list">
-          <li>开源实验项目，无外部生产用户，未上生产 SLA</li>
-          <li>端到端延迟呈双峰：中位数 1.2s，慢题 60–122s（瓶颈在本地推理与重排）</li>
-          <li><code>RedisBackend</code> 为预留 stub，调用抛 <code>NotImplementedError</code></li>
-          <li>LanceDB / pgvector 为预留后端，未做真实集成实测</li>
-          <li>Multi-Agent coordination 已于 2026-12-13（<code>d186446</code>）移出 <code>src/</code> 归档</li>
-          <li>60 个测试文件 / 666 个 AST 函数（2026-12-27 实测；L1 离线 612 passed, 2 skipped；覆盖率 96.05% 为 12-24 快照）</li>
-          <li>golden 60 题集在仓，最近一次尚未跑满量</li>
-          <li>全部评测均采用自建题集与离线启发式指标，非官方 RAGAS 云分数</li>
-        </ul>
-      </div>
-    </div>
+    </section>
 
-    <div class="closing-cta">
-      <div>
-        <h3>继续查看交互评测与产品原型</h3>
-        <p>免登录直开 4 类可靠性实证工作台（轨迹防假绿、脏表 HITL、网关故障注入、κ 校准），所有合成与 Mock 边界均已明示。</p>
+    <section id="boundary" class="section">
+      <div class="section-head-inline">
+        <h2>诚实边界</h2>
+        <p>写清楚已验证能力与明确未完成项，比装饰性数字更能经受面试追问。</p>
       </div>
-      <div class="cta-group">
-        <a href="pm/index.html" class="btn btn-primary">进入评测实验台</a>
-        <a href="https://github.com/Alelasi/deep-rag/blob/main/docs/审计真相表_P0.md" target="_blank" rel="noopener" class="btn">查看审计真相表</a>
+
+      <div class="boundary-pair">
+        <div class="boundary-col ok">
+          <h3><i class="dot ok"></i>已验证实现</h3>
+          <ul class="clean-list">
+            <li>LangGraph 九节点状态机与 Corrective RAG 主路径</li>
+            <li>混合检索：Qdrant 向量 + SQLite FTS5 BM25 + RRF（k=10 等权 0.5/0.5）</li>
+            <li>中文分词改用 jieba/bigram，修复英文分词失效问题</li>
+            <li>三种索引模式：<code>skip</code> / <code>incremental</code>（md5 指纹）/ <code>force</code></li>
+            <li>无证据拒答、事实校验、冲突检测与 Base64/间接注入告警</li>
+            <li>FastAPI 36 条去重路由 + 原生前端 / Streamlit 运维台</li>
+            <li>CI + Docker/compose + k8s 清单 + 离线探针与红队回归集</li>
+          </ul>
+        </div>
+        <div class="boundary-col bad">
+          <h3><i class="dot bad"></i>明确未实现与限制</h3>
+          <ul class="clean-list">
+            <li>开源实验项目，无外部生产用户，未上生产 SLA</li>
+            <li>端到端延迟双峰：中位数 1.2s，慢题 60–122s（瓶颈在本地推理与重排）</li>
+            <li><code>RedisBackend</code> 为预留 stub，调用抛 <code>NotImplementedError</code></li>
+            <li>LanceDB / pgvector 为预留后端，未做真实集成实测</li>
+            <li>Multi-Agent coordination 已于 2026-12-13（<code>d186446</code>）移出归档</li>
+            <li>60 测试文件 / 666 AST 函数（L1 612 passed；96.05% 为 12-24 快照）</li>
+            <li>golden 60 题在仓未跑满量；全部评测均为离线启发式口径</li>
+          </ul>
+        </div>
       </div>
-    </div>
-  </section>
+
+      <div class="closing-cta glass-panel">
+        <div>
+          <h3>继续查看可靠性实验台与产品工作台</h3>
+          <p>按「跑得稳 / 测得准 / 算得清」三道关串联全部交互原型，免登录直开，合成与 Mock 边界均已明示。</p>
+        </div>
+        <div class="cta-group">
+          <a href="pm/index.html" class="btn btn-primary">进入可靠性实验台</a>
+          <a href="https://github.com/Alelasi/deep-rag/blob/main/docs/审计真相表_P0.md" target="_blank" rel="noopener" class="btn btn-glass">审计真相表</a>
+        </div>
+      </div>
+    </section>
+
+  </main>
 </div>
 
 <footer class="footer">
   <div class="footer-inner">
     <div class="footer-links">
       <a href="https://github.com/Alelasi/deep-rag" target="_blank" rel="noopener">GitHub 仓库</a>
-      <a href="pm/index.html">评测实验台</a>
+      <a href="pm/index.html">可靠性实验台</a>
+      <a href="pm/prd-studio/index.html">PRD 工作台</a>
       <a href="https://github.com/Alelasi/deep-rag/blob/main/docs/审计真相表_P0.md" target="_blank" rel="noopener">审计真相表</a>
-      <a href="https://github.com/Alelasi/deep-rag/blob/main/README.md" target="_blank" rel="noopener">项目文档</a>
       <a href="https://github.com/Alelasi/deep-rag/issues" target="_blank" rel="noopener">问题反馈</a>
     </div>
     <p class="footer-text">DeepRAG v2.9.x · 包版本 0.2.9 · MIT License</p>
   </div>
 </footer>
 
-<script defer src="assets/js/main.js?v=2912"></script>
-<script defer src="assets/js/hero-demo.js?v=2912"></script>
-<script defer src="assets/js/pipeline.js?v=2912"></script>
-<script defer src="assets/js/routing.js?v=2912"></script>
-<script defer src="assets/js/charts.js?v=2912"></script>
+<script defer src="assets/js/shell.js?v=2930"></script>
+<script defer src="assets/js/showcase-data.js?v=2930"></script>
+<script defer src="assets/js/main.js?v=2930"></script>
+<script defer src="assets/js/hero-demo.js?v=2921"></script>
+<script defer src="assets/js/pipeline.js?v=2917"></script>
+<script defer src="assets/js/routing.js?v=2925"></script>
+<script defer src="assets/js/charts.js?v=2930"></script>
 <script defer>
   document.addEventListener('DOMContentLoaded', () => {
+    const renderTimeline = (data) => {
+      const container = document.getElementById('version-timeline');
+      if (!container || !data || !data.version_evolution) return;
+      container.innerHTML = data.version_evolution.data.map(v => `
+        <div class="version-item">
+          <span class="version-tag">${v.version}</span>
+          <span class="version-date">${v.date}</span>
+          <span class="version-desc">${v.milestone}</span>
+        </div>
+      `).join('');
+    };
+
+    const fallback = window.DEEPRAG_FALLBACK_DATA ? window.DEEPRAG_FALLBACK_DATA.metrics : null;
+    if (window.location.protocol === 'file:' && fallback) {
+      renderTimeline(fallback);
+      return;
+    }
     fetch('assets/data/metrics.json', { cache: 'no-cache' })
-      .then(r => r.json())
-      .then(data => {
-        const container = document.getElementById('version-timeline');
-        if (!container) return;
-        container.innerHTML = data.version_evolution.data.map(v => `
-          <div class="version-item">
-            <span class="version-tag">${v.version}</span>
-            <span class="version-date">${v.date}</span>
-            <span class="version-desc">${v.milestone}</span>
-          </div>
-        `).join('');
+      .then(r => {
+        if (!r.ok) throw new Error('metrics.json ' + r.status);
+        return r.json();
       })
-      .catch(err => console.error('版本数据加载失败:', err));
+      .then(renderTimeline)
+      .catch(err => {
+        if (fallback) {
+          renderTimeline(fallback);
+        } else {
+          console.error('版本数据加载失败:', err);
+        }
+      });
   });
 </script>
 

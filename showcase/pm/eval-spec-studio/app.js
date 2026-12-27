@@ -436,7 +436,8 @@
       btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
     });
 
-    document.getElementById('btnThemeToggle').addEventListener('click', (e) => {
+    const btnTheme = document.getElementById('btnThemeToggle');
+    if (btnTheme) btnTheme.addEventListener('click', (e) => {
       const html = document.documentElement;
       const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
       html.setAttribute('data-theme', next);

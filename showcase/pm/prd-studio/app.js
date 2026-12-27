@@ -2052,7 +2052,7 @@ function renderReader() {
       </div>
       <div class="rd-meta-row">
         <span class="rd-tag">状态：${esc(doc.meta.status || '—')}</span>
-        ${doc.meta.author ? `<span class="rd-tag">作者：${esc(doc.meta.author)}</span>` : ''}
+        ${doc.meta.author ? `<span class="rd-tag">作者：${esc(doc.meta.author === 'wzy' ? 'Alelasi' : doc.meta.author)}</span>` : ''}
         <span class="rd-tag">更新：${esc(doc.meta.updated || '—')}</span>
         <span class="rd-tag ${verdictCls}">验收门禁 CHK：${chkPassed}/${chkItems.length}</span>
       </div>
@@ -2564,3 +2564,66 @@ applyDisplayMode();
 renderCritique();
 bind();
 setSaveState('就绪（改动会自动存本机）');
+
+/* ── Driver.js v1.4.0（MIT）3 步新手导览 + 提示条记忆 ───────── */
+(function initPrdOnboarding() {
+  const introBar = document.getElementById('prdIntroBar');
+  const btnDismiss = document.getElementById('btnIntroDismiss');
+  const btnTour = document.getElementById('btnTour');
+  const DISMISS_KEY = 'deeprag-prd-intro-hidden';
+
+  try {
+    if (localStorage.getItem(DISMISS_KEY) === '1' && introBar) {
+      introBar.hidden = true;
+    }
+  } catch (_e) {}
+
+  if (btnDismiss && introBar) {
+    btnDismiss.addEventListener('click', () => {
+      introBar.hidden = true;
+      try { localStorage.setItem(DISMISS_KEY, '1'); } catch (_e) {}
+    });
+  }
+
+  function runTour() {
+    const factory = window.driver && window.driver.js && window.driver.js.driver;
+    if (typeof factory !== 'function') {
+      toast('导览脚本未加载，可直接按顶部 1-2-3 提示操作');
+      return;
+    }
+    const tour = factory({
+      showProgress: true,
+      nextBtnText: '下一步',
+      prevBtnText: '上一步',
+      doneBtnText: '完成',
+      steps: [
+        {
+          element: '#tourStepDoc',
+          popover: {
+            title: '第 1 步：先选预置 PRD 样例',
+            description: '内置 2 份脱敏 PRD（DeepRAG 成本仪表盘 / IoT-AI 评测台），直接切换即可看完整案例，无需从零填写。'
+          }
+        },
+        {
+          element: '#viewSwitch',
+          popover: {
+            title: '第 2 步：默认阅读展示，按需切逐栏编辑',
+            description: '阅读态只呈现核心结论、RICE 四象限图与路线图；切到编辑态后默认也只展开「核心 11 栏」，避免被 38 栏吓到。'
+          }
+        },
+        {
+          element: '#btnCritique',
+          popover: {
+            title: '第 3 步：打开 PM 评审抽屉查漏',
+            description: '自动检查立项证据缺口、宪章冲突与 AI 十查风险，所有「待补项」集中在此核对。'
+          }
+        }
+      ]
+    });
+    tour.drive();
+  }
+
+  if (btnTour) {
+    btnTour.addEventListener('click', runTour);
+  }
+})();
