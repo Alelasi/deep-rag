@@ -245,6 +245,23 @@ _bm25_cache: "OrderedDict[str, Tuple[Any, float]]" = (
     OrderedDict()
 )  # collection_name -> (bm25_instance, timestamp)
 _cache_lock = threading.Lock()  # 保护上述两个 OrderedDict 的共享可变状态
+_fts5_cache: dict = {}  # collection_name -> FTS5BM25Retriever（磁盘索引，常驻 <50MB）
+_fts5_lock = threading.Lock()
+_DOC_CACHE_INMEM = os.getenv("DEEP_RAG_DOC_CACHE_INMEM", "0").strip().lower() not in (
+    "0",
+    "false",
+    "off",
+)
+_FTS5_ENABLED = os.getenv("DEEP_RAG_FTS5_BM25", "1").strip().lower() not in (
+    "0",
+    "false",
+    "off",
+)
+_ALLOW_LEGACY_BM25 = os.getenv("DEEP_RAG_ALLOW_LEGACY_BM25", "0").strip().lower() in (
+    "1",
+    "true",
+    "on",
+)
 
 _CACHE_TTL = 3600  # 1小时过期（内存缓存）
 _DISK_TTL_MULTIPLIER = (
@@ -336,23 +353,24 @@ def get_cached_documents(collection_name: str, fetcher_fn: Callable[[], Any]) ->
     """
     now = time.time()
 
-    # 1. 检查内存缓存
-    with _cache_lock:
-        if collection_name in _doc_cache:
-            docs, ts = _doc_cache[collection_name]
-            if now - ts < _CACHE_TTL:
-                _touch(_doc_cache, collection_name)
-                logger.debug(
-                    f"Doc cache HIT (memory): {collection_name} ({len(docs)} docs)"
-                )
-                return docs
-            else:
-                del _doc_cache[collection_name]
-                logger.debug(f"Doc cache EXPIRED (memory): {collection_name}")
+    # 1. 检查内存缓存（默认关闭：全量文档缓存会把 200MB 压缩文件展开成 ~1GB Python 对象）
+    if _DOC_CACHE_INMEM:
+        with _cache_lock:
+            if collection_name in _doc_cache:
+                docs, ts = _doc_cache[collection_name]
+                if now - ts < _CACHE_TTL:
+                    _touch(_doc_cache, collection_name)
+                    logger.debug(
+                        f"Doc cache HIT (memory): {collection_name} ({len(docs)} docs)"
+                    )
+                    return docs
+                else:
+                    del _doc_cache[collection_name]
+                    logger.debug(f"Doc cache EXPIRED (memory): {collection_name}")
 
     # 2. 检查磁盘缓存
     cache_path = _doc_cache_path(collection_name)
-    if any(p.exists() for p in _candidate_cache_paths(cache_path)):
+    if _DOC_CACHE_INMEM and any(p.exists() for p in _candidate_cache_paths(cache_path)):
         try:
             doc_data = _load_disk_pickle(cache_path)
             if isinstance(doc_data, dict):
@@ -375,16 +393,17 @@ def get_cached_documents(collection_name: str, fetcher_fn: Callable[[], Any]) ->
     # 3. 从数据源获取
     logger.info(f"Doc cache MISS: {collection_name}, fetching...")
     docs = fetcher_fn()
-    with _cache_lock:
-        _doc_cache[collection_name] = (docs, now)
-        _evict(_doc_cache)
+    if _DOC_CACHE_INMEM:
+        with _cache_lock:
+            _doc_cache[collection_name] = (docs, now)
+            _evict(_doc_cache)
 
-    # 4. 持久化到磁盘
-    try:
-        saved_path = _dump_disk_pickle(cache_path, {"docs": docs, "timestamp": now})
-        logger.info(f"Doc cache saved to disk: {saved_path}")
-    except Exception as e:
-        logger.warning(f"Doc disk cache save failed: {e}")
+        # 4. 持久化到磁盘
+        try:
+            saved_path = _dump_disk_pickle(cache_path, {"docs": docs, "timestamp": now})
+            logger.info(f"Doc cache saved to disk: {saved_path}")
+        except Exception as e:
+            logger.warning(f"Doc disk cache save failed: {e}")
 
     logger.info(f"Doc cache LOADED: {collection_name} ({len(docs)} docs)")
     return docs
@@ -398,17 +417,47 @@ def _bm25_cache_path(collection_name: str) -> Path:
     return CACHE_DIR / f"bm25_{collection_name}.pkl"
 
 
+def fts5_path(collection_name: str) -> Path:
+    """磁盘型 FTS5 BM25 索引路径（服务器/本机共用同一内存上限）。"""
+    return CACHE_DIR / f"fts5_{collection_name}.sqlite3"
+
+
 def get_cached_bm25(collection_name: str, builder_fn: Callable[[], Any]) -> Any:
-    """获取BM25检索器（带缓存 + 磁盘持久化）
+    """获取BM25检索器（优先磁盘型 FTS5，常驻内存 <50MB）。
 
-    首次调用构建BM25索引，后续直接返回缓存实例。
-    重启后从磁盘加载，避免重建（节省~10秒）。
-
-    Args:
-        collection_name: 集合名称
-        builder_fn: 构建 BM25 检索器的回调
+    FTS5 索引不存在时：
+      - 默认不反序列化 364MB 的 BM25Okapi pickle，避免 3–4GB 内存膨胀；
+      - 如需一次性把旧 pickle 转成 FTS5，可设 DEEP_RAG_ALLOW_LEGACY_BM25=1
+        或运行 `python scripts/build_fts5.py`（推荐，从 Qdrant 流式建库）。
     """
     now = time.time()
+
+    if _FTS5_ENABLED:
+        with _fts5_lock:
+            cached = _fts5_cache.get(collection_name)
+            if cached is not None:
+                return cached
+            p = fts5_path(collection_name)
+            if p.is_file():
+                from src.retrieval.fts5_bm25 import FTS5BM25Retriever
+
+                cached = FTS5BM25Retriever(p)
+                _fts5_cache[collection_name] = cached
+                with _cache_lock:
+                    _bm25_cache[collection_name] = (cached, now)
+                logger.info(
+                    "BM25 FTS5 HIT (disk): %s (%d docs)",
+                    collection_name,
+                    cached.count(),
+                )
+                return cached
+        if not _ALLOW_LEGACY_BM25:
+            logger.warning(
+                "BM25 FTS5 索引不存在且已禁用旧 pickle：%s。"
+                "请运行 python scripts/build_fts5.py 流式建库（当前该路退化为纯向量）。",
+                fts5_path(collection_name),
+            )
+            return None
 
     # 1. 检查内存缓存
     with _cache_lock:
@@ -444,6 +493,8 @@ def get_cached_bm25(collection_name: str, builder_fn: Callable[[], Any]) -> Any:
     # 3. 重建索引
     logger.info(f"BM25 cache MISS: {collection_name}, building index...")
     bm25 = builder_fn()
+    if bm25 is None:
+        return None
     with _cache_lock:
         _bm25_cache[collection_name] = (bm25, now)
         _evict(_bm25_cache)

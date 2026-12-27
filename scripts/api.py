@@ -314,11 +314,15 @@ async def _security_startup_check() -> None:
 
     # 后台预热：默认开启（避免首问承担 2–5s 冷加载）；
     # 低内存场景（512MB 容器或本机内存吃紧）可设 DEEP_RAG_LAZY_EMBED=1 改为首次查询时按需加载。
-    lazy_embed = os.getenv("DEEP_RAG_LAZY_EMBED", "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
+    lazy_embed = (
+        os.getenv("DEEP_RAG_LAZY_EMBED", "").strip().lower()
+        in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        )
+        or os.getenv("EMBEDDING_BACKEND", "local").strip().lower() == "http"
     )
 
     def _warm():

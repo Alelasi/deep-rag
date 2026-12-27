@@ -3,11 +3,12 @@
 策略：
   1. 零额外 LLM 调用：直接复用 `analyze_query_offline()` 的 `question_type`
      与请求速度档 `profile`（fast / balanced / precise）做分档。
-  2. 双档候选：
-     - fast 档（简单事实 / fast 请求）：优先低方差快模型
-       （如 glm-4-flash-250414 / glm-4-flash / nemotron-3.5-lightning:free）。
-     - strong 档（reasoning / comparison / open_ended / precise）：优先强模型
-       （如 glm-4.5-flash / glm-4.7-flash / AMD Qwen4 / 魔搭 DeepSeek-V4.1）。
+  2. 双档候选（「简单完全免费 / 复杂大模型」分层，2026-12-26 实测更新）：
+     - fast 档（简单事实 / fast 请求）：默认首选 OpenRouter `nvidia/nemotron-3.5-lightning:free`
+       （cost=0、实测 6.7s 出正文）；其后是 SEA-LION 120B（实测 2.8s）、本地 CB 18096 `hy4.1-flash`。
+     - strong 档（reasoning / comparison / open_ended / precise）：优先完全免费的 SEA-LION 397B
+       （实测 5.2s），再退到本地 `hy4.1-flash-paid` (15.1s) 与 glm-4.5/4.7-flash。
+     - 32B 及以上免费候选全部纳入，真·零成本档在同 tier 内优先于付费/有条件免费档。
   3. 实时健康排序：记录每个槽位近 5 次 TTFT 滑动均值；冷却/隔离槽位自动沉底，
      某模型变慢时自动排到后面。
   4. 全部候选封装进 RuntimeFailoverLLM，单次失败（429/1305/超时）仍无缝切换。
@@ -20,6 +21,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Deque, Dict, List, Optional, Tuple
 
 from .key_pool import get_env_key_pool, is_slot_available
@@ -27,8 +29,24 @@ from .key_pool import get_env_key_pool, is_slot_available
 _ZHIPU_URL = "https://open.bigmodel.cn/api/paas/v4"
 _OR_URL = "https://openrouter.ai/api/v1"
 _OR_FAST_MODEL = "nvidia/nemotron-3.5-lightning:free"
+_SEA_LION_URL = "https://api.sea-lion.ai/v1"
+_SEA_LION_FAST_MODEL = "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B"
+_SEA_LION_STRONG_MODEL = "aisingapore/Qwen-SEA-LION-v5-397B-A17B-Plus-NVFP4"
+_LOCAL_HY4_URL = "http://127.0.0.1:18096/v1/chat/completions"
+_LOCAL_HY4_TOKEN = Path.home() / ".config" / "hy4_adapter.token"
+_LOCAL_FAST_MODEL = "hy4.1-flash"
+_LOCAL_STRONG_MODEL = "hy4.1-flash-paid"
 
-_FAST_HINT_KEYS = ("250414", "glm-4-flash", "lightning", "flash-lite", "3b", "4b", "8b")
+_FAST_HINT_KEYS = (
+    "250414",
+    "glm-4-flash",
+    "lightning",
+    "flash-lite",
+    "32b",
+    "3b",
+    "4b",
+    "8b",
+)
 _STRONG_HINT_KEYS = (
     "glm-4.5",
     "glm-4.7",
@@ -37,6 +55,7 @@ _STRONG_HINT_KEYS = (
     "qwen3.5",
     "qwen3.8",
     "deepseek-v4",
+    "flash-paid",
     "35b",
     "70b",
     "120b",
@@ -48,9 +67,13 @@ _STRONG_HINT_KEYS = (
 _PRIOR_TTFT: Dict[str, float] = {
     "glm-4-flash-250414": 0.6,
     "glm-4-flash": 1.0,
-    "nvidia/nemotron-3.5-lightning:free": 1.5,
+    "nvidia/nemotron-3.5-lightning:free": 0.8,  # 用户指定 fast 档默认首选
+    _SEA_LION_FAST_MODEL: 2.8,  # 2026-12-26 实测
+    _SEA_LION_STRONG_MODEL: 5.2,  # 2026-12-26 实测
     "glm-4.5-flash": 2.0,
     "glm-4.7-flash": 3.5,
+    "hy4.1-flash": 15.0,
+    "hy4.1-flash-paid": 15.0,
 }
 
 
@@ -65,6 +88,7 @@ class ModelCandidate:
     api_key: str
     tier: str  # "fast" | "strong"
     label: str
+    free: bool = False  # 真·零成本（本地免费档 / OpenRouter :free），fast 档优先
 
 
 _stats_lock = threading.Lock()
@@ -197,7 +221,29 @@ def collect_candidates() -> List[ModelCandidate]:
                 )
             )
 
-    # 2) 单环境变量：OpenRouter 免费快模型
+    # 2) 本地 CB 18096：完全免费档（简单任务）+ 付费档（复杂分析）
+    #    token 只从本机文件读取，不写日志、不回显
+    if _LOCAL_HY4_TOKEN.is_file():
+        ltok = _LOCAL_HY4_TOKEN.read_text(encoding="utf-8").strip()
+        if ltok:
+            for mid, tier, free in (
+                (_LOCAL_FAST_MODEL, "fast", True),
+                (_LOCAL_STRONG_MODEL, "strong", False),
+            ):
+                _add(
+                    ModelCandidate(
+                        slot_id=f"local_cb:{mid}",
+                        provider="local_cb",
+                        model=mid,
+                        base_url=_LOCAL_HY4_URL,
+                        api_key=ltok,
+                        tier=tier,
+                        label=f"local_cb:{mid}|{mid}",
+                        free=free,
+                    )
+                )
+
+    # 3) 单环境变量：OpenRouter 免费快模型
     orkey = os.getenv("OPENROUTER_API_KEY", "").strip()
     if orkey:
         _add(
@@ -209,10 +255,31 @@ def collect_candidates() -> List[ModelCandidate]:
                 api_key=orkey,
                 tier="fast",
                 label=f"openrouter:{_OR_FAST_MODEL}|{_OR_FAST_MODEL}",
+                free=True,
             )
         )
 
-    # 3) LLM_KEY_POOL 里的全部槽位
+    # 4) SEA-LION 32B 政府免费档（10 req/min，key 会过期需重生；配了 SEA_LION_API_KEY 才启用）
+    slkey = os.getenv("SEA_LION_API_KEY", "").strip()
+    if slkey:
+        for mid, tier in (
+            (_SEA_LION_FAST_MODEL, "fast"),
+            (_SEA_LION_STRONG_MODEL, "strong"),
+        ):
+            _add(
+                ModelCandidate(
+                    slot_id=f"sea_lion:{mid}",
+                    provider="sea_lion",
+                    model=mid,
+                    base_url=_SEA_LION_URL,
+                    api_key=slkey,
+                    tier=tier,
+                    label=f"sea_lion:{mid}|{mid}",
+                    free=True,
+                )
+            )
+
+    # 5) LLM_KEY_POOL 里的全部槽位
     for e in get_env_key_pool():
         tier = _classify_tier(e.model)
         _add(
@@ -254,13 +321,15 @@ def rank_candidates(
     want_tier = "strong" if wants_strong_model(question_type, profile) else "fast"
 
     # 若有健康槽位则优先排除冷却/隔离项；全在冷却时仍保底返回全部以免断流
-    def _sort_key(item: Tuple[int, ModelCandidate]) -> Tuple[int, int, float, int]:
+    def _sort_key(item: Tuple[int, ModelCandidate]) -> Tuple[int, int, int, float, int]:
         idx, c = item
         unavail = 0 if is_slot_available(c.slot_id) else 1
         tier_miss = 0 if c.tier == want_tier else 1
+        # 真·零成本优先（fast: nemotron:free / SEA-LION 120B；strong: SEA-LION 397B），同档内再按延迟排
+        free_first = 0 if c.free else 1
         avg = get_avg_ttft(c.slot_id, c.model)
         est = avg if avg is not None else _PRIOR_TTFT.get(c.model, 2.5)
-        return (unavail, tier_miss, est, idx)
+        return (unavail, tier_miss, free_first, est, idx)
 
     ordered = [c for _, c in sorted(enumerate(pool), key=_sort_key)]
     top = ordered[0]

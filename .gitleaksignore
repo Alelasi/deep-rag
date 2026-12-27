@@ -1,0 +1,10 @@
+# DeepRAG .gitleaksignore（2026-12-24 逐条脱敏核查）
+# 严禁登记 .env / 本地语料 / 任何真实密钥；仅豁免经源码确认的 4 条单测占位与前端 localStorage 常量。
+# 浏览器 localStorage 键名常量 pm_judgebuddy_labels_v1，非密钥
+showcase/pm/judge-calibration.html:generic-api-key:490
+# PII 脱敏单测虚构样本 api_key=sk-1234567890abcdef
+tests/test_observability_pii.py:generic-api-key:111
+# Key 池单测顺序占位假 Key（0123456789abcdef...）
+tests/test_key_pool_and_latency_l1.py:generic-api-key:127
+# Key 池单测顺序占位假 Key（0123456789abcdef...）
+tests/test_key_pool_and_latency_l1.py:generic-api-key:157

@@ -19,8 +19,8 @@ from src.retrieval.fusion import reciprocal_rank_fusion
 
 logger = logging.getLogger(__name__)
 
-# RRF常数字面量兜底（原始论文推荐值k=60）；实际取值见 _get_rrf_k()
-_FALLBACK_RRF_K = 60
+# RRF常数字面量兜底（与 src/config.py 2026-12-27 实测默认对齐）；实际取值见 _get_rrf_k()
+_FALLBACK_RRF_K = 10
 
 
 def _get_rrf_k() -> int:

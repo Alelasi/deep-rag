@@ -331,22 +331,14 @@ def node_react_vector_search(state: RAGState) -> dict:
                         _log.warning(f"[Hybrid v2.7] 子集合 {col.name} 读取失败: {e}")
             return bm25_docs
 
-        bm25_docs = get_cached_documents(col_name, _fetch_docs)
+        bm25 = get_cached_bm25(
+            col_name,
+            lambda: BM25Retriever(get_cached_documents(col_name, _fetch_docs)),
+        )
 
-        if bm25_docs:
-            bm25 = get_cached_bm25(col_name, lambda: BM25Retriever(bm25_docs))
-            # ⚠️ 已知缺陷（2026-09-20 审计发现，尚未修）：
-            # 这里与 src/pipeline/build.py 的对应分支**不一致**——build.py 已按
-            # v2.9 修复传入了 bm25：
-            #     QdrantHybridRetriever(indexer, bm25=bm25, bm25_docs=bm25_docs)
-            # 而本处仍只传 indexer。查询进程的 indexer 从未跑过
-            # index_directory()，其 indexer.get_bm25() 恒为空，因此
-            # **Qdrant + ReAct 组合下"混合检索"会静默退化成纯向量单路**，
-            # 但日志仍打印 BM25+Hybrid+Rerank（与 build.py 注释描述的是同一个坑）。
-            # 影响面：仅 mode="agentic_react" 且 USE_QDRANT=True 时。
-            # 修法即照抄 build.py 那行；因涉及检索结果变化，留待确认后再改。
+        if bm25:
             if USE_QDRANT:
-                hybrid = QdrantHybridRetriever(indexer)
+                hybrid = QdrantHybridRetriever(indexer, bm25=bm25)
             else:
                 hybrid = NewHybrid(bm25, indexer)
             docs = hybrid.search(query, top_k=10)

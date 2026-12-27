@@ -1023,9 +1023,12 @@ class TestExtraHighRoiWave4L1:
     def test_qdrant_hybrid_fallbacks(self, monkeypatch):
         import src.retrieval.qdrant_hybrid as qh
 
-        # _cfg 异常回退 (34-35)
+        # _cfg 异常回退 (34-35)：需同时移除 src 包属性与 sys.modules 项，避免读到真实 config.RRF_K
         with monkeypatch.context() as m:
+            import src as src_pkg
+
             m.setitem(sys.modules, "src.config", None)
+            m.delattr(src_pkg, "config", raising=False)
             assert qh._cfg("RRF_K", 60) == 60
 
         # _resolve_bm25 走 indexer.get_bm25() 成功与异常 (194-198)

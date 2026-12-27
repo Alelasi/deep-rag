@@ -974,12 +974,14 @@ def _precision_re_search(
                         )
             return bm25_docs
 
-        bm25_docs = get_cached_documents(collection_name, _fetch_docs)
+        bm25 = get_cached_bm25(
+            collection_name,
+            lambda: BM25Retriever(get_cached_documents(collection_name, _fetch_docs)),
+        )
 
-        if bm25_docs:
-            bm25 = get_cached_bm25(collection_name, lambda: BM25Retriever(bm25_docs))
+        if bm25:
             if USE_QDRANT:
-                hybrid = QdrantHybridRetriever(indexer)
+                hybrid = QdrantHybridRetriever(indexer, bm25=bm25)
             else:
                 hybrid = NewHybrid(bm25, indexer)
             docs = hybrid.search(conflict_query, top_k=8)
@@ -1157,12 +1159,14 @@ def precision_query(
                         _log.warning(f"[Precision] 子集合 {col.name} 读取失败: {e}")
             return bm25_docs
 
-        bm25_docs = get_cached_documents(collection_name, _fetch_docs)
+        bm25 = get_cached_bm25(
+            collection_name,
+            lambda: BM25Retriever(get_cached_documents(collection_name, _fetch_docs)),
+        )
 
-        if bm25_docs:
-            bm25 = get_cached_bm25(collection_name, lambda: BM25Retriever(bm25_docs))
+        if bm25:
             if USE_QDRANT:
-                hybrid = QdrantHybridRetriever(indexer)
+                hybrid = QdrantHybridRetriever(indexer, bm25=bm25)
             else:
                 hybrid = NewHybrid(bm25, indexer)
             docs = hybrid.search(query_to_retrieve, top_k=15)

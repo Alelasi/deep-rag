@@ -135,10 +135,10 @@ class TestLLMConfig:
             assert isinstance(key, str)
 
     def test_device_is_cpu_or_cuda(self):
-        """设备类型为 cpu 或 cuda"""
+        """设备类型为 cpu、cuda 或 remote（远程嵌入后端）"""
         from src.config import DEVICE
 
-        assert DEVICE in ("cpu", "cuda")
+        assert DEVICE in ("cpu", "cuda", "remote")
 
 
 @pytest.mark.L1

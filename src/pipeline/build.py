@@ -287,18 +287,15 @@ def node_retrieve(state: RAGState) -> dict:
                             )
                 return bm25_docs
 
-            bm25_docs = get_cached_documents(col_name, _fetch_docs)
+            # 仅在 BM25 未命中 FTS5/缓存时才拉取全量文档并构建旧索引
+            bm25 = get_cached_bm25(
+                col_name,
+                lambda: BM25Retriever(get_cached_documents(col_name, _fetch_docs)),
+            )
 
-            if bm25_docs:
-                # v2.7: 缓存BM25索引（避免每次重建）
-                bm25 = get_cached_bm25(col_name, lambda: BM25Retriever(bm25_docs))
+            if bm25:
                 if USE_QDRANT:
-                    # v2.9 修复断链：查询进程的 indexer 从未跑过 index_directory()，
-                    # 其 indexer.get_bm25() 恒为空 —— 不注入 bm25 会让"混合检索"
-                    # 静默退化成纯向量单路（日志却仍打 BM25+Vector）。
-                    hybrid = QdrantHybridRetriever(
-                        indexer, bm25=bm25, bm25_docs=bm25_docs
-                    )
+                    hybrid = QdrantHybridRetriever(indexer, bm25=bm25)
                 else:
                     hybrid = HybridRetriever(bm25, indexer)
 

@@ -335,6 +335,41 @@ def _query_realtime_web(
     }
 
 
+def _term_evidence_gate(question: str, result: dict) -> dict:
+    """专名零证据拒答 + 精确命中引用优先（防止同形噪声凑引用）。"""
+    from src.agents.query_analyzer import make_refuse_answer
+    from src.retrieval import term_protection
+
+    q_terms = term_protection.query_terms(question or "")
+    if not q_terms or result.get("no_knowledge"):
+        return result
+    cites = result.get("citations") or []
+    if not cites:
+        return result
+    matched = [
+        c for c in cites if term_protection.matched_terms(question, c.get("text") or "")
+    ]
+    if not matched:
+        reason = "知识库中未检索到「%s」的可靠依据" % "、".join(q_terms)
+        hist = list(result.get("history") or [])
+        hist.append(f"[guard] term_evidence_gate → refuse ({reason})")
+        log.warning("[guard] 专名零证据拒答: %s | %s", (question or "")[:40], reason)
+        return {
+            **result,
+            "answer": make_refuse_answer(reason),
+            "citations": [],
+            "no_knowledge": True,
+            "relevant_count": 0,
+            "hallucination_score": 0.0,
+            "fact_check_passed": True,
+            "history": hist,
+        }
+    if len(matched) >= 2:
+        # 至少 2 条精确证据时只保留精确命中，把精确率拉满
+        return {**result, "citations": matched}
+    return {**result, "citations": matched + [c for c in cites if c not in matched]}
+
+
 def _ensure_answer_or_refuse(question: str, result: dict) -> dict:
     """空答案 / 全不相关检索 的最后兜底：输出统一拒答，避免评测 answer_len=0。
 
@@ -369,6 +404,12 @@ def _ensure_answer_or_refuse(question: str, result: dict) -> dict:
             "fact_check_passed": True,
             "history": hist,
         }
+    # 专名证据闸：查询含 ReAct / Self-RAG / fact_check / RRF 等专名时，
+    # 若所有引用块都无该专名的精确边界命中，说明是同形噪声（ReactOS /
+    # factorial / mod_rewrite / 硬件 RRF），直接拒答而不是凑三条引用。
+    result = _term_evidence_gate(question, result)
+    if result.get("no_knowledge"):
+        return result
     if ans:
         return result
     # 无正文：按拒答补齐

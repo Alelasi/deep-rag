@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+
 import pytest
 
 
@@ -32,7 +33,13 @@ class TestKeyPool:
 
     def test_parse_json_array_and_mask_status(self, monkeypatch):
         import json
-        from src.llm.key_pool import get_pool_status, mark_slot_result, parse_key_pool, reset_pool_health
+
+        from src.llm.key_pool import (
+            get_pool_status,
+            mark_slot_result,
+            parse_key_pool,
+            reset_pool_health,
+        )
 
         reset_pool_health()
         secret = "amd-very-secret-token-7788"
@@ -42,7 +49,9 @@ class TestKeyPool:
         monkeypatch.setenv("LLM_KEY_POOL", raw)
         entries = parse_key_pool(raw)
         assert len(entries) == 1
-        mark_slot_result(entries[0].slot_id, False, "HTTP 429 code 1305 该模型当前访问量过大")
+        mark_slot_result(
+            entries[0].slot_id, False, "HTTP 429 code 1305 该模型当前访问量过大"
+        )
         st = get_pool_status()
         assert len(st) == 1
         assert st[0]["status"] == "cooldown"
@@ -51,7 +60,11 @@ class TestKeyPool:
         reset_pool_health()
 
     def test_402_isolates_slot_longer_than_429(self):
-        from src.llm.key_pool import is_slot_available, mark_slot_result, reset_pool_health
+        from src.llm.key_pool import (
+            is_slot_available,
+            mark_slot_result,
+            reset_pool_health,
+        )
 
         reset_pool_health()
         mark_slot_result("sf:1111#0", False, "HTTP 402 insufficient balance")
@@ -67,7 +80,9 @@ class TestFailoverAndDefaults:
         from src.llm.failover import RuntimeFailoverLLM, _is_failover_error
 
         assert _is_failover_error(RuntimeError("HTTP 429 Too Many Requests"))
-        assert _is_failover_error(RuntimeError('{"code":"1305","message":"该模型当前访问量过大"}'))
+        assert _is_failover_error(
+            RuntimeError('{"code":"1305","message":"该模型当前访问量过大"}')
+        )
         assert _is_failover_error(RuntimeError('{"code":"1302"}'))
         assert _is_failover_error(RuntimeError("HTTP 402 余额不足"))
 
@@ -79,7 +94,9 @@ class TestFailoverAndDefaults:
             def invoke(self, _msgs, **_kw):
                 return "ok-from-fallback"
 
-        llm = RuntimeFailoverLLM([("zhipu:a#0|glm-4.7-flash", _Boom), ("zhipu:b#1|glm-4-flash-250414", _Ok)])
+        llm = RuntimeFailoverLLM(
+            [("zhipu:a#0|glm-4.7-flash", _Boom), ("zhipu:b#1|glm-4-flash-250414", _Ok)]
+        )
         assert llm.invoke("hi") == "ok-from-fallback"
         assert llm.current_provider == "zhipu:b#1|glm-4-flash-250414"
 
@@ -92,12 +109,22 @@ class TestFailoverAndDefaults:
         monkeypatch.delenv("LLM_KEY_POOL", raising=False)
         chain = cfg.llm_fallback_chain()
         assert chain[0] == "glm-4.5-flash"
-        assert {"glm-4.5-flash", "glm-4.7-flash", "glm-4-flash-250414", "glm-4-flash"}.issubset(set(chain))
+        assert {
+            "glm-4.5-flash",
+            "glm-4.7-flash",
+            "glm-4-flash-250414",
+            "glm-4-flash",
+        }.issubset(set(chain))
 
         mc._CACHE.pop("zhipu", None)
         res = mc.list_models("zhipu")
         ids = [m["id"] for m in res["models"]]
-        assert {"glm-4.5-flash", "glm-4.7-flash", "glm-4-flash-250414", "glm-4-flash"}.issubset(set(ids))
+        assert {
+            "glm-4.5-flash",
+            "glm-4.7-flash",
+            "glm-4-flash-250414",
+            "glm-4-flash",
+        }.issubset(set(ids))
 
     def test_generator_stream_skips_same_model_invoke_on_error(self, monkeypatch):
         import src.agents.generator as gen
@@ -113,25 +140,40 @@ class TestFailoverAndDefaults:
                 raise AssertionError("should not retry invoke on same broken model")
 
         monkeypatch.setattr(gen, "get_llm", lambda temperature=None: _BrokenStream())
-        docs = [{"content": "牛顿第二定律是 F=ma。", "source": "phys.md", "page": 1, "relevance_score": 0.9}]
+        docs = [
+            {
+                "content": "牛顿第二定律是 F=ma。",
+                "source": "phys.md",
+                "page": 1,
+                "relevance_score": 0.9,
+            }
+        ]
         out = "".join(gen.generate_answer_stream("F=ma?", docs))
         assert invoke_called["n"] == 0
         assert out.strip()
 
-    def test_auto_smart_routes_by_question_type_profile_and_latency(self, monkeypatch):
+    def test_auto_smart_routes_by_question_type_profile_and_latency(
+        self, monkeypatch, tmp_path
+    ):
         from src.llm import auto_selector as sel
         from src.llm import key_pool as kp
 
         kp.reset_pool_health()
         sel.reset_auto_selector_stats()
-        monkeypatch.setenv("ZHIPU_API_KEY", "0123456789abcdef0123456789abcdef.AbCdEf1234567890")
+        monkeypatch.setenv(
+            "ZHIPU_API_KEY", "0123456789abcdef0123456789abcdef.AbCdEf1234567890"
+        )
         monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+        monkeypatch.delenv("SEA_LION_API_KEY", raising=False)
         monkeypatch.delenv("LLM_KEY_POOL", raising=False)
+        monkeypatch.setattr(sel, "_LOCAL_HY4_TOKEN", tmp_path / "no_local_token")
 
         fast_pick = sel.rank_candidates(question_type="factual", profile="balanced")[0]
         assert fast_pick.model == "glm-4-flash-250414"
 
-        strong_pick = sel.rank_candidates(question_type="comparison", profile="balanced")[0]
+        strong_pick = sel.rank_candidates(
+            question_type="comparison", profile="balanced"
+        )[0]
         assert strong_pick.model == "glm-4.5-flash"
 
         prec_pick = sel.rank_candidates(question_type="factual", profile="precise")[0]
@@ -154,11 +196,15 @@ class TestFailoverAndDefaults:
 
         kp.reset_pool_health()
         sel.reset_auto_selector_stats()
-        monkeypatch.setenv("ZHIPU_API_KEY", "0123456789abcdef0123456789abcdef.AbCdEf1234567890")
+        monkeypatch.setenv(
+            "ZHIPU_API_KEY", "0123456789abcdef0123456789abcdef.AbCdEf1234567890"
+        )
         monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
         monkeypatch.delenv("LLM_KEY_POOL", raising=False)
 
-        sel.set_last_used_model("zhipu:glm-4-flash|glm-4-flash", question_type="factual", profile="fast")
+        sel.set_last_used_model(
+            "zhipu:glm-4-flash|glm-4-flash", question_type="factual", profile="fast"
+        )
         # 模拟 GET /settings/llm 调 llm_fallback_chain()（record_choice=False）
         _ = sel.rank_candidates(question_type="", profile="", record_choice=False)
         last = sel.get_last_choice()
@@ -185,16 +231,28 @@ class TestFailoverAndDefaults:
     def test_format_provider_label_dedups_internal_slot(self):
         import scripts.api as api_mod
 
-        assert api_mod._format_provider_label("zhipu:glm-4-flash-250414|glm-4-flash-250414") == "zhipu/glm-4-flash-250414"
-        assert api_mod._format_provider_label("zhipu:abc123#0|glm-4.5-flash") == "zhipu/glm-4.5-flash"
+        assert (
+            api_mod._format_provider_label(
+                "zhipu:glm-4-flash-250414|glm-4-flash-250414"
+            )
+            == "zhipu/glm-4-flash-250414"
+        )
+        assert (
+            api_mod._format_provider_label("zhipu:abc123#0|glm-4.5-flash")
+            == "zhipu/glm-4.5-flash"
+        )
         assert api_mod._format_provider_label("glm-4.5-flash") == "glm-4.5-flash"
 
     def test_last_choice_no_cross_provider_leak_and_clear_on_switch(self):
         import src.config as cfg
         import src.llm.auto_selector as sel
 
-        sel.set_last_used_model("openrouter:demo#0|qwen-free", question_type="factual", profile="fast")
-        sel.set_last_used_model("glm-4.5-flash", question_type="factual", profile="fast")
+        sel.set_last_used_model(
+            "openrouter:demo#0|qwen-free", question_type="factual", profile="fast"
+        )
+        sel.set_last_used_model(
+            "glm-4.5-flash", question_type="factual", profile="fast"
+        )
         last = sel.get_last_choice()
         # 裸模型名切换不得继承上一个厂商 openrouter
         assert last["provider"] == ""
@@ -210,6 +268,7 @@ class TestFailoverAndDefaults:
 
     def test_quick_commit_push_proxy_fallback(self, monkeypatch):
         from types import SimpleNamespace
+
         import scripts.quick_commit_push as qcp
 
         calls = []

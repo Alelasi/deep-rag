@@ -529,10 +529,14 @@ class TestPipelineCachesL1:
         assert r3["router"] == ("rule", "vector_search")
 
     def test_peek_cached_bm25_and_unified_adapter(self, monkeypatch, tmp_path):
+        from collections import OrderedDict
+
         import src.pipeline.caches as caches
         import src.retrieval.cache as rcache
 
-        monkeypatch.setattr(rcache, "_bm25_cache", {})
+        monkeypatch.setattr(rcache, "_FTS5_ENABLED", False)
+        monkeypatch.setattr(rcache, "_ALLOW_LEGACY_BM25", True)
+        monkeypatch.setattr(rcache, "_bm25_cache", OrderedDict())
         monkeypatch.setattr(
             rcache, "_bm25_cache_path", lambda name: tmp_path / f"bm25_{name}.pkl"
         )
@@ -544,6 +548,7 @@ class TestPipelineCachesL1:
 
         # 磁盘命中并回填内存
         disk_bm25 = {"tag": "from_disk"}
+        (tmp_path / "bm25_d1.pkl").write_bytes(b"placeholder")
         monkeypatch.setattr(
             rcache,
             "_load_disk_pickle",
@@ -1100,6 +1105,7 @@ class TestRetrievalCacheL1:
         assert rcache._load_disk_pickle(zst_base) is None
 
         # get_cached_documents: miss -> memory hit -> expired -> disk hit -> disk expired
+        monkeypatch.setattr(rcache, "_DOC_CACHE_INMEM", True)
         calls = {"n": 0}
 
         def _fetch():
@@ -1132,6 +1138,8 @@ class TestRetrievalCacheL1:
             )
             and p.with_suffix(".pkl.gz"),
         )
+        monkeypatch.setattr(rcache, "_FTS5_ENABLED", False)
+        monkeypatch.setattr(rcache, "_ALLOW_LEGACY_BM25", True)
         b_calls = {"n": 0}
 
         def _build():

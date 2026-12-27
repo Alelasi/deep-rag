@@ -29,7 +29,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
 import jieba
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+# langchain_text_splitters 导入期会拉 transformers → torch（+1.2GB 私有内存）；
+# 查询路径不需要分块，改为属性惰性加载。
 
 try:
     from src.logging_config import get_logger
@@ -180,20 +182,37 @@ class QdrantIndexer:
         self.collection_name = collection_name
         self.retriever = get_qdrant_retriever(collection_name)
         self._embedder = None
-        self._splitter = RecursiveCharacterTextSplitter(
-            chunk_size=CHUNK_SIZE,
-            chunk_overlap=CHUNK_OVERLAP,
-            separators=["\n## ", "\n### ", "\n\n", "\n", "。", ".", " "],
-            length_function=_token_length,
-        )
+        self._splitter_obj = None
+
+    @property
+    def _splitter(self):
+        if self._splitter_obj is None:
+            from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+            self._splitter_obj = RecursiveCharacterTextSplitter(
+                chunk_size=CHUNK_SIZE,
+                chunk_overlap=CHUNK_OVERLAP,
+                separators=["\n## ", "\n### ", "\n\n", "\n", "。", ".", " "],
+                length_function=_token_length,
+            )
+        return self._splitter_obj
+
+    @_splitter.setter
+    def _splitter(self, value):
+        self._splitter_obj = value
 
     def _get_embedder(self):
-        """获取 SentenceTransformer"""
+        """获取嵌入器；EMBEDDING_BACKEND=http 时走远程服务，进程内不加载 torch。"""
         if self._embedder is None:
-            from src.config import DEVICE, EMBEDDING_MODEL
-            from src.ui.model_cache import get_embedding_model
+            if os.getenv("EMBEDDING_BACKEND", "local").strip().lower() == "http":
+                from src.retrieval.http_embedder import HttpEmbedder
 
-            self._embedder = get_embedding_model(EMBEDDING_MODEL, DEVICE)
+                self._embedder = HttpEmbedder()
+            else:
+                from src.config import DEVICE, EMBEDDING_MODEL
+                from src.ui.model_cache import get_embedding_model
+
+                self._embedder = get_embedding_model(EMBEDDING_MODEL, DEVICE)
         return self._embedder
 
     def is_already_indexed(self) -> bool:

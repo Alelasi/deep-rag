@@ -13,16 +13,17 @@ import logging
 
 import jieba
 
+from src.retrieval import term_protection
 from src.retrieval.fusion import reciprocal_rank_fusion
 from src.retrieval.qdrant_indexer import QdrantIndexer
 from src.state import Document
 
 log = logging.getLogger(__name__)
 
-# config 不可用时的字面量兜底，避免整个检索模块崩掉
-_FALLBACK_RRF_K = 60
-_FALLBACK_BM25_WEIGHT = 0.4
-_FALLBACK_VECTOR_WEIGHT = 0.6
+# config 不可用时的字面量兜底，避免整个检索模块崩掉（与 src/config.py 2026-12-27 实测默认对齐）
+_FALLBACK_RRF_K = 10
+_FALLBACK_BM25_WEIGHT = 0.5
+_FALLBACK_VECTOR_WEIGHT = 0.5
 
 
 def _cfg(name: str, fallback):
@@ -83,8 +84,11 @@ class QdrantHybridRetriever:
             vector_weight = _cfg("HYBRID_VECTOR_WEIGHT", _FALLBACK_VECTOR_WEIGHT)
         k = _cfg("RRF_K", _FALLBACK_RRF_K)
 
-        bm25_results = self._bm25_search(query, top_k=top_k * 2)
-        vector_results = self._vector_search(query, top_k=top_k * 2)
+        # 广度优先：两路各取 top_k*4 进入 RRF 融合，先把召回面拉开，
+        # 再在精确率阶段按专名命中/来源多样性筛选（内存开销为零）。
+        pool_k = min(max(top_k * 4, 64), 256)
+        bm25_results = self._bm25_search(query, top_k=pool_k)
+        vector_results = self._vector_search(query, top_k=pool_k)
 
         # 本次融合实际用上了哪几路 —— 一眼看出是否又退化成单路
         fusion_paths = []
@@ -120,6 +124,28 @@ class QdrantHybridRetriever:
             for doc in bm25_results
             if doc.get("doc_id") is not None and "_bm25_score" in doc
         }
+
+        # 专名保护：查询与正文同时完整命中 ReAct/Self-RAG/fact_check/RRF 时加权，
+        # 并把正文完整命中的候选前置；其余候选保留以维持广度。
+        if term_protection.enabled():
+            fused = sorted(
+                [
+                    (
+                        did,
+                        term_protection.boost_score(
+                            query, (all_docs.get(did) or {}).get("content"), sc
+                        ),
+                        matched,
+                    )
+                    for did, sc, matched in fused
+                ],
+                key=lambda x: -x[1],
+            )
+            fused = term_protection.strict_priority(
+                query,
+                fused,
+                lambda did: (all_docs.get(did) or {}).get("content", ""),
+            )
 
         results = []
         for did, rrf_score, matched in fused[: top_k * 3]:  # 多取再滤脏源
@@ -159,7 +185,19 @@ class QdrantHybridRetriever:
                 results, max_per_source=2, bib_penalty=0.08
             )
             # query 从调用方传入：在 retrieve() 内可用
-            results = prefer_exact_type_stack(query, results)[:top_k]
+            results = prefer_exact_type_stack(query, results)
+            if term_protection.strict_enabled():
+                # 来源多样化后再保一次专名优先，避免专名文档被 max_per_source 挤掉
+                ranked = [
+                    (d.doc_id, float(d.metadata.get("rrf_score") or 0), ())
+                    for d in results
+                ]
+                by_id = {d.doc_id: d for d in results}
+                ranked = term_protection.strict_priority(
+                    query, ranked, lambda did: by_id[did].content
+                )
+                results = [by_id[did] for did, _, _ in ranked]
+            results = results[:top_k]
         except Exception:
             results = results[:top_k]
         return results

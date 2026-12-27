@@ -19,7 +19,7 @@ import logging
 # 仅用标准库 logging，不引入项目内 logging_config，保持"零项目内依赖"约束
 _log = logging.getLogger(__name__)
 
-DEFAULT_RRF_K = 60
+DEFAULT_RRF_K = 10
 
 
 def reciprocal_rank_fusion(

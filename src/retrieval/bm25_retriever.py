@@ -62,6 +62,10 @@ class BM25Retriever:
         if documents:
             self.update(documents)
 
+    def __len__(self) -> int:
+        """返回索引文档数，使空 BM25Retriever([]) 在布尔判断下为 False。"""
+        return len(self.documents)
+
     # ------------------------------------------------------------------ #
     #  内部工具方法
     # ------------------------------------------------------------------ #

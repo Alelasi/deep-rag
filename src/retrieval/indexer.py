@@ -17,7 +17,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+# langchain_text_splitters 会在导入期拉起 transformers → torch（+1.2GB 私有内存）；
+# 仅索引写入需要分块，改为属性惰性加载，查询/1GB 服务器路径零 torch。
 
 try:
     from src.logging_config import get_logger
@@ -109,12 +110,24 @@ class Indexer:
         self._bm25 = None
         self._bm25_docs = []  # BM25对应的原始文档列表
         self._sub_collections = None  # v2.6: 子集合缓存
-        self._splitter = RecursiveCharacterTextSplitter(
-            chunk_size=CHUNK_SIZE,
-            chunk_overlap=CHUNK_OVERLAP,
-            separators=["\n## ", "\n### ", "\n\n", "\n", "。", ".", " "],
-            length_function=_token_length,  # v2.9.1: token级分块
-        )
+        self._splitter_obj = None
+
+    @property
+    def _splitter(self):
+        if self._splitter_obj is None:
+            from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+            self._splitter_obj = RecursiveCharacterTextSplitter(
+                chunk_size=CHUNK_SIZE,
+                chunk_overlap=CHUNK_OVERLAP,
+                separators=["\n## ", "\n### ", "\n\n", "\n", "。", ".", " "],
+                length_function=_token_length,
+            )
+        return self._splitter_obj
+
+    @_splitter.setter
+    def _splitter(self, value):
+        self._splitter_obj = value
 
     def _get_embedder(self):
         """获取 SentenceTransformer（通过全局model_cache缓存）"""

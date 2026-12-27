@@ -28,13 +28,16 @@ DEEP_RAG_HOME: Path = Path(_DEEP_RAG_HOME_ENV) if _DEEP_RAG_HOME_ENV else PROJEC
 
 DATA_DIR = PROJECT_ROOT / "data"
 
-# GPU 自动检测
-try:
-    import torch
+# GPU 自动检测（远程嵌入后端下跳过 torch，保证 1GB 服务器不加载 1.2GB 私有内存）
+if os.getenv("EMBEDDING_BACKEND", "local").strip().lower() == "http":
+    DEVICE = "remote"
+else:
+    try:
+        import torch
 
-    DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-except ImportError:
-    DEVICE = "cpu"
+        DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+    except ImportError:
+        DEVICE = "cpu"
 
 
 def gpu_policy() -> str:
@@ -51,6 +54,11 @@ def assert_gpu_ready(label: str = "service") -> str:
     import logging
 
     log = logging.getLogger(__name__)
+    # 远程嵌入后端：服务器进程不加载 torch / sentence_transformers，
+    # 省下 1.2–2.0GB 私有内存（由嵌入服务承担 GPU 计算）。
+    if os.getenv("EMBEDDING_BACKEND", "local").strip().lower() == "http":
+        log.info("[startup:%s] EMBEDDING_BACKEND=http，跳过本地 torch 加载", label)
+        return "remote"
     try:
         import torch as _torch
     except ImportError:
@@ -986,20 +994,23 @@ def _env_bool(name: str, default: bool = False) -> bool:
 
 
 # --- 混合检索 / RRF 融合 ---
-# 原硬编码 src/retrieval/qdrant_hybrid.py:31 `k = 60`（RRF 排名平滑常数）
-RRF_K = _env_int("RRF_K", 60)
-# 原硬编码 src/retrieval/qdrant_hybrid.py:25 retrieve() 默认参数 bm25_weight=0.4
-HYBRID_BM25_WEIGHT = _env_float("HYBRID_BM25_WEIGHT", 0.4)
-# 原硬编码 src/retrieval/qdrant_hybrid.py:25 retrieve() 默认参数 vector_weight=0.6
-HYBRID_VECTOR_WEIGHT = _env_float("HYBRID_VECTOR_WEIGHT", 0.6)
+# 2026-12-27 本仓 multidisc_kb（474,394 点）离线消融实测：
+# k=10 且等权 0.5/0.5 在 multidim(N=193) 与 golden_60(N=60) 上均优于旧默认 k=60 / 0.4:0.6。
+RRF_K = _env_int("RRF_K", 10)
+HYBRID_BM25_WEIGHT = _env_float("HYBRID_BM25_WEIGHT", 0.5)
+HYBRID_VECTOR_WEIGHT = _env_float("HYBRID_VECTOR_WEIGHT", 0.5)
 
 # --- 检索召回数量 ---
 # 原硬编码 src/pipeline/build.py:215/224 `hybrid.search(query, top_k=15)`
 RETRIEVE_TOP_K = _env_int("RETRIEVE_TOP_K", 15)
 # 原硬编码 src/pipeline/build.py:216 `hybrid.search(hyde, top_k=10)`（HyDE 假设答案检索）
 HYDE_TOP_K = _env_int("HYDE_TOP_K", 10)
-# 原硬编码 src/pipeline/build.py:251 `docs[:8]`（送入 reranker 的候选数）
-RERANK_INPUT_K = _env_int("RERANK_INPUT_K", 8)
+# 送入 reranker 的候选数：API 重排模式默认 32 吃足召回池（实测 Hit@8->50 +16pp），
+# 本地 CPU 模式保留 8 防拖慢延迟；显式设置 RERANK_INPUT_K 环境变量始终优先。
+RERANK_INPUT_K = _env_int(
+    "RERANK_INPUT_K",
+    32 if os.getenv("SILICONFLOW_API_KEY", "").strip() else 8,
+)
 # 原硬编码 src/pipeline/build.py:251 `top_k=5`（精排后保留数）
 RERANK_TOP_K = _env_int("RERANK_TOP_K", 5)
 

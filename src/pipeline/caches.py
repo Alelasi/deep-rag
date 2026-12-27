@@ -140,29 +140,11 @@ def _peek_cached_bm25(collection_name: str):
     （行为与修复前完全一致），不在此处重建（重建需全库文档，代价高）。
     """
     try:
-        import time as _time
-
         from src.retrieval import cache as _cache
 
-        with _cache._cache_lock:
-            entry = _cache._bm25_cache.get(collection_name)
-        if entry:
-            bm25, ts = entry
-            if _time.time() - ts < _cache._CACHE_TTL:
-                return bm25
-
-        cache_path = _cache._bm25_cache_path(collection_name)
-        data = _cache._load_disk_pickle(cache_path)
-        if isinstance(data, dict):
-            if (
-                _time.time() - data["timestamp"]
-                < _cache._CACHE_TTL * _cache._DISK_TTL_MULTIPLIER
-            ):
-                # 写回内存：11 万块的 BM25 缓存约 230MB，每次请求都从磁盘反序列化
-                # 会让搜索白白多花十几秒
-                with _cache._cache_lock:
-                    _cache._bm25_cache[collection_name] = (data["bm25"], _time.time())
-                return data["bm25"]
+        # FTS5 为磁盘索引，打开开销 <10ms 且常驻 <50MB；旧 pickle 路径由
+        # get_cached_bm25 内的 DEEP_RAG_ALLOW_LEGACY_BM25 开关统一管控。
+        return _cache.get_cached_bm25(collection_name, lambda: None)
     except Exception as e:  # noqa: BLE001 — 纯优化路径，失败即回落纯向量
         log.debug("[Enhanced Retriever] BM25 缓存探测失败: %s", e)
     return None

@@ -250,7 +250,9 @@ def test_qi_index_directory_ex_skip_and_force_and_write_protect(monkeypatch, tmp
     # 2) skip 模式：空集合首次写入（含非受保护集合）
     ret_empty = _FakeRetriever(collection_name="test_kb", ready=False)
     qi, idx_empty = _make_fake_indexer(monkeypatch, ret_empty)
-    stats_first = idx_empty.index_directory_ex(str(tmp_path), mode="skip", max_workers=1)
+    stats_first = idx_empty.index_directory_ex(
+        str(tmp_path), mode="skip", max_workers=1
+    )
     assert stats_first.added >= 1
     assert idx_empty.get_bm25()[0] is not None
     assert idx_empty.get_collection() is ret_empty
@@ -302,7 +304,9 @@ def test_qi_incremental_prune_retry_and_index_texts(monkeypatch, tmp_path):
     f_changed = tmp_path / "changed.txt"
     f_new = tmp_path / "new.txt"
     f_same.write_text("保持不变的文件内容，用于测试指纹跳过逻辑。", encoding="utf-8")
-    f_changed.write_text("修改后的文件内容，用于测试增量更新与孤儿块清理。", encoding="utf-8")
+    f_changed.write_text(
+        "修改后的文件内容，用于测试增量更新与孤儿块清理。", encoding="utf-8"
+    )
     f_new.write_text("新增的文件内容，用于测试增量新增写入分支。", encoding="utf-8")
 
     same_hash, _ = file_fingerprint(f_same)
@@ -367,9 +371,33 @@ def test_qi_incremental_prune_retry_and_index_texts(monkeypatch, tmp_path):
     f_new_hash, _ = file_fingerprint(f_new)
     client_unchanged = _FakeQdrantClient(
         points=[
-            _FakePoint(1, {"source": "same.txt", "doc_id": "a", "chunk_index": 0, "content_hash": same_hash}),
-            _FakePoint(2, {"source": "changed.txt", "doc_id": "b", "chunk_index": 0, "content_hash": f_changed_hash}),
-            _FakePoint(3, {"source": "new.txt", "doc_id": "c", "chunk_index": 0, "content_hash": f_new_hash}),
+            _FakePoint(
+                1,
+                {
+                    "source": "same.txt",
+                    "doc_id": "a",
+                    "chunk_index": 0,
+                    "content_hash": same_hash,
+                },
+            ),
+            _FakePoint(
+                2,
+                {
+                    "source": "changed.txt",
+                    "doc_id": "b",
+                    "chunk_index": 0,
+                    "content_hash": f_changed_hash,
+                },
+            ),
+            _FakePoint(
+                3,
+                {
+                    "source": "new.txt",
+                    "doc_id": "c",
+                    "chunk_index": 0,
+                    "content_hash": f_new_hash,
+                },
+            ),
         ]
     )
     ret_u = _FakeRetriever(collection_name="test_inc_u", client=client_unchanged)
@@ -432,7 +460,8 @@ def test_qi_parse_fallback_and_cache(monkeypatch, tmp_path):
     assert chunks == [] and ok is False
     assert idx._read_file_chunks(f, tmp_path) == []
 
-    # _get_embedder 懒加载分支
+    # _get_embedder 懒加载分支（强制走 local，隔离本机 .env 的 http 后端）
+    monkeypatch.setenv("EMBEDDING_BACKEND", "local")
     fake_mc = types.SimpleNamespace(get_embedding_model=lambda m, d: ("loaded", m, d))
     monkeypatch.setitem(sys.modules, "src.ui.model_cache", fake_mc)
     idx._embedder = None
@@ -517,7 +546,8 @@ def test_config_temperature_retrieval_mode_and_gpu(monkeypatch):
     monkeypatch.setattr(cfg, "RETRIEVAL_MODE", None)
     assert cfg.get_retrieval_mode() == "enhanced"
 
-    # gpu_policy & assert_gpu_ready（纯 mock torch）
+    # gpu_policy & assert_gpu_ready（纯 mock torch，隔离本机 .env 的 http 后端）
+    monkeypatch.setenv("EMBEDDING_BACKEND", "local")
     fake_torch_cpu = types.SimpleNamespace(
         cuda=types.SimpleNamespace(
             is_available=lambda: False, get_device_name=lambda i: "none"
@@ -539,8 +569,8 @@ def test_config_temperature_retrieval_mode_and_gpu(monkeypatch):
 
 
 def test_config_resolve_backend_and_pool_chain(monkeypatch):
-    from src import config as cfg
     import src.llm.key_pool as kp
+    from src import config as cfg
 
     # 非 auto 原样返回
     assert cfg._resolve_backend("zhipu") == "zhipu"
@@ -583,9 +613,13 @@ def test_config_resolve_backend_and_pool_chain(monkeypatch):
     assert cfg._resolve_backend("auto") == "openai"
 
     # key pool: 未知 provider -> "pool"；已知 provider -> 返回对应名
-    pool_entry_custom = kp.KeyPoolEntry("custom_gw", "http://x", "key123456", "m1", "s1")
+    pool_entry_custom = kp.KeyPoolEntry(
+        "custom_gw", "http://x", "key123456", "m1", "s1"
+    )
     pool_entry_amd = kp.KeyPoolEntry("amd", "http://amd", "keyabcdef", "qwen4", "s2")
-    monkeypatch.setattr(kp, "get_env_key_pool", lambda provider=None: [pool_entry_custom])
+    monkeypatch.setattr(
+        kp, "get_env_key_pool", lambda provider=None: [pool_entry_custom]
+    )
     assert cfg._resolve_backend("auto") == "pool"
     monkeypatch.setattr(kp, "get_env_key_pool", lambda provider=None: [pool_entry_amd])
     assert cfg._resolve_backend("auto") == "amd"
@@ -615,7 +649,9 @@ def test_config_resolve_backend_and_pool_chain(monkeypatch):
         )
         or f"llm:{backend}:{model}",
     )
-    chain = cfg._build_pool_chain(0.2, primary_provider="amd", primary_model="override-m")
+    chain = cfg._build_pool_chain(
+        0.2, primary_provider="amd", primary_model="override-m"
+    )
     assert [label for label, _ in chain] == [
         "slot_amd_ok|override-m",
         "slot_or|or-m",
@@ -625,9 +661,9 @@ def test_config_resolve_backend_and_pool_chain(monkeypatch):
 
 
 def test_config_builders_runtime_and_fallback(monkeypatch, tmp_path):
-    from src import config as cfg
     import src.llm.key_pool as kp
     import src.llm.rate_limiter as rl
+    from src import config as cfg
 
     # 替换 ChatOpenAI 和 get_cached_llm
     created_kwargs: list[dict] = []
@@ -896,7 +932,9 @@ def test_run_stream_query_branches_and_no_docs_fallback(monkeypatch):
             "search_queries": [q],
         },
     )
-    fake_enh = SimpleNamespace(retrieve=lambda q, top_k=8, mode="enhanced": {"results": []})
+    fake_enh = SimpleNamespace(
+        retrieve=lambda q, top_k=8, mode="enhanced": {"results": []}
+    )
     monkeypatch.setattr(run_mod, "get_enhanced_retriever", lambda col: fake_enh)
     monkeypatch.setattr(grader_mod, "grade_documents_offline", lambda q, docs: [])
     monkeypatch.setattr(grader_mod, "check_confidence", lambda g: False)
@@ -910,7 +948,15 @@ def test_run_stream_query_branches_and_no_docs_fallback(monkeypatch):
         "generate_answer_offline",
         lambda q, docs: {"answer": "离线兜底答案"},
     )
-    monkeypatch.setattr(fc_mod, "check_facts_offline", lambda a, d: {"passed": True, "hallucination_score": 0.0, "unsupported_claims": []})
+    monkeypatch.setattr(
+        fc_mod,
+        "check_facts_offline",
+        lambda a, d: {
+            "passed": True,
+            "hallucination_score": 0.0,
+            "unsupported_claims": [],
+        },
+    )
     monkeypatch.setattr(conf_mod, "resolve_conflicts_offline", lambda q, d: [])
     monkeypatch.setattr(cite_mod, "extract_citations", lambda a, d, mode="hybrid": [])
 
@@ -1011,7 +1057,17 @@ def test_run_batch_and_precision_query(monkeypatch):
     # precision_query 完整 mock 分支（含 Qdrant 路径 + _precision_re_search）
     fake_client = SimpleNamespace(
         scroll=lambda **kw: (
-            [SimpleNamespace(id=1, payload={"doc_id": "d1", "content": "RAG 文档", "source": "a.md", "page": 1})],
+            [
+                SimpleNamespace(
+                    id=1,
+                    payload={
+                        "doc_id": "d1",
+                        "content": "RAG 文档",
+                        "source": "a.md",
+                        "page": 1,
+                    },
+                )
+            ],
             None,
         )
     )
@@ -1027,7 +1083,7 @@ def test_run_batch_and_precision_query(monkeypatch):
     monkeypatch.setattr(
         run_mod,
         "QdrantHybridRetriever",
-        lambda indexer: SimpleNamespace(
+        lambda indexer, **kw: SimpleNamespace(
             search=lambda q, top_k=15: [
                 {"doc_id": "d1", "content": "RAG 文档", "source": "a.md", "page": 1}
             ]
@@ -1036,7 +1092,11 @@ def test_run_batch_and_precision_query(monkeypatch):
     monkeypatch.setattr(
         qa_mod,
         "analyze_query_offline",
-        lambda q: {"rewritten_query": q, "question_type": "factual", "search_queries": []},
+        lambda q: {
+            "rewritten_query": q,
+            "question_type": "factual",
+            "search_queries": [],
+        },
     )
     monkeypatch.setattr(
         grader_mod,
@@ -1061,7 +1121,11 @@ def test_run_batch_and_precision_query(monkeypatch):
     monkeypatch.setattr(
         fc_mod,
         "check_facts_offline",
-        lambda a, d: {"passed": True, "hallucination_score": 0.1, "unsupported_claims": []},
+        lambda a, d: {
+            "passed": True,
+            "hallucination_score": 0.1,
+            "unsupported_claims": [],
+        },
     )
     monkeypatch.setattr(conf_mod, "resolve_conflicts_offline", lambda q, d: [])
     monkeypatch.setattr(wf_mod, "web_search_fallback", lambda q: [])
@@ -1089,17 +1153,18 @@ def test_react_summarize_parse_and_route():
 
     # _summarize_docs
     assert react._summarize_docs([]) == "（暂无文档）"
-    docs = [
-        {"content": "内容" * 80, "source": f"s{i}.md"} for i in range(6)
-    ] + [SimpleNamespace(content="对象文档", source="obj.md")]
+    docs = [{"content": "内容" * 80, "source": f"s{i}.md"} for i in range(6)] + [
+        SimpleNamespace(content="对象文档", source="obj.md")
+    ]
     summary = react._summarize_docs(docs, max_chars=200)
     assert len(summary) <= 200
     assert "[1] (s0.md)" in summary and "[6]" not in summary
 
     # _parse_json_response: 裸 JSON / Markdown 围栏 JSON / 坏 JSON 回退
-    assert react._parse_json_response('{"action": "kb_stats", "reason": "ok"}')[
-        "action"
-    ] == "kb_stats"
+    assert (
+        react._parse_json_response('{"action": "kb_stats", "reason": "ok"}')["action"]
+        == "kb_stats"
+    )
     fenced = '思考中...\n```json\n{"action": "web_search", "reason": "need", "query": "q"}\n```'
     parsed = react._parse_json_response(fenced)
     assert parsed["action"] == "web_search" and parsed["query"] == "q"
@@ -1223,7 +1288,9 @@ def test_react_node_agent_decision_paths(monkeypatch):
             "retrieval_round": 2,
         }
     )
-    assert r6["next_action"] == "generate" and r6["agent_reason"] == "llm_fail_after_web"
+    assert (
+        r6["next_action"] == "generate" and r6["agent_reason"] == "llm_fail_after_web"
+    )
 
 
 def test_react_tool_nodes_generate_and_graph(monkeypatch):
@@ -1236,7 +1303,17 @@ def test_react_tool_nodes_generate_and_graph(monkeypatch):
     # vector_search Qdrant 正常路径
     fake_client = SimpleNamespace(
         scroll=lambda **kw: (
-            [SimpleNamespace(id=1, payload={"doc_id": "d1", "content": "text", "source": "s", "page": 1})],
+            [
+                SimpleNamespace(
+                    id=1,
+                    payload={
+                        "doc_id": "d1",
+                        "content": "text",
+                        "source": "s",
+                        "page": 1,
+                    },
+                )
+            ],
             None,
         )
     )
@@ -1258,9 +1335,18 @@ def test_react_tool_nodes_generate_and_graph(monkeypatch):
         ),
     )
     monkeypatch.setattr(cfg, "ENABLE_RERANKER", False)
-    base_state = {"question": "Q", "collection_name": "c", "retrieved_docs": [], "used_tools": [], "history": []}
+    base_state = {
+        "question": "Q",
+        "collection_name": "c",
+        "retrieved_docs": [],
+        "used_tools": [],
+        "history": [],
+    }
     out_vec = react.node_react_vector_search(base_state)
-    assert out_vec["used_tools"] == ["vector_search"] and len(out_vec["retrieved_docs"]) == 1
+    assert (
+        out_vec["used_tools"] == ["vector_search"]
+        and len(out_vec["retrieved_docs"]) == 1
+    )
 
     # vector_search 异常回落到基础 retrieve
     monkeypatch.setattr(
@@ -1301,7 +1387,10 @@ def test_react_tool_nodes_generate_and_graph(monkeypatch):
     assert react.node_react_graph_search(base_state)["used_tools"] == ["graph_search"]
     assert react.node_react_web_search(base_state)["used_tools"] == ["web_search"]
     out_stats = react.node_react_kb_stats(base_state)
-    assert out_stats["used_tools"] == ["kb_stats"] and len(out_stats["retrieved_docs"]) == 2
+    assert (
+        out_stats["used_tools"] == ["kb_stats"]
+        and len(out_stats["retrieved_docs"]) == 2
+    )
 
     # node_react_generate: 0 docs 自动 web 兜底 + 最终仍空标记 hallucination_score=1.0
     monkeypatch.setattr(
@@ -1430,7 +1519,10 @@ def test_tracer_json_logs_trace_node_and_llm_call(_reset_langfuse_cache, caplog)
     with caplog.at_level(logging.INFO, logger="src.observability.tracer"):
         assert _ok(3) == 6
     events = [json.loads(r.message) for r in caplog.records]
-    assert any(e["event"] == "trace" and e["node"] == "custom_step" and e["status"] == "OK" for e in events)
+    assert any(
+        e["event"] == "trace" and e["node"] == "custom_step" and e["status"] == "OK"
+        for e in events
+    )
 
     # @trace_node 异常透传并输出 trace_error JSON
     caplog.clear()
@@ -1443,8 +1535,14 @@ def test_tracer_json_logs_trace_node_and_llm_call(_reset_langfuse_cache, caplog)
         with pytest.raises(ValueError, match="node crashed"):
             _boom()
     err_events = [json.loads(r.message) for r in caplog.records]
-    assert any(e["event"] == "trace" and e["node"] == "_boom" and e["status"] == "ERROR" for e in err_events)
-    assert any(e["event"] == "trace_error" and e["error_type"] == "ValueError" for e in err_events)
+    assert any(
+        e["event"] == "trace" and e["node"] == "_boom" and e["status"] == "ERROR"
+        for e in err_events
+    )
+    assert any(
+        e["event"] == "trace_error" and e["error_type"] == "ValueError"
+        for e in err_events
+    )
 
     # enabled=False 跳过日志
     caplog.clear()
@@ -1473,7 +1571,9 @@ def test_tracer_json_logs_trace_node_and_llm_call(_reset_langfuse_cache, caplog)
     assert resp.response_metadata["token_usage"]["total_tokens"] == 15
     llm_events = [json.loads(r.message) for r in caplog.records]
     assert any(
-        e["event"] == "llm_call" and e["model"] == "mock-model" and e["tokens"]["total_tokens"] == 15
+        e["event"] == "llm_call"
+        and e["model"] == "mock-model"
+        and e["tokens"]["total_tokens"] == 15
         for e in llm_events
     )
 

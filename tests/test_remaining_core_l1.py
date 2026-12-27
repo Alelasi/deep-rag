@@ -474,6 +474,9 @@ class TestToolsRouterAndCache:
         assert len(tc) == 2
 
         # 磁盘 + 内存 doc/bm25 缓存命中与失效
+        monkeypatch.setattr(cache, "_DOC_CACHE_INMEM", True)
+        monkeypatch.setattr(cache, "_FTS5_ENABLED", False)
+        monkeypatch.setattr(cache, "_ALLOW_LEGACY_BM25", True)
         calls = {"doc": 0, "bm25": 0}
 
         def fetch():
