@@ -30,7 +30,6 @@ import json
 import logging
 import argparse
 from pathlib import Path
-from typing import Optional, Dict, Any
 
 # 添加项目根目录到path
 PROJECT_ROOT = Path(__file__).parent.parent

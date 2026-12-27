@@ -13,7 +13,6 @@
      历史分数就不该再拿来对比。要做版本对比，请保留每次生成的 JSON。）
 """
 import json
-import random
 from pathlib import Path
 import pandas as pd
 

@@ -2588,7 +2588,7 @@ setSaveState('就绪（改动会自动存本机）');
   function runTour() {
     const factory = window.driver && window.driver.js && window.driver.js.driver;
     if (typeof factory !== 'function') {
-      toast('导览脚本未加载，可直接按顶部 1-2-3 提示操作');
+      showToast('导览脚本未加载，可直接按顶部 1-2-3 提示操作', true);
       return;
     }
     const tour = factory({

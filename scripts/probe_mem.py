@@ -37,7 +37,7 @@ def show(label):
 
 
 show("baseline")
-import torch
+import torch  # noqa: F401 - intentional memory baseline probe
 
 show("after torch")
 from sentence_transformers import SentenceTransformer

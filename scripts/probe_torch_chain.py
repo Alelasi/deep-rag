@@ -21,6 +21,6 @@ def _hook(name, *a, **kw):
 
 
 builtins.__import__ = _hook
-import api  # noqa: E402
+import api  # noqa: E402, F401 - intentional import-chain probe
 
 print("=== IMPORT DONE ===", flush=True)

@@ -23,7 +23,7 @@ sys.path.insert(0, PROJECT_ROOT)
 # 真正的实现在 src/pipeline/ 与 src/rag/ 下。转发层只保证公开符号集合不变，
 # 所以本脚本无需随重构改动。
 from src.evaluation.ragas_evaluator import RAGASEvaluator
-from src.graph import query, get_indexer
+from src.graph import query
 from src.retrieval.indexer import Indexer
 import json
 from datetime import datetime
