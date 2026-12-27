@@ -15,16 +15,16 @@ document.addEventListener('DOMContentLoaded', () => {
     .attr('height', height);
 
   const palette = {
-    accent: '#1d4e5f',
-    accentSoft: '#eaf1f3',
-    ok: '#235c45',
+    accent: '#1a4d5c',
+    accentSoft: '#e9f1f3',
+    ok: '#215a42',
     okSoft: '#edf3f0',
-    ink: '#161b21',
-    secondary: '#4a5460',
+    ink: '#141920',
+    secondary: '#48525e',
     muted: '#b5bdc7',
     surface: '#ffffff',
-    surfaceSubtle: '#f4f5f6',
-    border: '#c2c8d0',
+    surfaceSubtle: '#f3f4f6',
+    border: '#c3c9d1',
   };
 
   const nodes = [
