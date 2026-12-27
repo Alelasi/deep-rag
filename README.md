@@ -100,7 +100,7 @@
 
 ##  项目规模与指标
 
-### 代码规模（2026-12-10 磁盘快照）
+### 代码规模（2026-12-27 磁盘快照）
 
 ```python
 # 在仓库根目录执行；包含未跟踪文件与 __init__.py，不代表提交态
@@ -119,8 +119,8 @@ print("test functions (AST):", sum(
 ))
 ```
 
-- **源码快照**：`src/` **102 个 Python 文件 / 24,968 物理行**（2026-12-13 19:26 工程闭环完善后核查；含 17 个 `__init__.py`，不含 `__init__.py` 为 85 个文件；已将无生产可达性与空转死代码迁至全局待删确认备份）。说明文字与代码后续修改会改变行数，引用前重跑。
-- **测试函数**：`tests/` **41 个测试文件 / 404 个 AST 测试函数**（新增 `tests/test_citation_extractor.py` 覆盖引用字符定位、Web 证据校验、RRF 融合、增量写前删后回滚、自定义库路由保护与流式空输出降级兜底；同步清理仅服务于被裁死模块的 6 份孤立测试文件）。
+- **源码快照**：`src/` **109 个 Python 文件 / 30,501 物理行**（2026-12-27 19:26 核查；含 17 个 `__init__.py`，不含 `__init__.py` 为 92 个文件 / 30,140 行）。说明文字与代码后续修改会改变行数，引用前重跑。
+- **测试函数**：`tests/` **61 个测试文件 / 673 个 AST 测试函数**（`pytest -m L1` 离线单测实测 **612 passed, 2 skipped**）。
 - **用例与函数分开计数**：pytest 参数化会展开用例，执行数还受标记筛选与跳过影响。历史 443 是 grep 宽口径命中数，不能与 AST 函数数直接相减；全仓总行数本轮未统计，不沿用旧总数。
 
 >  **旧统计已废弃**：原文写「核心业务 7,600+ 行 / 完整项目 17,800+ 行 /
@@ -518,7 +518,7 @@ app = graph.compile(checkpointer=InMemorySaver())
 
 ```
 deep-rag/
-├── src/                          # 源码（2026-12-13 磁盘快照：102 个 .py / 24,968 物理行）
+├── src/                          # 源码（2026-12-27 磁盘快照：109 个 .py / 30,501 物理行）
 │   ├── retrieval/                # 检索模块（31 个文件，递归）
 │   │   ├── agentic_tools.py      # 4 种检索工具
 │   │   ├── agent_router.py       # 动态路由器
@@ -546,7 +546,7 @@ deep-rag/
 
 > `src/security/` 含 `api_auth` / `rate_limiter` / `input_guard` / `audit` 四模块，**且已接在主链路上**（`app.py` / `scripts/api.py` / `src/tools/mcp_server.py` 均有 import）。
 >
->  `src/reliability/degrade.py` 的 `CircuitBreaker` / `DegradePolicy` **目前无人 import**，模块存在但未接线。真正生效的熔断逻辑在 `src/llm/model_router.py`，且受 `ENABLE_MODEL_ROUTING` 门控（**默认 false**）。详见 `docs/审计真相表_P0.md` 的 2026-09-23 复核段。
+>  原 `src/reliability/degrade.py` 已于 `d186446` 移出 `src/` 归档。真正生效的熔断逻辑在 `src/llm/model_router.py`，且受 `ENABLE_MODEL_ROUTING` 门控（**默认 false**）。详见 `docs/审计真相表_P0.md`。
 >
 > GPU 加速和分层存储为实验性功能，非默认集成。
 
@@ -556,8 +556,8 @@ deep-rag/
 
 ### 在线 Demo
 
-- **展示网站**: [https://alelasi.github.io/deep-rag/](https://alelasi.github.io/deep-rag/)
-- **在线 Demo**: **部署配置就绪、尚未上线**（`railway.json` ＋ `Dockerfile.streamlit` 已备；展示站上该按钮当前为占位）
+- **展示网站**: [https://alelasi.github.io/deep-rag/](https://alelasi.github.io/deep-rag/)（免登录直开，`HTTP 200`）
+- **在线 API / 问答台**: [https://deep-rag-api.onrender.com/health](https://deep-rag-api.onrender.com/health)（Render Free 实例，`/health` 实测 `HTTP 200`；默认 `multidisc_lite_m3` 量化精简库，冷启可能有延迟）
 - **源码仓库**: [https://github.com/Alelasi/deep-rag](https://github.com/Alelasi/deep-rag)
 
 ### 安装依赖
@@ -701,7 +701,7 @@ pytest tests/ --cov=src --cov-report=html
 
 ### 工程化亮点
 
-- **测试结构**：2026-12-13 工程闭环完善后 AST 核查为 **41 个文件 / 404 个测试函数**（L1 离线单测实测 **327 passed / 7 skipped / 0 failed / 148 deselected**；同日拉起本地 `bin/qdrant.exe` (6335) 与 `.env` 真机密钥补测 L2/L3：Cerebras 冒烟 2/2、Qdrant 服务集成 3/3、Qdrant 稳定性 7/7、Qdrant 离线向量 E2E 1/1、基础 E2E 2/2、Agentic 集成 3/3、全链路 Agent 20/20、前端能力链路 11/11、ReAct 19/19、路由器 13/13、工具箱 13/13、Qdrant Retriever 8/8、实时路由 3/3、v2.2 门控 4/6 均通过，并完成 FastAPI `/query/stream` 与 Streamlit 首页实机冒烟）。
+- **测试结构**：`2026-12-27` 核查为 **61 个测试文件 / 673 个 AST 测试函数**（`pytest -m L1` 离线单测实测 **612 passed, 2 skipped**；安全与守卫 3 套件 **90/90**）。早期 `2026-12-13` L2/L3 补测记录留档于 `docs/审计真相表_P0.md`。
 -  **全量通过/失败数待重测**：既有记录「427 通过 / 17 失败 / 36 跳过 / 1 错误」
   测于 **2026-09-21**，此后 **2026-09-24 修正了 24 个用例的判据**
   （此前它们「无断言 + return 值」，pytest 丢弃返回值：怎么跑都报通过）。
@@ -761,4 +761,4 @@ MIT License - 详见 [LICENSE](LICENSE)
 
 ---
 
-**最后更新**：2026-12-13（实验裁剪、核心链路证据与增量写入闭环完善、统计口径与离线测试实测更新；历史性能数字保留原测量日期）
+**最后更新**：2026-12-27（同步 GitHub About 描述、展示站多页重构、线上 Demo 实测状态、代码规模与 L1 离线测试快照；历史性能数字保留原测量日期）
