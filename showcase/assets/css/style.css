@@ -1483,8 +1483,8 @@ code {
 
 .route-viewport {
   position: relative;
-  overflow-x: auto;
-  overflow-y: hidden;
+  /* 桌面端不设 overflow-x/y，彻底消除 3D 悬停微倾时底部弹出滚动条 */
+  overflow: visible;
   border-radius: 10px;
   perspective: 1150px;
   padding: 2px;
@@ -2303,6 +2303,10 @@ code {
     grid-template-columns: repeat(7, minmax(128px, 1fr));
     overflow-x: auto;
     padding: 6px 4px 12px;
+  }
+  .route-viewport {
+    overflow-x: auto;
+    overflow-y: hidden;
   }
   .pipe-node-wrap {
     min-width: 128px;
