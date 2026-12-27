@@ -4,6 +4,9 @@
 :root {
   color-scheme: dark;
   --bg: #0d0f12;
+  --scroll-track: rgba(255, 255, 255, 0.03);
+  --scroll-thumb: rgba(255, 255, 255, 0.18);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.30);
   --bg-glow-1: rgba(76, 140, 148, 0.18);
   --bg-glow-2: rgba(120, 90, 160, 0.12);
   --surface: rgba(23, 26, 31, 0.72);
@@ -47,20 +50,27 @@ html[data-theme="light"] {
   --warn: #7a5c32;
   --bad: #864549;
   --shadow: 0 10px 30px rgba(18, 42, 62, 0.08);
+  --scroll-track: #f7f9fb;
+  --scroll-thumb: #cfd8e1;
+  --scroll-thumb-hover: #a7b6c4;
 }
 
-/* 细滑圆角滚动条：彻底消除浅色模式下 Windows 系统大黑条 */
+/* 浅白细滑圆角滚动条：显式覆写轨道与滑块，兼容 Chromium / Firefox，彻底消除 Windows 粗黑条 */
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+  scrollbar-color: var(--scroll-thumb) var(--scroll-track);
 }
-*::-webkit-scrollbar { width: 7px; height: 7px; }
-*::-webkit-scrollbar-track { background: transparent; }
-*::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track {
+  background: var(--scroll-track);
   border-radius: 999px;
 }
-*::-webkit-scrollbar-thumb:hover { background: var(--faint); }
+*::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 999px;
+  border: 2px solid var(--scroll-track);
+}
+*::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

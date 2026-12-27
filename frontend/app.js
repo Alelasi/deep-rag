@@ -74,6 +74,7 @@ function toast(msg, ms = 2200) {
 function setTheme(t) {
   state.theme = t;
   document.documentElement.setAttribute("data-theme", t);
+  document.documentElement.style.colorScheme = t;
   localStorage.setItem(LS.theme, t);
 }
 
