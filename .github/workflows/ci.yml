@@ -216,25 +216,20 @@ jobs:
     - name: Install security tools
       run: |
         python -m pip install --upgrade pip
-        # 安全扫描工具安装失败不再静默吞错
-        pip install bandit safety pip-audit
+        # 安全扫描工具安装失败不再静默吞错；移除已弃用的 safety check（exit 64）
+        pip install bandit pip-audit
 
     - name: Run Bandit security scan
       run: |
         bandit -r src/ scripts/api.py -ll -f json -o bandit-report.json
         bandit -r src/ scripts/api.py -ll
 
-    - name: Check for known vulnerabilities
+    - name: Audit production slim lockfile
       continue-on-error: true
       run: |
-        safety check --json
-        safety check
-
-    - name: Audit dependencies
-      continue-on-error: true
-      run: |
-        pip-audit --format json
-        pip-audit
+        # 审计生产 API 瘦身锁文件，避免误扫 bandit/pip-audit 裸工具环境
+        pip-audit -r requirements-api-slim.lock.txt --no-deps --disable-pip -f json -o pip-audit-slim.json
+        pip-audit -r requirements-api-slim.lock.txt --no-deps --disable-pip
 
     - name: Upload security reports
       uses: actions/upload-artifact@v7
@@ -243,6 +238,7 @@ jobs:
         name: security-reports
         path: |
           bandit-report.json
+          pip-audit-slim.json
 
   docker:
     runs-on: ubuntu-latest

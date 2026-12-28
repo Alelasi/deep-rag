@@ -314,7 +314,9 @@ def main() -> int:
     model.max_seq_length = int(spec["max_seq_len"])
 
     # 按文本长度排序编码可显著减少 padding，吞吐提升约 2-3 倍
-    order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
+    lengths = [len(t) for t in texts]
+    order = sorted(range(len(lengths)), key=lengths.__getitem__)
+    del lengths
     ordered_texts = [texts[i] for i in order]
     del texts  # 及时释放未排序文本引用，降低主进程峰值内存
 

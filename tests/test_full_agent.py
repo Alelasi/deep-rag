@@ -401,7 +401,7 @@ if __name__ == "__main__":
         ("T3.2 SQLite精确查询", test_tool_exact_match, True),
         ("T3.3 NetworkX图谱检索", test_tool_graph_search, True),
         ("T3.4 DuckDuckGo网络搜索", test_tool_web_search, False),
-        ("T3.5 工具箱4工具注册", test_toolbox_4_tools, True),
+        ("T3.5 工具箱5工具注册", test_toolbox_5_tools, True),
         ("T4.1 ReAct JSON解析", test_react_json_parse, True),
         ("T4.2 ReAct路由逻辑", test_react_route, True),
         ("T4.3 Agent决策(Mock)", test_react_agent_decision_mock, True),

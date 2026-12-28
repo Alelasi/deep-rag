@@ -134,13 +134,26 @@ jobs:
           QURL: ${{ secrets.QDRANT_CLOUD_URL }}
           QKEY: ${{ secrets.QDRANT_CLOUD_KEY }}
         run: |
-          if [ -z "$QURL" ]; then
+          QURL_CLEAN=$(printf '%s' "$QURL" | tr -d '\r\n' | sed -e 's/^[[:space:]"]*//' -e 's/[[:space:]"]*$//' -e 's:/*$::')
+          if [ -z "$QURL_CLEAN" ]; then
             echo "跳过：没有配置 secrets 里的 QDRANT_CLOUD_URL"
             exit 0
           fi
-          code=$(curl -s -o /dev/null -w "%{http_code}" -m 30 -H "api-key: $QKEY" "$QURL/collections" || echo "000")
-          echo "qdrant /collections -> HTTP $code"
-          case "$code" in
-            2*) ;;
-            *) echo "::warning::Qdrant Cloud 没响应，免费集群可能被挂起，去控制台点一下恢复" ;;
+          case "$QURL_CLEAN" in
+            http://*|https://*) ;;
+            *)
+              echo "::warning::QDRANT_CLOUD_URL Secret 缺少 http:// 或 https:// 前缀（未打印具体值以防泄漏），请到仓库 Secrets 修正格式"
+              exit 0
+              ;;
           esac
+          curl_rc=0
+          code=$(curl -s -o /dev/null -w "%{http_code}" -m 30 -H "api-key: $QKEY" "$QURL_CLEAN/collections") || curl_rc=$?
+          echo "qdrant /collections -> HTTP $code (curl_rc=$curl_rc)"
+          if [ "$curl_rc" -ne 0 ]; then
+            echo "::warning::Qdrant Cloud 连接异常（curl exit $curl_rc），请核对 Secrets 中的 QDRANT_CLOUD_URL 格式或集群运行状态"
+          else
+            case "$code" in
+              2*) ;;
+              *) echo "::warning::Qdrant Cloud 返回 HTTP $code，免费集群可能被挂起或 API Key 无效，去控制台核查" ;;
+            esac
+          fi
