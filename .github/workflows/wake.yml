@@ -16,7 +16,7 @@ permissions: {}
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 10
     env:
       APP_URL: ${{ vars.STREAMLIT_APP_URL }}
     steps:
@@ -26,14 +26,16 @@ jobs:
             echo "跳过：没有配置仓库 Variables 里的 STREAMLIT_APP_URL"
             exit 0
           fi
+          APP_BASE="${APP_URL%/}"
           # Streamlit Cloud 公开应用对首次无 Cookie 请求会先返回 303 到
           # share.streamlit.io/-/auth/app 完成匿名会话握手后再 303 回到应用 200。
-          # 必须带 -L 与 cookie jar (-c / -b) 才能真正打穿到应用后端，否则保活请求
-          # 停在网关第一跳，应用仍会在 12 小时后休眠。
+          # 必须带 -L 与 cookie jar (-c / -b) 才能真正打穿到应用后端。
+          # 若应用已进入休眠（status=12 IS_SHUTDOWN），首页 HTML 仍返回 200 SPA 壳，
+          # 须通过 /api/v2/app/status 判态并用响应头 x-csrf-token 调用公共 /api/v2/app/resume 唤醒。
           cj="/tmp/streamlit_cookies.txt"
           rm -f "$cj"
           body_root="/tmp/streamlit_root.html"
-          code_root=$(curl -sL -c "$cj" -b "$cj" -o "$body_root" -w "%{http_code}" -m 90 --retry 2 --retry-delay 15 "$APP_URL/" || echo "000")
+          code_root=$(curl -sL -c "$cj" -b "$cj" -o "$body_root" -w "%{http_code}" -m 90 --retry 2 --retry-delay 15 "$APP_BASE/" || echo "000")
           echo "/ (with cookie follow) -> HTTP $code_root"
           if [ "$code_root" != "200" ]; then
             echo "::error::/ 返回 HTTP $code_root（非 200），可能处于 Private 登录墙或服务异常"
@@ -43,24 +45,89 @@ jobs:
             echo "::error::页面包含休眠或登录拦截提示，应用未处于可用唤醒态"
             exit 1
           fi
-          # 1) 打 /healthz（网关级 JSON ok）
-          body_hz=$(curl -sL -c "$cj" -b "$cj" -m 45 --retry 2 --retry-delay 10 "$APP_URL/healthz" || true)
-          code_hz=$(curl -sL -c "$cj" -b "$cj" -o /dev/null -w "%{http_code}" -m 45 "$APP_URL/healthz" || echo "000")
+
+          # 1) 读取 /api/v2/app/status 与响应头 x-csrf-token
+          # AppStatusModel: 0=UNKNOWN 1=CREATING 2=CREATED 3=UPDATING 4=INSTALLING
+          #   5=RUNNING 6=RESTARTING 7=REBOOTING 10=USER_ERROR 11=PLATFORM_ERROR
+          #   12=IS_SHUTDOWN 13=INSTALLER_ERROR 14=USER_SCRIPT_ERROR 15=POTENTIAL_MINER_DETECTED
+          fetch_status() {
+            hdr_file="/tmp/st_status_hdr.txt"
+            json_file="/tmp/st_status.json"
+            rm -f "$hdr_file" "$json_file"
+            http_code=$(curl -sL -c "$cj" -b "$cj" -D "$hdr_file" -o "$json_file" -w "%{http_code}" -m 30 "$APP_BASE/api/v2/app/status" || echo "000")
+            if [ "$http_code" != "200" ]; then
+              echo "HTTP_$http_code"
+              return 0
+            fi
+            python3 -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); print(d.get("status","UNKNOWN"))' "$json_file"
+          }
+
+          st_code=$(fetch_status)
+          echo "/api/v2/app/status -> status=$st_code body=$(cat /tmp/st_status.json 2>/dev/null || true)"
+
+          # 2) 若处于休眠态（12=IS_SHUTDOWN），取响应头 x-csrf-token 自动唤醒
+          if [ "$st_code" = "12" ]; then
+            csrf_tok=$(grep -i '^x-csrf-token:' /tmp/st_status_hdr.txt | tail -n 1 | cut -d':' -f2- | tr -d '\r\n ')
+            if [ -z "$csrf_tok" ]; then
+              echo "::error::应用处于 IS_SHUTDOWN (12)，但 /api/v2/app/status 未返回 x-csrf-token 响应头，无法自动唤醒"
+              exit 1
+            fi
+            echo "检测到休眠 (status=12)，调用 POST /api/v2/app/resume 自动唤醒..."
+            resume_code=$(curl -sS -c "$cj" -b "$cj" -X POST \
+              -o /tmp/st_resume_body.txt -w "%{http_code}" -m 30 \
+              -H "Content-Type: application/json" \
+              -H "Origin: $APP_BASE" \
+              -H "Referer: $APP_BASE/" \
+              -H "x-csrf-token: $csrf_tok" \
+              -d '{}' \
+              "$APP_BASE/api/v2/app/resume" || echo "000")
+            echo "POST /api/v2/app/resume -> HTTP $resume_code"
+            if [ "$resume_code" != "200" ] && [ "$resume_code" != "204" ]; then
+              echo "::error::自动唤醒失败（HTTP $resume_code）：$(cat /tmp/st_resume_body.txt 2>/dev/null || true)"
+              exit 1
+            fi
+          fi
+
+          # 3) 若仍在启动/重启中（非 5=RUNNING），轮询等待最多 300 秒（实测冷启约 165-175 秒）
+          if [ "$st_code" != "5" ]; then
+            for i in $(seq 1 30); do
+              sleep 10
+              st_code=$(fetch_status)
+              echo "poll $i/30 -> status=$st_code"
+              if [ "$st_code" = "5" ]; then
+                break
+              fi
+              case "$st_code" in
+                10|11|13|14|15)
+                  echo "::error::应用进入错误状态 status=$st_code，请检查 Streamlit Cloud 构建与运行日志"
+                  exit 1
+                  ;;
+              esac
+            done
+          fi
+
+          if [ "$st_code" != "5" ]; then
+            echo "::error::等待唤醒后仍未进入 RUNNING (5)，当前 status=$st_code"
+            exit 1
+          fi
+
+          # 4) 打 /healthz（网关级 JSON ok）
+          body_hz=$(curl -sL -c "$cj" -b "$cj" -m 45 --retry 2 --retry-delay 10 "$APP_BASE/healthz" || true)
+          code_hz=$(curl -sL -c "$cj" -b "$cj" -o /dev/null -w "%{http_code}" -m 45 "$APP_BASE/healthz" || echo "000")
           echo "/healthz -> HTTP $code_hz body=$body_hz"
           if [ "$code_hz" != "200" ] || ! printf '%s' "$body_hz" | grep -q '"ok"'; then
             echo "::error::/healthz 未返回 200 ok，容器后端未真正唤醒"
             exit 1
           fi
-          # 2) 打 /~/+/_stcore/health 与 /api/v2/app/status（直探 Streamlit 进程健康与状态码）
-          body_core=$(curl -sL -c "$cj" -b "$cj" -m 45 --retry 2 --retry-delay 10 "$APP_URL/~/+/_stcore/health" || true)
-          code_core=$(curl -sL -c "$cj" -b "$cj" -o /dev/null -w "%{http_code}" -m 45 "$APP_URL/~/+/_stcore/health" || echo "000")
+
+          # 5) 打 /~/+/_stcore/health（直探 Streamlit 进程健康）
+          body_core=$(curl -sL -c "$cj" -b "$cj" -m 45 --retry 3 --retry-delay 10 "$APP_BASE/~/+/_stcore/health" || true)
+          code_core=$(curl -sL -c "$cj" -b "$cj" -o /dev/null -w "%{http_code}" -m 45 "$APP_BASE/~/+/_stcore/health" || echo "000")
           echo "/~/+/_stcore/health -> HTTP $code_core body=$body_core"
           if [ "$code_core" != "200" ] || [ "$body_core" != "ok" ]; then
             echo "::error::Streamlit 进程健康检查未通过（HTTP $code_core）"
             exit 1
           fi
-          status_json=$(curl -sL -c "$cj" -b "$cj" -m 30 "$APP_URL/api/v2/app/status" || true)
-          echo "/api/v2/app/status -> $status_json"
 
       - name: Ping Qdrant Cloud
         env:

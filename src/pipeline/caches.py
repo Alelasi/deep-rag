@@ -26,11 +26,11 @@ QdrantIndexer: Any = None
 get_qdrant_indexer: Any = None
 QdrantHybridRetriever: Any = None
 try:
-    from src.retrieval.qdrant_hybrid import QdrantHybridRetriever as _QdrantHybridRetriever
-    from src.retrieval.qdrant_indexer import (
-        QdrantIndexer as _QdrantIndexer,
-        get_qdrant_indexer as _get_qdrant_indexer,
+    from src.retrieval.qdrant_hybrid import (
+        QdrantHybridRetriever as _QdrantHybridRetriever,
     )
+    from src.retrieval.qdrant_indexer import QdrantIndexer as _QdrantIndexer
+    from src.retrieval.qdrant_indexer import get_qdrant_indexer as _get_qdrant_indexer
 
     QdrantIndexer = _QdrantIndexer
     get_qdrant_indexer = _get_qdrant_indexer

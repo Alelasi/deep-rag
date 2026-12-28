@@ -1,7 +1,9 @@
 """RAG评估指标 — 量化检索和生成质量"""
 
 
-def evaluate_retrieval(graded_docs: list, total_relevant_in_kb: int | None = None) -> dict:
+def evaluate_retrieval(
+    graded_docs: list, total_relevant_in_kb: int | None = None
+) -> dict:
     """
     检索质量评估
     - precision: 检索到的文档中相关的比例

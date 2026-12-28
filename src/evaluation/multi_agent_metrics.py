@@ -280,7 +280,11 @@ class DecisionMetrics:
         )
 
     def log_agent_decision(
-        self, agent_name: str, decision: str, correct: bool, confidence: float | None = None
+        self,
+        agent_name: str,
+        decision: str,
+        correct: bool,
+        confidence: float | None = None,
     ):
         """
         记录 Agent 决策

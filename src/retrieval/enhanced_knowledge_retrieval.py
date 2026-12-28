@@ -613,7 +613,9 @@ class EnhancedKnowledgeRetrieval:
 
 
 def create_enhanced_retriever(
-    collection_name: str = "full_docs", model_name: str | None = None, device: str | None = None
+    collection_name: str = "full_docs",
+    model_name: str | None = None,
+    device: str | None = None,
 ) -> EnhancedKnowledgeRetrieval:
     """创建增强检索器"""
     from src.config import DEVICE, EMBEDDING_MODEL
