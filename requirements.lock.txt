@@ -1,6 +1,6 @@
 # DeepRAG 全量依赖精确锁（由 uv pip compile 于 2026-12-23 从 requirements.txt 重解，Target: Linux x86_64 Python 3.11）
 # 原 2026-09-30 旧锁（169 包 / 16 包 200 条 CVE）已备份至 工作/temp/bak_apply_20261223/reqs_20261223/requirements.lock.txt
-# 现测 pip-audit：186 包 / 0 条可修 CVE（余 3 包共 14 条均无上游修复：orjson 3.13.0=8、chromadb 1.5.9=5、pillow 13.0.0=1）
+# 现测 osv-scanner（2026-12-28）：187 包 / torch 2.6.0+cpu 升至 2.16.0+cpu 清零 19 条 torch 漏洞；余 3 包共 9 条唯一 CVE（14 条记录）均无上游修复（RA-2026-01..03）
 --extra-index-url https://download.pytorch.org/whl/cpu
 aiohappyeyeballs==2.7.1
 aiohttp==3.14.5
@@ -155,18 +155,19 @@ safetensors==0.8.0
 scikit-learn==1.9.1
 scipy==1.17.1
 sentence-transformers==5.6.0
+setuptools==84.2.1
 shellingham==1.5.4
 sniffio==1.3.1
 sqlalchemy==2.1.10
 starlette==1.11.2
 streamlit==1.69.0
-sympy==1.13.1
+sympy==1.14.0
 tenacity==9.2.1
 threadpoolctl==3.8.0
 tiktoken==0.14.0
 tokenizers==0.23.3
 tomlkit==0.15.3
-torch==2.6.0+cpu
+torch==2.16.0+cpu
 tqdm==4.70.2
 transformers==5.27.1
 truststore==0.10.5

@@ -8,7 +8,6 @@ cd /d "%~dp0"
 setlocal
 
 set "PY=D:\SoftEnv\ComfyUI-aki-v1.3\.ext\python.exe"
-if not exist "%PY%" set "PY=D:\software\ComfyUI-aki-v1.3\.ext\python.exe"
 if not exist "%PY%" set "PY=python"
 
 echo [1/3] GPU check
