@@ -39,7 +39,7 @@ psutil>=5.9.0
 --extra-index-url https://download.pytorch.org/whl/cpu
 qdrant-client==1.18.0
 torch==2.16.0+cpu
-sentence-transformers==5.6.0
+sentence-transformers==6.3.0
 # psycopg2-binary>=2.9.0
 # pgvector>=0.2.0
 

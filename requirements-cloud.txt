@@ -22,7 +22,7 @@ rank-bm25==0.2.2
 # CPU 版约 180MB，装完运行时内存 1.2–1.5GB，在 2.7GB 上限内。
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch==2.16.0+cpu
-sentence-transformers==5.6.0
+sentence-transformers==6.3.0
 
 # ---- 基础 ----
 python-dotenv==1.2.4
