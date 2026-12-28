@@ -62,8 +62,14 @@ POINT_ID_NS = uuid.UUID("c4b7f8d2-5a31-4f8e-9b1c-8e2d6a1f0b93")
 PROTECTED_COLLECTIONS = frozenset({"general_kb", "general_kb_m3", "multidisc_lite_m3"})
 WORK_DIR = Path(os.getenv("KAGGLE_WORK_DIR", "/kaggle/working" if Path("/kaggle/working").is_dir() else "."))
 INPUT_ROOT = Path(os.getenv("KAGGLE_INPUT_ROOT", "/kaggle/input"))
-LIMIT = int(os.getenv("REINDEX_LIMIT", "0"))  # >0 时仅跑前 N 条做冒烟
+START_IDX = int(os.getenv("START_IDX", "0"))  # >0 时跳过前 N 条，配合 REINDEX_LIMIT 分片
+LIMIT = int(os.getenv("REINDEX_LIMIT", "0"))  # >0 时仅跑本片 N 条做冒烟或分段
 SAVE_LOCAL_NPY = os.getenv("SAVE_LOCAL_NPY", "1").strip() == "1"
+STORE_CONTENT = os.getenv("STORE_CONTENT", "1").strip() == "1"  # 0 可省约 0.63 GiB 磁盘
+CONTENT_MAX_CHARS = max(0, int(os.getenv("CONTENT_MAX_CHARS", "1600")))
+INDEXING_THRESHOLD_KB = int(os.getenv("INDEXING_THRESHOLD_KB", "10000"))  # Qdrant 官方默认单位为 KB
+DEFAULT_UPSERT_BATCH = int(os.getenv("UPSERT_BATCH", "128"))  # 官方建议 64-256，默认取稳妥中值
+SEED_FROM_QDRANT = os.getenv("SEED_FROM_QDRANT", "1").strip() == "1"
 
 
 def _validate_target(name: str) -> None:
@@ -106,14 +112,26 @@ def _find_corpus_file() -> Path:
     raise FileNotFoundError("未找到 tier_b_corpus.jsonl.gz，请在 Kaggle 挂载私有 Dataset 或设置 CORPUS_PATH。")
 
 
-def _load_rows(corpus_path: Path, doc_prefix_tpl: str, limit: int = 0) -> Tuple[List[dict], List[str]]:
+def _load_rows(
+    corpus_path: Path,
+    doc_prefix_tpl: str,
+    limit: int = 0,
+    start_idx: int = 0,
+) -> Tuple[List[dict], List[str]]:
+    if start_idx < 0:
+        raise ValueError(f"start_idx 不能为负数：{start_idx}")
     rows: List[dict] = []
     texts: List[str] = []
+    seen_valid = 0
     with gzip.open(corpus_path, "rt", encoding="utf-8") as fh:
         for line in fh:
             s = line.strip()
             if not s:
                 continue
+            if seen_valid < start_idx:
+                seen_valid += 1
+                continue
+            seen_valid += 1
             item = json.loads(s)
             md5, disc, is_w2, src_s, page, content = (
                 str(item[0]),
@@ -140,6 +158,77 @@ def _load_rows(corpus_path: Path, doc_prefix_tpl: str, limit: int = 0) -> Tuple[
             if limit > 0 and len(rows) >= limit:
                 break
     return rows, texts
+
+
+def _build_payload(
+    row: dict,
+    model_id: str,
+    dim: int,
+    store_content: bool = True,
+    content_max_chars: int = 1600,
+) -> Dict[str, object]:
+    payload: Dict[str, object] = {
+        "source": row["source"],
+        "page": row["page"],
+        "discipline": row["discipline"],
+        "is_wiki2": row["is_wiki2"],
+        "md5": row["md5"],
+        "embed_model": model_id,
+        "embed_dim": dim,
+    }
+    if store_content:
+        payload["content"] = str(row["content"])[:content_max_chars]
+    return payload
+
+
+def _reorder_to_fp16(vecs_ordered, order: List[int], num_rows: int, dim: int):
+    """向量化重排回原始顺序并转 float16，减少 Python 循环与内存峰值。"""
+    import numpy as np
+
+    vecs_f16 = np.empty((num_rows, dim), dtype=np.float16)
+    if num_rows == 0:
+        return vecs_f16
+    order_arr = np.asarray(order, dtype=np.int64)
+    ordered_f16 = np.asarray(vecs_ordered, dtype=np.float16)
+    vecs_f16[order_arr] = ordered_f16
+    return vecs_f16
+
+
+def _seed_done_from_qdrant(qcli, target: str, valid_md5s: set[str], ckpt: sqlite3.Connection, done: set[str]) -> int:
+    """从目标 Qdrant 集合回填已有 md5（仅拉 payload.md5 或按 uuid 映射）。"""
+    info = qcli.get_collection(target)
+    if not (info.points_count or 0):
+        return 0
+    pid_to_md5 = {str(uuid.uuid5(POINT_ID_NS, m)): m for m in valid_md5s}
+    offset = None
+    added = 0
+    batch: List[Tuple[str]] = []
+    while True:
+        pts, next_offset = qcli.scroll(
+            collection_name=target,
+            limit=1000,
+            offset=offset,
+            with_payload=False,
+            with_vectors=False,
+        )
+        for pt in pts:
+            m = pid_to_md5.get(str(pt.id))
+            if m and m not in done:
+                done.add(m)
+                batch.append((m,))
+        if len(batch) >= 2000:
+            ckpt.executemany("INSERT OR IGNORE INTO done(md5) VALUES(?)", batch)
+            ckpt.commit()
+            added += len(batch)
+            batch.clear()
+        if next_offset is None or not pts:
+            break
+        offset = next_offset
+    if batch:
+        ckpt.executemany("INSERT OR IGNORE INTO done(md5) VALUES(?)", batch)
+        ckpt.commit()
+        added += len(batch)
+    return added
 
 
 def _ensure_deps(need_qdrant: bool) -> None:
@@ -210,8 +299,12 @@ def main() -> int:
 
     corpus_path = _find_corpus_file()
     print(f"[corpus] {corpus_path} ({corpus_path.stat().st_size / (1024 * 1024):.2f} MB)", flush=True)
-    rows, texts = _load_rows(corpus_path, spec["doc_prefix_tpl"], limit=LIMIT)
-    print(f"[corpus] 已加载 {len(rows):,} 条 | model={spec['hf_id']} ({dim}d) | upload_qdrant={upload_mode}", flush=True)
+    rows, texts = _load_rows(corpus_path, spec["doc_prefix_tpl"], limit=LIMIT, start_idx=START_IDX)
+    print(
+        f"[corpus] 已加载 {len(rows):,} 条 (start={START_IDX}, limit={LIMIT}) | "
+        f"model={spec['hf_id']} ({dim}d) | upload_qdrant={upload_mode} | store_content={STORE_CONTENT}",
+        flush=True,
+    )
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     n_gpus = torch.cuda.device_count() if device == "cuda" else 0
@@ -223,6 +316,7 @@ def main() -> int:
     # 按文本长度排序编码可显著减少 padding，吞吐提升约 2-3 倍
     order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
     ordered_texts = [texts[i] for i in order]
+    del texts  # 及时释放未排序文本引用，降低主进程峰值内存
 
     WORK_DIR.mkdir(parents=True, exist_ok=True)
     batch_sz = int(os.getenv("EMBED_BATCH_SIZE", str(spec["batch_size"])))
@@ -251,15 +345,16 @@ def main() -> int:
             show_progress_bar=True,
         )
 
-    vecs_f16 = np.empty((len(rows), dim), dtype=np.float16)
-    for pos, orig_idx in enumerate(order):
-        vecs_f16[orig_idx] = vecs_ordered[pos].astype(np.float16)
+    del ordered_texts
+    vecs_f16 = _reorder_to_fp16(vecs_ordered, order, len(rows), dim)
+    del vecs_ordered, order
     embed_s = time.perf_counter() - t0
     print(f"[embed] 完成 {len(rows):,} 条，耗时 {embed_s:.1f}s ({len(rows) / max(0.1, embed_s):.1f} 条/s)", flush=True)
 
     if SAVE_LOCAL_NPY:
-        npy_path = WORK_DIR / f"{target}_fp16.npy"
-        ids_path = WORK_DIR / f"{target}_md5.json"
+        suffix = f"_s{START_IDX}" if START_IDX > 0 else ""
+        npy_path = WORK_DIR / f"{target}{suffix}_fp16.npy"
+        ids_path = WORK_DIR / f"{target}{suffix}_md5.json"
         np.save(npy_path, vecs_f16)
         ids_path.write_text(json.dumps([r["md5"] for r in rows]), encoding="utf-8")
         print(f"[save] 已保存 {npy_path} ({npy_path.stat().st_size / (1024 * 1024):.1f} MB)", flush=True)
@@ -273,7 +368,11 @@ def main() -> int:
     qcli, created = _create_or_open_qdrant(q_url, q_key, target, dim)
     ckpt = _open_ckpt(WORK_DIR / f".kaggle_ckpt_{target}.sqlite")
     done = {r[0] for r in ckpt.execute("SELECT md5 FROM done").fetchall()}
-    upsert_batch = int(os.getenv("UPSERT_BATCH", "256"))
+    if SEED_FROM_QDRANT:
+        seeded = _seed_done_from_qdrant(qcli, target, {r["md5"] for r in rows}, ckpt, done)
+        if seeded:
+            print(f"[ckpt] 从 Qdrant 云端回填 {seeded:,} 条已完成 md5", flush=True)
+    upsert_batch = max(1, DEFAULT_UPSERT_BATCH)
     t1 = time.perf_counter()
     uploaded = 0
 
@@ -289,16 +388,13 @@ def main() -> int:
                 PointStruct(
                     id=r["point_id"],
                     vector=vec,
-                    payload={
-                        "content": r["content"][:2000],
-                        "source": r["source"],
-                        "page": r["page"],
-                        "discipline": r["discipline"],
-                        "is_wiki2": r["is_wiki2"],
-                        "md5": r["md5"],
-                        "embed_model": spec["hf_id"],
-                        "embed_dim": dim,
-                    },
+                    payload=_build_payload(
+                        r,
+                        model_id=spec["hf_id"],
+                        dim=dim,
+                        store_content=STORE_CONTENT,
+                        content_max_chars=CONTENT_MAX_CHARS,
+                    ),
                 )
             )
             new_md5s.append((r["md5"],))
@@ -324,12 +420,12 @@ def main() -> int:
             print(f"[qdrant] 已上传 +{uploaded:,}/{len(rows):,} ({time.perf_counter() - t1:.1f}s)", flush=True)
 
     ckpt.close()
-    if created:
+    if created or (LIMIT == 0 and START_IDX == 0):
         qcli.update_collection(
             collection_name=target,
-            optimizers_config=OptimizersConfigDiff(indexing_threshold=20000),
+            optimizers_config=OptimizersConfigDiff(indexing_threshold=INDEXING_THRESHOLD_KB),
         )
-        print("[qdrant] 已恢复 HNSW indexing_threshold=20000", flush=True)
+        print(f"[qdrant] 已恢复 HNSW indexing_threshold={INDEXING_THRESHOLD_KB} KB", flush=True)
     final_cnt = qcli.get_collection(target).points_count or 0
     print(f"[done] 集合 {target} 当前共 {final_cnt:,} 条向量。", flush=True)
     return 0

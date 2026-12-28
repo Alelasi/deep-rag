@@ -132,3 +132,52 @@ def test_export_corpus_round_robin_and_verify(tmp_path: Path, monkeypatch):
     assert loaded[1][1] == "法学"
     assert loaded[2][1] == "心理学"
     assert loaded[3][2] is True
+
+
+def test_kaggle_reindex_slice_payload_reorder_and_seed(tmp_path: Path):
+    import numpy as np
+    import scripts.kaggle_reindex_tier_b as kg
+
+    gz_path = tmp_path / "tier_b.jsonl.gz"
+    lines = [
+        ["m1", "物理", False, "物理/a.md", 1, "甲" * 120],
+        ["m2", "化学", False, "化学/b.md", 2, "乙" * 150],
+        ["m3", "历史", True, "历史/wiki2/c.md", 3, "丙" * 180],
+    ]
+    with gzip.open(gz_path, "wt", encoding="utf-8") as fh:
+        for row in lines:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+    rows, texts = kg._load_rows(gz_path, "title: {stem} | text: ", limit=1, start_idx=1)
+    assert len(rows) == 1
+    assert rows[0]["md5"] == "m2"
+    assert texts[0].startswith("title: b | text: 乙")
+
+    p_with = kg._build_payload(rows[0], "BAAI/bge-m3", 1024, store_content=True, content_max_chars=50)
+    assert len(str(p_with["content"])) == 50
+    p_without = kg._build_payload(rows[0], "BAAI/bge-m3", 1024, store_content=False, content_max_chars=50)
+    assert "content" not in p_without
+    assert p_without["md5"] == "m2"
+
+    # 向量化重排核对：order=[2, 0, 1] 时 pos=0 归回 idx=2
+    ordered = np.array([[20.0, 21.0], [0.0, 1.0], [10.0, 11.0]], dtype=np.float32)
+    restored = kg._reorder_to_fp16(ordered, [2, 0, 1], 3, 2)
+    assert restored.dtype == np.float16
+    assert restored[0].tolist() == [0.0, 1.0]
+    assert restored[1].tolist() == [10.0, 11.0]
+    assert restored[2].tolist() == [20.0, 21.0]
+
+    class _FakeQdrant:
+        def get_collection(self, name):
+            assert name == "multidisc_b_m3"
+            return SimpleNamespace(points_count=1)
+
+        def scroll(self, **kwargs):
+            return [SimpleNamespace(id=rows[0]["point_id"])], None
+
+    ckpt = kg._open_ckpt(tmp_path / "k.sqlite")
+    done: set[str] = set()
+    assert kg._seed_done_from_qdrant(_FakeQdrant(), "multidisc_b_m3", {"m2"}, ckpt, done) == 1
+    assert done == {"m2"}
+    ckpt.close()
+
