@@ -3,11 +3,11 @@
 策略：
   1. 零额外 LLM 调用：直接复用 `analyze_query_offline()` 的 `question_type`
      与请求速度档 `profile`（fast / balanced / precise）做分档。
-  2. 双档候选（「简单完全免费 / 复杂大模型」分层，2026-12-26 实测更新）：
+  2. 双档候选（「简单完全免费 / 复杂大模型」分层，2026-12-30 禁用外部 CB 后更新）：
      - fast 档（简单事实 / fast 请求）：默认首选 OpenRouter `nvidia/nemotron-3.5-lightning:free`
-       （cost=0、实测 6.7s 出正文）；其后是 SEA-LION 120B（实测 2.8s）、本地 CB 18096 `hy4.1-flash`。
+       （cost=0、实测 6.7s 出正文）；其后是 SEA-LION 120B（实测 2.8s）。
      - strong 档（reasoning / comparison / open_ended / precise）：优先完全免费的 SEA-LION 397B
-       （实测 5.2s），再退到本地 `hy4.1-flash-paid` (15.1s) 与 glm-4.5/4.7-flash。
+       （实测 5.2s），再退到 glm-4.5/4.7-flash。
      - 32B 及以上免费候选全部纳入，真·零成本档在同 tier 内优先于付费/有条件免费档。
   3. 实时健康排序：记录每个槽位近 5 次 TTFT 滑动均值；冷却/隔离槽位自动沉底，
      某模型变慢时自动排到后面。
@@ -21,7 +21,6 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Deque, Dict, List, Optional, Tuple
 
 from .key_pool import get_env_key_pool, is_slot_available
@@ -32,10 +31,6 @@ _OR_FAST_MODEL = "nvidia/nemotron-3.5-lightning:free"
 _SEA_LION_URL = "https://api.sea-lion.ai/v1"
 _SEA_LION_FAST_MODEL = "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B"
 _SEA_LION_STRONG_MODEL = "aisingapore/Qwen-SEA-LION-v5-397B-A17B-Plus-NVFP4"
-_LOCAL_HY4_URL = "http://127.0.0.1:18096/v1/chat/completions"
-_LOCAL_HY4_TOKEN = Path.home() / ".config" / "hy4_adapter.token"
-_LOCAL_FAST_MODEL = "hy4.1-flash"
-_LOCAL_STRONG_MODEL = "hy4.1-flash-paid"
 
 _FAST_HINT_KEYS = (
     "250414",
@@ -72,8 +67,6 @@ _PRIOR_TTFT: Dict[str, float] = {
     _SEA_LION_STRONG_MODEL: 5.2,  # 2026-12-26 实测
     "glm-4.5-flash": 2.0,
     "glm-4.7-flash": 3.5,
-    "hy4.1-flash": 15.0,
-    "hy4.1-flash-paid": 15.0,
 }
 
 
@@ -221,27 +214,7 @@ def collect_candidates() -> List[ModelCandidate]:
                 )
             )
 
-    # 2) 本地 CB 18096：完全免费档（简单任务）+ 付费档（复杂分析）
-    #    token 只从本机文件读取，不写日志、不回显
-    if _LOCAL_HY4_TOKEN.is_file():
-        ltok = _LOCAL_HY4_TOKEN.read_text(encoding="utf-8").strip()
-        if ltok:
-            for mid, tier, free in (
-                (_LOCAL_FAST_MODEL, "fast", True),
-                (_LOCAL_STRONG_MODEL, "strong", False),
-            ):
-                _add(
-                    ModelCandidate(
-                        slot_id=f"local_cb:{mid}",
-                        provider="local_cb",
-                        model=mid,
-                        base_url=_LOCAL_HY4_URL,
-                        api_key=ltok,
-                        tier=tier,
-                        label=f"local_cb:{mid}|{mid}",
-                        free=free,
-                    )
-                )
+    # 2) 2026-12-30 起已永久禁止在官方 CB/WB 本体外调用本地 CB 18096 (hy4*) 模型
 
     # 3) 单环境变量：OpenRouter 免费快模型
     orkey = os.getenv("OPENROUTER_API_KEY", "").strip()

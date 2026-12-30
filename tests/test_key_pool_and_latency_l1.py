@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-
 import pytest
 
 
@@ -152,9 +150,7 @@ class TestFailoverAndDefaults:
         assert invoke_called["n"] == 0
         assert out.strip()
 
-    def test_auto_smart_routes_by_question_type_profile_and_latency(
-        self, monkeypatch, tmp_path
-    ):
+    def test_auto_smart_routes_by_question_type_profile_and_latency(self, monkeypatch):
         from src.llm import auto_selector as sel
         from src.llm import key_pool as kp
 
@@ -166,7 +162,11 @@ class TestFailoverAndDefaults:
         monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
         monkeypatch.delenv("SEA_LION_API_KEY", raising=False)
         monkeypatch.delenv("LLM_KEY_POOL", raising=False)
-        monkeypatch.setattr(sel, "_LOCAL_HY4_TOKEN", tmp_path / "no_local_token")
+
+        cands = sel.collect_candidates()
+        assert all(
+            c.provider != "local_cb" and "hy4" not in c.model.lower() for c in cands
+        )
 
         fast_pick = sel.rank_candidates(question_type="factual", profile="balanced")[0]
         assert fast_pick.model == "glm-4-flash-250414"
