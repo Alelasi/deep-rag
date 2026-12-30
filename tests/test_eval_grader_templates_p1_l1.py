@@ -67,12 +67,18 @@ class TestRagasEvaluatorOffline:
         assert ev.evaluate_context_recall(ctxs) == pytest.approx(0.333, abs=0.001)
         assert ev.evaluate_context_recall([{"content": "x", "grade": "irrelevant"}]) == 0.0
 
-        # faithfulness 四路分支：空 / hallucination_score / 全停用词 / 词面匹配
+        # faithfulness 四路分支：空 / hallucination_score / 全停用词 / 中英混合分词匹配（防退回空格 split）
         assert ev.evaluate_faithfulness("", ctxs) == 0.0
         assert ev.evaluate_faithfulness("ans", []) == 0.0
         assert ev.evaluate_faithfulness("ans", ctxs, hallucination_score=0.2) == 0.8
         assert ev.evaluate_faithfulness("的 是 在", ctxs) == 0.5
-        assert ev.evaluate_faithfulness("量子纠缠定义 other_word", [{"content": "量子纠缠定义"}]) == 0.5
+        assert ev.evaluate_faithfulness("量子纠缠定义 other_word", [{"content": "量子纠缠定义"}]) == 0.667
+        # 纯中文无空格句与上下文部分重叠时，得分须落在 (0, 1) 而非 0.0
+        zh_partial = ev.evaluate_faithfulness(
+            "量子纠缠是物理现象，今天天气很好",
+            [{"content": "量子纠缠是量子力学中的核心现象。"}],
+        )
+        assert 0.0 < zh_partial < 1.0
 
     def test_tokenize_without_jieba_and_batch_save_report_state(self, tmp_path, monkeypatch):
         from src.evaluation.ragas_evaluator import RAGASEvaluator, _tokenize_zh, evaluate_from_state

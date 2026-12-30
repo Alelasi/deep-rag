@@ -77,7 +77,14 @@ def _load_langfuse() -> Optional[Dict[str, Any]]:
 
     try:
         from langfuse import Langfuse
-        from langfuse.decorators import langfuse_context, observe
+
+        try:
+            # 兼容 langfuse v2/v3 旧装饰器入口；v4+ 移除 langfuse.decorators 时退回 get_client/observe
+            from langfuse.decorators import langfuse_context, observe
+        except ImportError:
+            from langfuse import get_client, observe
+
+            langfuse_context = get_client()
 
         _LANGFUSE_MODULES = {
             "Langfuse": Langfuse,
@@ -124,7 +131,10 @@ class Tracer:
 
         public_key = os.getenv("LANGFUSE_PUBLIC_KEY")
         secret_key = os.getenv("LANGFUSE_SECRET_KEY")
-        host = os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com")
+        # 优先读 LANGFUSE_BASE_URL（v4+ 约定），回退旧环境变量 LANGFUSE_HOST
+        host = os.getenv("LANGFUSE_BASE_URL") or os.getenv(
+            "LANGFUSE_HOST", "https://cloud.langfuse.com"
+        )
 
         if not public_key or not secret_key:
             log.info("LangFuse 密钥未设置，降级为 console")
@@ -213,7 +223,12 @@ class Tracer:
                 and lf is not None
                 and self._langfuse_client is not None
             ):
-                with lf["langfuse_context"].observe(name=name) as span:
+                span_cm = (
+                    lf["langfuse_context"].start_as_current_observation(name=name)
+                    if hasattr(lf["langfuse_context"], "start_as_current_observation")
+                    else lf["langfuse_context"].observe(name=name)
+                )
+                with span_cm as span:
                     if metadata:
                         span.update(metadata=metadata)
                     yield span

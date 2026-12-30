@@ -6,7 +6,7 @@
 - 文档按doc_id去重
 - 返回融合排序后的top_k结果
 
-RRF公式：score(d) = Sigma 1/(k + rank)，k=60（经验值，来自原始论文）
+RRF公式：score(d) = Sigma 1/(k + rank)，默认 k=10（与 src.config.RRF_K 对齐；原始论文经验值为 60）
 - BM25返回Top-20，向量返回Top-20，融合后返回Top-15
 - 每篇文档附加"bm25_rank"和"vector_rank"字段
 """

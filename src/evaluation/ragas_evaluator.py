@@ -212,10 +212,10 @@ class RAGASEvaluator:
         if hallucination_score is not None:
             return round(1.0 - hallucination_score, 3)
 
-        # 否则，简单评估：答案中的词有多少能在上下文中找到
-        answer_words = set(answer.lower().split())
+        # 否则，用中英混合分词评估答案词在上下文中的覆盖比例（避免中文退化为整句 split）
+        answer_words = _tokenize_zh(answer)
         context_text = " ".join(ctx.get("content", "") for ctx in contexts)
-        context_words = set(context_text.lower().split())
+        context_words = _tokenize_zh(context_text)
 
         # 过滤停用词
         stop_words = {

@@ -7,7 +7,7 @@
 
 融合公式：
     score(d) = Σ_path  weight[path] / (k + rank_path(d))
-其中 rank 从 1 开始计数，k 默认 60（RRF 原始论文经验值）。
+其中 rank 从 1 开始计数，k 默认 10（2026-12-27 本仓离线消融实测默认；原始论文经验值为 60）。
 
 该公式与改造前内联在 qdrant_hybrid / hybrid_retriever 中的两份实现完全等价：
 - qdrant_hybrid 旧式 `weight / (k + rank0 + 1)`，rank0 从 0 起 → 等于本式 rank 从 1 起；
@@ -35,7 +35,7 @@ def reciprocal_rank_fusion(
             例如 {"bm25": [...], "vector": [...]}。
             **dict 的插入顺序决定同分文档的先后**（与旧内联实现保持一致）。
         weights: {路径名: 权重}。缺省或缺 key 时该路权重取 1.0。
-        k: RRF 平滑常数，默认 60。
+        k: RRF 平滑常数，默认 10（与 src.config.RRF_K 保持一致）。
         id_key: 文档 dict 中作为唯一标识的键名，默认 "doc_id"。
 
     Returns:
