@@ -57,7 +57,7 @@ REASON_UNAVAILABLE = "check_unavailable"
 # --- 离线（无 LLM）词覆盖率近似的参数 ---
 # 单句词覆盖率低于该值即计入 unsupported。
 # 局限性：jieba 词级交集**不区分语序、否定与数值**，
-#   例如「INTJ 不是 Ni 主导」与源文「INTJ 是 Ni 主导」词集几乎相同，覆盖率会很高但语义相反；
+#   例如「FastAPI 不支持异步」与源文「FastAPI 支持异步」词集几乎相同，覆盖率会很高但语义相反；
 #   同理，源文的高频虚词也会抬高覆盖率。因此该近似**偏宽松**（倾向判 passed），
 #   只适合当 LLM 不可用时的粗筛，不能作为幻觉判定的唯一依据。
 OFFLINE_SENTENCE_COVERAGE_MIN = 0.2

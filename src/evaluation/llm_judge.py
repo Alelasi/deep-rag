@@ -25,10 +25,10 @@ class LLMJudge:
     用法：
         judge = LLMJudge()
         result = judge.evaluate(
-            question="INTJ的主导功能是什么？",
-            answer="INTJ的主导功能是Ni[1]...",
-            reference="INTJ的主导功能是内倾直觉（Ni）...",
-            context="[文档1] INTJ的 cognitive functions..."
+            question="Docker Compose 中如何配置服务健康检查？",
+            answer="在服务定义下配置 healthcheck 字段，定期请求 /health[1]...",
+            reference="通过 healthcheck 配置定期探测 /health 端点...",
+            context="[文档1] Docker Compose healthcheck 配置说明..."
         )
         print(result["overall"])  # 0-10分
         print(result["scores"])   # 5维度评分

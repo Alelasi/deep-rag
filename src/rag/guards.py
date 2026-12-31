@@ -2,7 +2,7 @@
 DeepRAG 守卫逻辑（从 god-module src/graph.py 抽出）
 
 本模块是**防答非所问的最后一道墙**。RAG 系统最难看的一类失败不是"答不出"，
-而是"自信地答错了另一件事"——比如拿毕业论文库去回答 MBTI 人格问题。
+而是"自信地答错了另一件事"——比如拿计算机工程库去回答医学临床问题。
 四个守卫各拦一类：
 
 - 错库自动纠正（_auto_route_collection）
@@ -24,7 +24,7 @@ log = logging.getLogger("deeprag")
 
 
 def _auto_route_collection(question: str, collection_name: str) -> tuple[str, list]:
-    """错库自动纠正：人格/MBTI 等问题禁止落到 thesis 等库。
+    """错库自动纠正：防止问题被路由到领域明显不匹配的知识库。
 
     只在**检测到冲突且路由给出了不同的建议库**时才换，其余情况原样返回。
     换库动作会写进 notes，最终随 history 一起返回给前端——
@@ -50,7 +50,7 @@ def _auto_route_collection(question: str, collection_name: str) -> tuple[str, li
 
 
 def _guard_domain_mismatch(question: str, result: dict) -> dict:
-    """检索结果与问题域完全不沾边 → 强制拒答，防止论文段答 INTJ。
+    """检索结果与问题域完全不沾边 → 强制拒答，防止跨域错答。
 
     在**检索已经跑完之后**做最后一道判断，因此属于昂贵的兜底（前面的路由
     守卫应该已经拦掉大部分）。放在这里是因为路由靠关键词猜，可能漏；
@@ -78,8 +78,8 @@ def _guard_domain_mismatch(question: str, result: dict) -> dict:
             return result
         refuse = (
             "【直接回答】当前知识库中未找到与问题匹配的可靠依据，无法回答。\n\n"
-            "【详细解释】检索到的片段与问题主题不一致（例如用论文/代码库回答人格类型问题）。"
-            "请更换知识库（如 proj_psychology）或补充文档后重试。\n\n"
+            "【详细解释】检索到的片段与问题主题不一致（存在跨域误路由）。"
+            "请更换与问题主题匹配的知识库或补充文档后重试。\n\n"
             "【引用来源】（无）"
         )
         hist = list(result.get("history") or [])

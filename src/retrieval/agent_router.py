@@ -184,7 +184,7 @@ class AgenticRetriever:
         toolbox = create_toolbox(vector_retriever)
         toolbox.register_tool("exact_match", ExactMatchTool(db))
         retriever = AgenticRetriever(toolbox, RuleBasedRouter())
-        docs = retriever.retrieve("INTJ的主导功能")  # 自动路由
+        docs = retriever.retrieve("Docker Compose 健康检查配置")  # 自动路由
     """
 
     def __init__(self, toolbox: AgenticRAGToolbox, router: BaseRouter) -> None:

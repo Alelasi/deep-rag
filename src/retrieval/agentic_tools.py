@@ -160,7 +160,7 @@ class VectorSearchTool(RetrievalTool):
 
     def get_description(self) -> str:
         return """向量检索工具：基于语义相似度检索，适合模糊查询。
-适用场景：用户问"如何解决连接超时问题"、"INTJ的性格特点"等语义查询。"""
+适用场景：用户问"如何解决连接超时问题"、"FastAPI 异步接口如何限流"等语义查询。"""
 
 
 class GraphSearchTool(RetrievalTool):

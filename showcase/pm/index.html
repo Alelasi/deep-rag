@@ -657,9 +657,9 @@
       <div class="kpi-desc">混合门控将 Badcase 检出提至 12/12（FPR/FNR 双 0），配三栏人机校准与 κ 重算台。</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">模块 4 · 否定性评测归档</div>
-      <div class="kpi-num">51.7 分（D 级）</div>
-      <div class="kpi-desc">40 样本盲测证伪启发式基线（4 维全中 17.5%），已默认折叠在页底归档区。</div>
+      <div class="kpi-label">模块 4 · 工程与离线门禁</div>
+      <div class="kpi-num">62 文件 · 679 函数</div>
+      <div class="kpi-desc">L1 离线禁网回归 618/620 通过（2 跳过），配 Playwright 双端巡检与 CI 自动校验。</div>
     </div>
   </section>
 
@@ -848,7 +848,7 @@
         <h3 style="margin-top:0;">已验证可复现资产</h3>
         <ul style="font-size:13px; padding-left:18px; margin:0;">
           <li><strong>四项延伸实证模块</strong>：离线自测 <code>16/16</code> 通过；其中轨迹巡检（20 条合成轨迹）、脏表审核（60 行全合成）、网关压测（<code>seed=20261224</code>，120 次本地 Mock）、κ 校准（合成双人盲标集）均显式标注为合成或本地受控数据，非生产日志或公网厂商 SLA。</li>
-          <li><strong>DeepRAG 主仓</strong>：<code>2026-05</code> 起持续迭代，<code>60</code> 个 <code>test_*.py</code> 文件 / <code>666</code> 个 AST 测试函数（<code>2026-12-27</code> 实测；<code>L1</code> 离线 <code>612 passed, 2 skipped</code>；行覆盖率 <code>96.05%</code> 为 <code>12-24</code> 快照）；<code>e2e_20</code> 单次最好 <code>0.95</code>、最近重跑 <code>12/20</code>（离线启发式）；意图 L1 约 <code>72%</code>（150 题）；中位延迟 <code>1.25s</code> / 慢峰 <code>60–122s</code>。</li>
+          <li><strong>DeepRAG 主仓</strong>：<code>2026-05</code> 起持续迭代，<code>62</code> 个 <code>test_*.py</code> 文件 / <code>679</code> 个 AST 测试函数（<code>L1</code> 离线 <code>618/620 passed, 2 skipped</code>；行覆盖率 <code>96.05%</code> 为 <code>12-24</code> 快照）；<code>e2e_20</code> 单次最好 <code>0.95</code>、最近重跑 <code>12/20</code>（离线启发式）；意图 L1 约 <code>72%</code>（150 题）；中位延迟 <code>1.25s</code> / 慢峰 <code>60–122s</code>。</li>
           <li><strong>IoT-AI 评测台</strong>：<code>5</code> 条离线单元测试全过；12 题四路实测留存完整 JSON 报告。</li>
           <li><strong>prd-studio</strong>：纯静态零后端依赖，支持导入/导出 JSON 与一键 Markdown 导出。</li>
         </ul>
@@ -870,56 +870,11 @@
     <span class="pill pill-blue">保持历史链接可达</span>
   </div>
   <details class="archive-fold">
-    <summary>展开查看：40 样本否定性盲测报告、多版本原型与早期校准页</summary>
+    <summary>展开查看：多版本原型与早期校准页</summary>
     <div class="fold-body">
-      <div class="btn-row" style="margin-bottom:16px;">
+      <div class="btn-row">
         <a class="btn" href="deeprag-versions-prototype.html">DeepRAG 多版本演进原型 (V1/V2/V3)</a>
         <a class="btn" href="judge-calibration.html">早期版三栏人机校准台（已并入新版校准台）</a>
-      </div>
-      <div id="negative-eval" style="border-top:1px solid var(--line);padding-top:14px;">
-        <h3 style="margin:0 0 8px;">否定性评测归档 · 启发式文本分类 40 样本基线证伪 <span class="pill pill-bad" style="margin-left:6px;">综合 51.7 分（D 级）· 主动叫停上线</span></h3>
-        <div class="grid-2" style="margin-bottom:14px;">
-          <div>
-            <p style="font-size:13.5px; color:var(--muted); margin-top:0;">
-              早期测试一个纯启发式前端文本分类页时，采用固定随机种子（<code>20260803</code>）构造 <code>40</code> 段覆盖不同篇幅（<code>242–1,046</code> 字）的样本跑盲测验收，结果核心维度接近随机水平，当场决定<strong>停止作为真实能力上线，仅作否定性评测方法论归档</strong>。
-            </p>
-            <div class="code-block">EI = ("我"字数 &gt; 文本总长 * 0.018) ? I : E      // 命中率 50.0%（第一人称天然偏多）
-NS = (情感词数 &gt; 2 || 文本长度 &gt; 600) ? N : S   // 命中率 52.5%（长文固定偏 N）
-TF = (叹号数 &gt;= 问号数) ? F : T                // 命中率 95.0%（唯一可靠表层特征）
-JP = (逗号顿号数 &gt;= 6) ? J : P                 // 命中率 50.0%（阈值过高几乎恒判 P）
-九型 = (我 + 情感词 + 问号 + 长度) % 9         // 命中率 10.0%（等价 1/9 随机哈希）</div>
-          </div>
-          <div>
-            <h4 style="margin-top:0;">各维度盲测命中率明细（N=40）</h4>
-            <div class="table-wrap">
-            <table>
-              <tr><th>评测维度</th><th>40 样本命中率</th><th>失效根因定位</th></tr>
-              <tr><td>综合加权评分</td><td><span class="pill pill-bad">51.7 分（D 级）</span></td><td>四维 60% + 双轨 25% + 九型 15%</td></tr>
-              <tr><td>EI（内外倾）</td><td>50.0%</td><td>“我”字密度超过 1.8% 即判 I，外向自述同样高频用“我”</td></tr>
-              <tr><td>NS（直觉/感觉）</td><td>52.5%</td><td>篇幅超过 600 字直接兜底判 N，导致实务长文失真</td></tr>
-              <tr><td>TF（情感/思考）</td><td><span class="pill pill-ok">95.0%</span></td><td>叹号与问号比例确实能区分情绪表达与质疑句式</td></tr>
-              <tr><td>JP（判断/知觉）</td><td>50.0%</td><td>短句多用句号分隔时逗号不足 6 个，大面积漏判</td></tr>
-              <tr><td>四维度全中 / 九型</td><td>17.5% / 10.0%</td><td>多维联合误差放大，取模哈希接近随机猜测（11.1%）</td></tr>
-            </table>
-            </div>
-          </div>
-        </div>
-
-        <h4 style="margin:6px 0 4px;">40 条盲测样本逐条核查表（点击筛选）</h4>
-        <div class="filter-bar">
-          <button class="filter-btn active" onclick="filterSamples('all', this)">全部 40 条</button>
-          <button class="filter-btn" onclick="filterSamples('hit', this)">四维全中（7 条）</button>
-          <button class="filter-btn" onclick="filterSamples('miss', this)">存在偏差（33 条）</button>
-          <button class="filter-btn" onclick="filterSamples('long_bias', this)">长文 &gt;600 字误判 N（6 条 S 型）</button>
-        </div>
-        <div class="scroll-table">
-          <table>
-            <thead>
-              <tr><th>#</th><th>原型主题</th><th>字数</th><th>参考类型</th><th>规则实际输出</th><th>四维判定（●中 ○失）</th><th>九型（参→实）</th><th>结果</th></tr>
-            </thead>
-            <tbody id="sample-tbody"></tbody>
-          </table>
-        </div>
       </div>
     </div>
   </details>
@@ -956,76 +911,6 @@ JP = (逗号顿号数 &gt;= 6) ? J : P                 // 命中率 50.0%（阈�
 </script>
 
 <script>
-const SAMPLES = [
-  [1,"独立战略者",432,"INTJ","ISTP","●EI ○NS ●TF ○JP","5 → 7",false],
-  [2,"抽象思辨者",272,"INTP","ISTP","●EI ○NS ●TF ●JP","5 → 4",false],
-  [3,"掌控领导者",376,"ENTJ","ISTP","○EI ○NS ●TF ○JP","8 → 6",false],
-  [4,"机变挑战者",762,"ENTP","INTP","○EI ●NS ●TF ●JP","7 → 4",false],
-  [5,"理想引路者",475,"INFJ","INFP","●EI ●NS ●TF ○JP","4 → 8",false],
-  [6,"温柔内省者",532,"INFP","INFP","●EI ●NS ●TF ●JP","4 → 3",true],
-  [7,"共情引领者",832,"ENFJ","INFP","○EI ●NS ●TF ○JP","2 → 3",false],
-  [8,"热情探索者",970,"ENFP","INFP","○EI ●NS ●TF ○JP","7 → 5",false],
-  [9,"严谨守序者",950,"ISTJ","INTP","●EI ○NS ●TF ○JP","1 → 3",false],
-  [10,"细心守护者",408,"ISFJ","INFP","●EI ○NS ●TF ○JP","6 → 3",false],
-  [11,"务实组织者",558,"ESTJ","INTP","○EI ○NS ●TF ○JP","1 → 1",false],
-  [12,"热心维系者",282,"ESFJ","INFP","○EI ○NS ●TF ○JP","2 → 7",false],
-  [13,"冷静动手派",243,"ISTP","ISTP","●EI ●NS ●TF ●JP","5 → 2",true],
-  [14,"随性艺术家",943,"ISFP","INFP","●EI ○NS ●TF ●JP","9 → 3",false],
-  [15,"行动冒险家",907,"ESTP","INTP","○EI ○NS ●TF ●JP","8 → 8",false],
-  [16,"当下享乐派",242,"ESFP","INFP","○EI ○NS ●TF ●JP","7 → 1",false],
-  [17,"独立战略者",267,"INTJ","ISTP","●EI ○NS ●TF ○JP","5 → 3",false],
-  [18,"抽象思辨者",967,"INTP","INTP","●EI ●NS ●TF ●JP","5 → 1",true],
-  [19,"掌控领导者",260,"ENTJ","ISFP","○EI ○NS ○TF ○JP","8 → 3",false],
-  [20,"机变挑战者",284,"ENTP","ISFP","○EI ○NS ○TF ●JP","7 → 3",false],
-  [21,"理想引路者",1046,"INFJ","INFP","●EI ●NS ●TF ○JP","4 → 4",false],
-  [22,"温柔内省者",986,"INFP","INFP","●EI ●NS ●TF ●JP","4 → 5",true],
-  [23,"共情引领者",567,"ENFJ","INFP","○EI ●NS ●TF ○JP","2 → 8",false],
-  [24,"热情探索者",986,"ENFP","INFP","○EI ●NS ●TF ●JP","7 → 7",false],
-  [25,"严谨守序者",566,"ISTJ","ISTP","●EI ●NS ●TF ○JP","1 → 2",false],
-  [26,"细心守护者",294,"ISFJ","INFP","●EI ○NS ●TF ○JP","6 → 2",false],
-  [27,"务实组织者",923,"ESTJ","INTP","○EI ○NS ●TF ○JP","1 → 6",false],
-  [28,"热心维系者",257,"ESFJ","INFP","○EI ○NS ●TF ○JP","2 → 6",false],
-  [29,"冷静动手派",368,"ISTP","ISTP","●EI ●NS ●TF ●JP","5 → 6",true],
-  [30,"随性艺术家",930,"ISFP","INFP","●EI ○NS ●TF ●JP","9 → 6",false],
-  [31,"行动冒险家",528,"ESTP","INTP","○EI ○NS ●TF ●JP","8 → 6",false],
-  [32,"当下享乐派",939,"ESFP","INFP","○EI ○NS ●TF ●JP","7 → 2",false],
-  [33,"独立战略者",1007,"INTJ","INTP","●EI ●NS ●TF ○JP","5 → 3",false],
-  [34,"抽象思辨者",953,"INTP","INTP","●EI ●NS ●TF ●JP","5 → 2",true],
-  [35,"掌控领导者",957,"ENTJ","INTP","○EI ●NS ●TF ○JP","8 → 1",false],
-  [36,"机变挑战者",885,"ENTP","INTP","○EI ●NS ●TF ●JP","7 → 6",false],
-  [37,"理想引路者",443,"INFJ","INFP","●EI ●NS ●TF ○JP","4 → 3",false],
-  [38,"温柔内省者",533,"INFP","INFP","●EI ●NS ●TF ●JP","4 → 6",true],
-  [39,"共情引领者",514,"ENFJ","INFP","○EI ●NS ●TF ○JP","2 → 1",false],
-  [40,"热情探索者",921,"ENFP","INFP","○EI ●NS ●TF ●JP","7 → 8",false]
-];
-
-function renderSamples(mode) {
-  const rows = SAMPLES.filter(r => {
-    if (mode === 'hit') return r[7];
-    if (mode === 'miss') return !r[7];
-    if (mode === 'long_bias') return r[2] > 600 && !r[7] && r[5].includes('○NS');
-    return true;
-  });
-  document.getElementById('sample-tbody').innerHTML = rows.map(r => `
-    <tr>
-      <td>${r[0]}</td>
-      <td>${r[1]}</td>
-      <td>${r[2]}</td>
-      <td><code>${r[3]}</code></td>
-      <td><code>${r[4]}</code></td>
-      <td><code>${r[5]}</code></td>
-      <td>${r[6]}</td>
-      <td>${r[7] ? '<span class="pill pill-ok">全中</span>' : '<span class="pill pill-bad">偏差</span>'}</td>
-    </tr>
-  `).join('');
-}
-
-function filterSamples(mode, btn) {
-  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  renderSamples(mode);
-}
-
 function openLightbox(src) {
   document.getElementById('lightbox-img').src = src;
   document.getElementById('lightbox').classList.add('open');
@@ -1033,8 +918,6 @@ function openLightbox(src) {
 function closeLightbox() {
   document.getElementById('lightbox').classList.remove('open');
 }
-
-renderSamples('all');
 </script>
 </body>
 </html>
