@@ -146,6 +146,12 @@ def _apply_field(cfg: Dict[str, str], key: str, raw_val: str) -> bool:
             return False
         cfg[key] = val
         return True
+    if key == "QDRANT_CLOUD_KEY" and raw_val.startswith(("cfut_", "cfat_")):
+        print(
+            "  [拦截] 这里误填成 Cloudflare API Token（cfut_/cfat_ 开头）了，"
+            "Token 应填在 [4]；[2] 要填 Qdrant Cloud 控制台生成的 API Key。"
+        )
+        return False
     cfg[key] = raw_val
     return True
 
