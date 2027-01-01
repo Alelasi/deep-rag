@@ -249,30 +249,64 @@ def check_facts_offline(answer: str, source_docs: list[GradedDocument]) -> dict:
         for doc in source_docs
         if isinstance(doc, dict)
     )
-    source_tokens = _tokenize(_to_simp(all_source_text))
+    source_simp = _to_simp(all_source_text)
+    source_tokens = _tokenize(source_simp)
+    # 提取源文档中的数字实体（含小数与百分比），拦截数字篡改
+    _num_re = re.compile(r"\b\d+(?:\.\d+)?%?\b")
+    _neg_re = re.compile(r"(?:不是|并非|不能|不得|禁止|不会|没有|无须|无需|严禁|不再|未)")
+    source_nums = set(_num_re.findall(source_simp))
 
-    # 逐句检查覆盖率
+    # 逐句检查覆盖率 + 数字实体 + 否定极性反差
     unsupported = []
+    numeric_mismatches = 0
+    negation_conflicts = 0
     total_coverage = 0.0
     for sent in sentences:
-        sent_tokens = _tokenize(_to_simp(sent))
+        sent_simp = _to_simp(sent)
+        sent_tokens = _tokenize(sent_simp)
         overlap = sent_tokens & source_tokens
         coverage = len(overlap) / max(len(sent_tokens), 1)
+        flagged = False
+        # 1) 数字实体未在源文档出现（排除单字符编号如 1/2/3）
+        bad_nums = [
+            n for n in _num_re.findall(sent_simp)
+            if len(n) >= 2 and n not in source_nums
+        ]
+        if bad_nums:
+            numeric_mismatches += 1
+            coverage = min(coverage, 0.35)
+            flagged = True
+        # 2) 否定极性检测：句内含否定词但源文实词重合高却无否定词
+        if _neg_re.search(sent_simp) and len(sent_tokens) >= 3:
+            content_toks = [t for t in sent_tokens if len(t) >= 2 and not _neg_re.fullmatch(t)]
+            if content_toks:
+                hit_ratio = sum(1 for t in content_toks if t in source_tokens) / len(content_toks)
+                if hit_ratio >= 0.6 and not _neg_re.search(source_simp):
+                    negation_conflicts += 1
+                    coverage = min(coverage, 0.4)
+                    flagged = True
         total_coverage += coverage
-        if coverage < OFFLINE_SENTENCE_COVERAGE_MIN:
+        if coverage < OFFLINE_SENTENCE_COVERAGE_MIN or flagged:
             unsupported.append(sent[:50])
 
     avg_coverage = total_coverage / max(len(sentences), 1)
     # 覆盖率越低，幻觉分越高
     hallucination_score = round(max(0.0, 1.0 - avg_coverage), 3)
 
+    extra_notes = []
+    if numeric_mismatches:
+        extra_notes.append(f"数字不符 {numeric_mismatches} 句")
+    if negation_conflicts:
+        extra_notes.append(f"否定极性差异 {negation_conflicts} 句")
+    extra_str = ("，" + "、".join(extra_notes)) if extra_notes else ""
+
     return _normalize_result(
         {
             "hallucination_score": hallucination_score,
             "unsupported_claims": unsupported[:OFFLINE_MAX_UNSUPPORTED],
             "reasoning": (
-                f"[离线词覆盖率近似] 平均覆盖率: {avg_coverage:.2%}, "
-                f"{len(unsupported)}/{len(sentences)} 句低于 {OFFLINE_SENTENCE_COVERAGE_MIN:.0%}"
+                f"[离线词覆盖率+实体/极性] 平均覆盖率: {avg_coverage:.2%}, "
+                f"{len(unsupported)}/{len(sentences)} 句低于 {OFFLINE_SENTENCE_COVERAGE_MIN:.0%}{extra_str}"
             ),
         },
         confidence=OFFLINE_CONFIDENCE,

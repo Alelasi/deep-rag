@@ -18,10 +18,15 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
+import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
+
+# 单次 invoke/stream 整链故障转移的总时间预算（秒），避免多槽位串联超时阻塞 60-120s
+FAILOVER_BUDGET_SECONDS = float(os.getenv("FAILOVER_BUDGET_SECONDS", "25.0") or "25.0")
 
 # 触发故障转移的错误特征（小写匹配）
 _FAILOVER_MARKERS = (
@@ -108,10 +113,16 @@ class _BoundFailover:
 
     def invoke(self, messages: Any, **kwargs: Any) -> Any:
         last_exc: Optional[BaseException] = None
+        deadline = time.monotonic() + max(0.5, FAILOVER_BUDGET_SECONDS)
         for _ in range(self._owner._remaining()):
+            if last_exc is not None and time.monotonic() >= deadline:
+                break
             model = self._owner._current()
+            cur_name = self._owner.current_provider
             try:
-                return self._bind_current(model).invoke(messages, **kwargs)
+                res = self._bind_current(model).invoke(messages, **kwargs)
+                self._owner._mark_ok(cur_name)
+                return res
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
                 if not self._owner._failover(exc):
@@ -122,13 +133,18 @@ class _BoundFailover:
 
     def stream(self, messages: Any, **kwargs: Any):
         last_exc: Optional[BaseException] = None
+        deadline = time.monotonic() + max(0.5, FAILOVER_BUDGET_SECONDS)
         for _ in range(self._owner._remaining()):
+            if last_exc is not None and time.monotonic() >= deadline:
+                break
             model = self._owner._current()
+            cur_name = self._owner.current_provider
             yielded = False
             try:
                 for chunk in self._bind_current(model).stream(messages, **kwargs):
                     yielded = True
                     yield chunk
+                self._owner._mark_ok(cur_name)
                 return
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
@@ -159,16 +175,18 @@ class RuntimeFailoverLLM:
             return len(self._chain) - self._idx
 
     def _current(self) -> Any:
-        """获取当前后端模型实例（惰性构建并缓存）。
-
-        竞态说明：多线程首次访问同一 idx 可能各自构建一次（后构建覆盖前者）。
-        影响：仅浪费一次构建开销，不影响正确性（实例等价、无状态泄漏风险）。
-        """
+        """获取当前后端模型实例（锁内双检，避免并发重复构建与读写竞态）。"""
         with self._lock:
             idx = self._idx
-        if self._instances[idx] is None:
-            self._instances[idx] = self._chain[idx][1]()
-        return self._instances[idx]
+            inst = self._instances[idx]
+            if inst is not None:
+                return inst
+            factory = self._chain[idx][1]
+        built = factory()
+        with self._lock:
+            if self._instances[idx] is None:
+                self._instances[idx] = built
+            return self._instances[idx]
 
     def _failover(self, exc: BaseException) -> bool:
         """错误可降级且还有候选时切换到下一后端；否则返回 False。"""
@@ -217,7 +235,11 @@ class RuntimeFailoverLLM:
 
     def invoke(self, messages: Any, **kwargs: Any) -> Any:
         last_exc: Optional[BaseException] = None
+        deadline = time.monotonic() + max(0.5, FAILOVER_BUDGET_SECONDS)
         for _ in range(self._remaining()):
+            if last_exc is not None and time.monotonic() >= deadline:
+                logger.warning("[Failover] 超过整链时间预算 %.1fs，停止继续切换", FAILOVER_BUDGET_SECONDS)
+                break
             model = self._current()
             cur_name = self.current_provider
             try:
@@ -234,7 +256,11 @@ class RuntimeFailoverLLM:
 
     def stream(self, messages: Any, **kwargs: Any):
         last_exc: Optional[BaseException] = None
+        deadline = time.monotonic() + max(0.5, FAILOVER_BUDGET_SECONDS)
         for _ in range(self._remaining()):
+            if last_exc is not None and time.monotonic() >= deadline:
+                logger.warning("[Failover] 超过整链时间预算 %.1fs，停止继续切换", FAILOVER_BUDGET_SECONDS)
+                break
             model = self._current()
             cur_name = self.current_provider
             yielded = False

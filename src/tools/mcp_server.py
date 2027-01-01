@@ -270,11 +270,17 @@ class ToolExecutor:
     def _vector_search(
         self, query: str, collection_name: str = "default", top_k: int = 5
     ) -> str:
-        """向量检索（按当前向量后端懒加载索引器与混合检索器）"""
+        """向量检索（按当前向量后端懒加载索引器与混合检索器；钳制 top_k 与集合名）"""
         try:
             import inspect
 
             from src.retrieval.agentic_tools import VectorSearchTool
+            from src.security.input_guard import validate_collection_name
+
+            collection_name = validate_collection_name(
+                collection_name, allow_system=False
+            )
+            top_k = max(1, min(int(top_k or 5), 20))
 
             # 若测试替换为无参 mock（如 _FakeVectorTool），保留旧签名兼容而不触发真实索引器建连
             init_params = inspect.signature(VectorSearchTool).parameters
@@ -339,10 +345,11 @@ class ToolExecutor:
             return f"图谱查询失败: {e}"
 
     def _web_search(self, query: str, max_results: int = 3) -> str:
-        """网络搜索"""
+        """网络搜索（钳制 max_results 范围 1..10）"""
         try:
             from src.retrieval.agentic_tools import WebSearchTool
 
+            max_results = max(1, min(int(max_results or 3), 10))
             tool = WebSearchTool()
             results = tool.search(query, max_results=max_results)
             return (
@@ -356,11 +363,19 @@ class ToolExecutor:
     def _rag_query(
         self, question: str, collection_name: str = "default", mode: str = "smart"
     ) -> str:
-        """完整RAG查询"""
+        """完整RAG查询（输入清洗与集合名校验）"""
         try:
             from src.graph import query as rag_query
+            from src.security.input_guard import (
+                sanitize_question,
+                validate_collection_name,
+            )
 
-            result = rag_query(question, collection_name=collection_name, mode=mode)
+            collection_name = validate_collection_name(
+                collection_name, allow_system=False
+            )
+            clean_q, _warnings = sanitize_question(question)
+            result = rag_query(clean_q, collection_name=collection_name, mode=mode)
             if isinstance(result, dict):
                 return json.dumps(result, ensure_ascii=False, indent=2)
             return str(result)
@@ -396,22 +411,35 @@ class ResourceProvider:
             return json.dumps({"error": str(e)})
 
     def _get_collections(self) -> str:
-        """获取知识库集合列表"""
+        """获取知识库集合列表（优先 Qdrant，兼容回退 Chroma；过滤系统保留集合）"""
         try:
-            from src.config import get_chroma_client
+            from src.retrieval.qdrant_retriever import list_collection_stats
 
-            client = get_chroma_client()
-            collections = client.list_collections()
+            stats = list_collection_stats()
             data = [
-                {
-                    "name": c.name,
-                    "count": c.count(),
-                }
-                for c in collections
+                {"name": it.get("name", ""), "count": int(it.get("points") or 0)}
+                for it in stats
+                if not str(it.get("name") or "").startswith("_")
             ]
             return json.dumps(data, ensure_ascii=False, indent=2)
-        except Exception as e:
-            return json.dumps({"error": f"无法获取集合列表: {e}"})
+        except Exception as q_err:
+            log.debug("[MCP Server] Qdrant 集合枚举不可用，尝试 Chroma 回退: %s", q_err)
+            try:
+                from src.config import get_chroma_client
+
+                client = get_chroma_client()
+                collections = client.list_collections()
+                data = [
+                    {
+                        "name": c.name,
+                        "count": c.count(),
+                    }
+                    for c in collections
+                    if not str(c.name or "").startswith("_")
+                ]
+                return json.dumps(data, ensure_ascii=False, indent=2)
+            except Exception as e:
+                return json.dumps({"error": f"无法获取集合列表: {type(e).__name__}"})
 
     def _get_config(self) -> str:
         """获取系统配置（不含敏感信息）"""
@@ -799,9 +827,48 @@ def run_streamable_http(host: str = "127.0.0.1", port: int = 8080):
             headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "no-cache"},
         )
 
+    def _cors_headers(origin: str) -> dict:
+        headers = {"Cache-Control": "no-cache"}
+        if origin and _is_origin_allowed(origin):
+            headers["Access-Control-Allow-Origin"] = origin
+            headers["Vary"] = "Origin"
+        return headers
+
+    def _is_origin_allowed(origin: str) -> bool:
+        if not origin:
+            return True
+        import os as _os
+        from urllib.parse import urlparse
+
+        raw = _os.getenv("MCP_ALLOWED_ORIGINS", "").strip()
+        extra = {o.strip().rstrip("/") for o in raw.split(",") if o.strip()}
+        norm = origin.strip().rstrip("/")
+        if norm in extra:
+            return True
+        parsed = urlparse(norm)
+        host_only = (parsed.hostname or "").lower()
+        return host_only in {"127.0.0.1", "localhost", "::1"}
+
+    def _check_origin():
+        origin = (request.headers.get("Origin") or "").strip()
+        if origin and not _is_origin_allowed(origin):
+            log.warning("[MCP Server] 拒绝非法 Origin 请求: %s", origin[:120])
+            return Response(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": None,
+                        "error": {"code": -32003, "message": "Forbidden origin"},
+                    },
+                    ensure_ascii=False,
+                ),
+                content_type="application/json",
+                status=403,
+            )
+        return None
+
     def _check_auth():
-        """网络传输层鉴权：未配置 DEEP_RAG_API_KEY 则放行（开发模式）；
-        配置后必须提供 X-API-Key 或 Authorization: Bearer，否则返回 401 响应。"""
+        """网络传输层鉴权：安全模块异常时 fail-closed 拒绝放行。"""
         try:
             from src.security import (
                 is_auth_enabled,
@@ -809,8 +876,9 @@ def run_streamable_http(host: str = "127.0.0.1", port: int = 8080):
                 verify_api_key,
                 verify_jwt,
             )
-        except Exception:
-            return None
+        except Exception as exc:
+            log.error("[MCP Server] 安全模块加载失败，拒绝放行: %s", exc)
+            return _auth_error()
         if not is_auth_enabled():
             return None
         token = request.headers.get("X-API-Key") or request.headers.get("Authorization")
@@ -833,29 +901,45 @@ def run_streamable_http(host: str = "127.0.0.1", port: int = 8080):
     @app.route("/mcp", methods=["POST"])
     def handle_mcp():
         """处理MCP请求 — Streamable HTTP单端点"""
+        origin_err = _check_origin()
+        if origin_err is not None:
+            return origin_err
         auth_err = _check_auth()
         if auth_err is not None:
             return auth_err
+        origin = (request.headers.get("Origin") or "").strip()
         try:
             req_data = request.get_json(force=True)
+            if not isinstance(req_data, dict):
+                return Response(
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": None,
+                            "error": {
+                                "code": -32600,
+                                "message": "Invalid Request: expected JSON object",
+                            },
+                        },
+                        ensure_ascii=False,
+                    ),
+                    content_type="application/json",
+                    status=400,
+                    headers=_cors_headers(origin),
+                )
             response = server.handle_request(req_data)
 
-            # 检查是否需要SSE流式响应
-            # 简化实现：直接返回JSON响应
-            # 完整实现应支持SSE流式推送
             return Response(
                 json.dumps(response, ensure_ascii=False),
                 content_type="application/json",
-                headers={
-                    "Cache-Control": "no-cache",
-                    "Access-Control-Allow-Origin": "*",
-                },
+                headers=_cors_headers(origin),
             )
-        except Exception as e:
+        except Exception:
+            log.exception("[MCP Server] HTTP request handling failed")
             error_resp = {
                 "jsonrpc": "2.0",
                 "id": None,
-                "error": {"code": -32000, "message": str(e)},
+                "error": {"code": -32000, "message": "Internal server error"},
             }
             return Response(
                 json.dumps(error_resp),
@@ -866,9 +950,13 @@ def run_streamable_http(host: str = "127.0.0.1", port: int = 8080):
     @app.route("/mcp", methods=["GET"])
     def handle_sse():
         """SSE端点 — 用于Server向Client推送事件"""
+        origin_err = _check_origin()
+        if origin_err is not None:
+            return origin_err
         auth_err = _check_auth()
         if auth_err is not None:
             return auth_err
+        origin = (request.headers.get("Origin") or "").strip()
 
         def event_stream():
             """SSE 事件流生成器（GET /mcp）。
@@ -887,10 +975,7 @@ def run_streamable_http(host: str = "127.0.0.1", port: int = 8080):
         return Response(
             event_stream(),
             content_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Access-Control-Allow-Origin": "*",
-            },
+            headers=_cors_headers(origin),
         )
 
     @app.route("/.well-known/agent-card.json")
@@ -948,12 +1033,23 @@ if __name__ == "__main__":
     configure_logging(logging.INFO)
 
     if args.transport == "stdio":
-        # stdio 模式下保留落盘日志，便于事后排查（原行为）
-        _file_handler = logging.FileHandler("mcp_server.log", encoding="utf-8")
-        _file_handler.setFormatter(
-            logging.Formatter(fmt="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
-        )
-        logging.getLogger().addHandler(_file_handler)
+        # stdio 模式下落盘到项目 logs/，只读目录场景优雅回退仅 stderr
+        try:
+            from pathlib import Path as _Path
+
+            _log_dir = _Path(__file__).resolve().parents[2] / "logs"
+            _log_dir.mkdir(parents=True, exist_ok=True)
+            _file_handler = logging.FileHandler(
+                _log_dir / "mcp_server.log", encoding="utf-8"
+            )
+            _file_handler.setFormatter(
+                logging.Formatter(
+                    fmt="%(asctime)s [%(name)s] %(levelname)s: %(message)s"
+                )
+            )
+            logging.getLogger().addHandler(_file_handler)
+        except OSError as _log_err:
+            log.warning("[MCP Server] 文件日志不可写，仅保留 stderr: %s", _log_err)
 
     if args.transport == "http":
         run_streamable_http(host=args.host, port=args.port)

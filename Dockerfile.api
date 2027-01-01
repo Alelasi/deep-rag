@@ -41,5 +41,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
     CMD curl -fsS http://127.0.0.1:${PORT:-8000}/health || exit 1
 
-# 单 worker 控内存，避免 512MB 实例多进程 OOM；同时托管 API 与 frontend/ 静态 SPA
-CMD ["sh", "-c", "uvicorn api:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]
+# 单 worker 控内存并限制并发与优雅停机窗口，避免 512MB 实例多进程 OOM
+CMD ["sh", "-c", "uvicorn api:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --limit-concurrency 32 --timeout-graceful-shutdown 10"]

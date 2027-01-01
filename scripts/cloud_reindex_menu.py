@@ -26,10 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 CFG_FILE = ROOT / "temp" / ".cloud_reindex.env"
 REINDEX_SCRIPT = ROOT / "scripts" / "reindex_cloud_bge_m3.py"
 COMMIT_SCRIPT = ROOT / "scripts" / "quick_commit_push.py"
-DEFAULT_QDRANT_URL = (
-    "https://f0b57af8-74b3-45c7-bacf-d21f9347724f.us-east4-0.gcp.cloud.qdrant.io:6333"
-)
-DEFAULT_RENDER_URL = "https://deep-rag-api.onrender.com"
+DEFAULT_QDRANT_URL = os.getenv("QDRANT_URL", "").strip()
+DEFAULT_RENDER_URL = os.getenv("DEEP_RAG_RENDER_URL", "").strip()
 
 
 def _mask(val: str) -> str:
@@ -93,7 +91,17 @@ def _load_cfg() -> Dict[str, str]:
 
 def _save_cfg(cfg: Dict[str, str]) -> None:
     CFG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    CFG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp = CFG_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, CFG_FILE)
+    try:
+        os.chmod(CFG_FILE, 0o600)
+    except OSError:
+        pass
 
 
 def _load_local_env_openrouter() -> str:
@@ -388,15 +396,22 @@ def _run_reindex(cfg: Dict[str, str], mode: str) -> None:
 
 
 def _check_render() -> None:
-    print(f"\n--- 探测 Render 线上状态：{DEFAULT_RENDER_URL} ---")
+    cfg = _load_cfg()
+    base = _clean(cfg.get("RENDER_URL") or DEFAULT_RENDER_URL).rstrip("/")
+    if not base:
+        print(
+            "\n--- 探测 Render 线上状态：未设置 DEEP_RAG_RENDER_URL 或本地 RENDER_URL，跳过 ---"
+        )
+        return
+    print(f"\n--- 探测 Render 线上状态：{base} ---")
     for path in ("/health", "/version", "/ready"):
-        url = f"{DEFAULT_RENDER_URL}{path}"
+        url = f"{base}{path}"
         if not url.startswith(("https://", "http://")):
             print(f"  {path} -> 跳过: 非法 URL 协议")
             continue
         req = urllib.request.Request(url, headers={"User-Agent": "DeepRAG-Check/1.0"})
         try:
-            # DEFAULT_RENDER_URL 经上面 http/https 白名单校验，仅用于只读健康探测
+            # base 经上面 http/https 白名单校验，仅用于只读健康探测
             with urllib.request.urlopen(req, timeout=20) as resp:  # nosec B310
                 body = resp.read().decode("utf-8", errors="replace")
                 print(f"  {path} -> HTTP {resp.status} | {body[:220]}")

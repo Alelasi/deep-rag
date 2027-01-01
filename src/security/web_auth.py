@@ -21,6 +21,7 @@ import logging
 import os
 import re
 import secrets
+import threading
 import time
 from pathlib import Path
 from typing import Dict, Optional, Tuple
@@ -37,6 +38,8 @@ SESSION_TTL = 7 * 24 * 3600
 PBKDF2_ITERS = 200_000
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_\-]{3,32}$")
+RESERVED_USERNAMES = frozenset({"local", "api", "default", "system", "admin"})
+_users_lock = threading.Lock()
 
 _SYS_COLLECTION = "_deeprag_sys"
 _SYS_SECRET_POINT_ID = 1
@@ -221,8 +224,11 @@ def verify_password(password: str, stored: str) -> bool:
 
 
 def validate_credentials(username: str, password: str) -> Optional[str]:
-    if not USERNAME_RE.match(username or ""):
+    uname = username or ""
+    if not USERNAME_RE.match(uname):
         return "用户名需 3–32 位，只能是字母、数字、下划线或短横线"
+    if uname.lower() in RESERVED_USERNAMES:
+        return "该用户名为系统保留字，请更换"
     if not (8 <= len(password or "") <= 128):
         return "密码长度需 8–128 位"
     return None
@@ -232,17 +238,18 @@ def create_user(username: str, password: str) -> Tuple[bool, str]:
     err = validate_credentials(username, password)
     if err:
         return False, err
-    users = _load_users()
-    if username in users:
-        return False, "用户名已存在"
-    users[username] = {
-        "password": hash_password(password),
-        "created_at": int(time.time()),
-    }
-    try:
-        _save_users(users)
-    except OSError as e:
-        return False, f"用户库不可写：{type(e).__name__}"
+    with _users_lock:
+        users = _load_users()
+        if username in users:
+            return False, "用户名已存在"
+        users[username] = {
+            "password": hash_password(password),
+            "created_at": int(time.time()),
+        }
+        try:
+            _save_users(users)
+        except OSError as e:
+            return False, f"用户库不可写：{type(e).__name__}"
     return True, ""
 
 

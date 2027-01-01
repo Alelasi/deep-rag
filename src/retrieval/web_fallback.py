@@ -562,22 +562,27 @@ def _with_cleared_proxy(fn):
                     os.environ[k] = v
 
 
+def _make_ddgs_no_proxy():
+    """优先使用 DDGS(proxy=None) 避免删改进程级 os.environ；旧版签名不支持时回退 None。"""
+    try:
+        import inspect
+
+        if "proxy" in inspect.signature(DDGS.__init__).parameters:
+            return DDGS(proxy=None)
+    except Exception:
+        pass
+    return None
+
+
 def _search_duckduckgo(query: str, max_results: int) -> List[Dict]:
     """DuckDuckGo 文本搜索（免费）。"""
     if not DDGS_AVAILABLE:
         log.warning("DuckDuckGo search not available")
         return []
 
-    def _run():
-        """实际发起 DDG 查询（在已清代理的上下文里跑）。
-
-        三种 region 变体依次尝试：wt-wt（全球）→ cn-zh（中文区）→ 默认。
-        顺序是先全球再中文，因为英文技术文档在 wt-wt 下召回更全，而中文补充
-        靠 cn-zh。同一条结果可能在不同变体里重复出现，用 seen 集合按 href 去重。
-        任一变体内部抛异常只 debug 记录并继续下一个变体——单变体失败不该
-        拖垮整个检索。
-        """
-        ddgs = DDGS()
+    def _run(ddgs_inst=None):
+        """实际发起 DDG 查询（优先免改全局环境的 proxy=None 实例）。"""
+        ddgs = ddgs_inst if ddgs_inst is not None else DDGS()
         results: List[Dict] = []
         # 中文优先 wt-wt；失败再试 cn-zh
         variants = [
@@ -618,7 +623,8 @@ def _search_duckduckgo(query: str, max_results: int) -> List[Dict]:
         return results
 
     try:
-        results = _with_cleared_proxy(_run)
+        ddgs_inst = _make_ddgs_no_proxy()
+        results = _run(ddgs_inst) if ddgs_inst is not None else _with_cleared_proxy(_run)
         log.info("DuckDuckGo text returned %s for: %s", len(results), query[:40])
         return results
     except Exception as e:  # noqa: BLE001
@@ -631,14 +637,9 @@ def _search_duckduckgo_news(query: str, max_results: int) -> List[Dict]:
     if not DDGS_AVAILABLE:
         return []
 
-    def _run():
-        """实际发起 DDG 新闻查询（在已清代理的上下文里跑）。
-
-        与文本搜索的差别：新闻垂类只试 cn-zh → wt-wt 两个 region（少一轮），
-        且额外记录 date / source_name 两个字段——时效性判断和来源展示都依赖它们。
-        这里不做跨 region 去重（新闻条目在中文区和全球区本就可能是不同报道）。
-        """
-        ddgs = DDGS()
+    def _run(ddgs_inst=None):
+        """实际发起 DDG 新闻查询（优先免改全局环境的 proxy=None 实例）。"""
+        ddgs = ddgs_inst if ddgs_inst is not None else DDGS()
         results: List[Dict] = []
         for region in ("cn-zh", "wt-wt"):
             try:
@@ -672,7 +673,8 @@ def _search_duckduckgo_news(query: str, max_results: int) -> List[Dict]:
         return results
 
     try:
-        results = _with_cleared_proxy(_run)
+        ddgs_inst = _make_ddgs_no_proxy()
+        results = _run(ddgs_inst) if ddgs_inst is not None else _with_cleared_proxy(_run)
         log.info("DuckDuckGo news returned %s for: %s", len(results), query[:40])
         return results
     except Exception as e:  # noqa: BLE001

@@ -124,24 +124,27 @@ class RAGASEvaluator:
         self, question: str, contexts: List[Dict], ground_truth: Optional[str] = None
     ) -> float:
         """
-        上下文精确度评估
+        上下文精确度评估（位置敏感的 MAP@K 口径）
 
-        评估检索到的上下文中有多少是真正相关的
-
-        评分标准：
-        - 1.0: 所有检索到的文档都相关
-        - 0.7-0.9: 大部分文档相关
-        - 0.4-0.6: 一半文档相关
-        - 0.0-0.3: 大部分文档不相关
+        评估相关文档是否排在检索列表靠前位置：
+            Precision@k = (前 k 条中相关文档数) / k
+            AP = (Σ_{k: rel_k=1} Precision@k) / (总相关文档数)
+        例如 [relevant, irrelevant] -> 1.0；[irrelevant, relevant] -> 0.5；
+        无相关文档时返回 0.0。
         """
         if not contexts:
             return 0.0
 
-        # 使用已有的grade字段
-        relevant_count = sum(1 for ctx in contexts if ctx.get("grade") == "relevant")
+        relevant_seen = 0
+        ap_sum = 0.0
+        for rank, ctx in enumerate(contexts, start=1):
+            if ctx.get("grade") == "relevant":
+                relevant_seen += 1
+                ap_sum += relevant_seen / rank
 
-        precision = relevant_count / len(contexts)
-        return round(precision, 3)
+        if relevant_seen == 0:
+            return 0.0
+        return round(ap_sum / relevant_seen, 3)
 
     def evaluate_context_recall(
         self,

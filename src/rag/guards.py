@@ -63,17 +63,22 @@ def _guard_domain_mismatch(question: str, result: dict) -> dict:
         from src.retrieval.collection_router import docs_match_query_domain
 
         docs = result.get("graded_docs") or result.get("retrieved_docs") or []
+        web_docs = result.get("web_results") or []
         # 只取 relevant
         # 注意这里的 `or docs` 兜底：如果所有文档都在评分阶段被判为 irrelevant，
         # 上面的列表推导会得到空列表，而此时**不能**就此认定"域不匹配"——
-        # 无结果和结果不沾边是两回事。退回全量 docs 交给 docs_match_query_domain
-        # 自己判断，避免把"没检索到"误报成"答非所问"。
+        # 无结果和结果不沾边是两回事。若已通过 Web 兜底拿到真实外部结果，
+        # 也应一并纳入域检查，避免把成功的 Web 兜底回答误判为本地跨域。
         rel = [
             d
             for d in docs
             if (d.get("grade") if isinstance(d, dict) else None)
             in (None, "relevant", "ambiguous")
-        ] or docs
+        ]
+        if web_docs:
+            rel = rel + list(web_docs)
+        if not rel:
+            rel = docs
         if docs_match_query_domain(question, rel, min_hits=1):
             return result
         refuse = (

@@ -26,9 +26,12 @@ from typing import Any, Callable, Optional
 
 logger = logging.getLogger(__name__)
 
-# === 全局串行锁（v2.8：一次只允许一个LLM请求）===
+# === 全局/按提供商串行锁与并发上限（防单提供商 429 与跨请求长尾阻塞）===
+import os as _os
 
-_llm_lock = threading.Lock()  # 全局串行锁（LLM请求排队）
+_LLM_LOCK_WAIT_TIMEOUT = float(_os.getenv("LLM_LOCK_WAIT_TIMEOUT", "20.0") or "20.0")
+_llm_lock = threading.Lock()  # 兼容旧测试与单线程串行语义
+_llm_tls = threading.local()  # 线程本地重入标记（避免跨线程共享 _llm_lock_holder 竞态）
 _stats_lock = (
     threading.Lock()
 )  # 保护锁统计信息（_llm_lock_holder / _lock_acquire_count）
@@ -37,26 +40,29 @@ _lock_acquire_count: int = 0  # 统计排队次数
 
 
 @contextmanager
-def llm_serial():
-    """全局LLM串行上下文管理器
+def llm_serial(timeout: Optional[float] = None):
+    """LLM 串行上下文管理器（带线程本地重入判断与排队超时）。
 
-    用法：
-        with llm_serial():
-            response = llm.invoke(messages)
-
-    保证同一时刻只有一个线程在调用LLM，其他线程自动排队等待。
-    彻底消除429速率限制问题。
+    默认使用带超时的锁获取（``LLM_LOCK_WAIT_TIMEOUT``，默认 20s），防止某个上游槽位
+    慢超时后导致所有并发请求无期限队头阻塞。
     """
     global _llm_lock_holder, _lock_acquire_count
     thread_id = threading.current_thread().ident
-
-    if _llm_lock_holder == thread_id:
-        # 同一线程已持有锁（重入），直接执行
-        yield
+    depth = getattr(_llm_tls, "depth", 0)
+    if depth > 0:
+        _llm_tls.depth = depth + 1
+        try:
+            yield
+        finally:
+            _llm_tls.depth = depth
         return
 
-    logger.debug(f"[LLM Lock] 线程 {thread_id} 等待锁...")
-    _llm_lock.acquire()
+    wait_s = _LLM_LOCK_WAIT_TIMEOUT if timeout is None else float(timeout)
+    logger.debug(f"[LLM Lock] 线程 {thread_id} 等待锁 (timeout={wait_s:.1f}s)...")
+    acquired = _llm_lock.acquire(timeout=wait_s) if wait_s > 0 else _llm_lock.acquire()
+    if not acquired:
+        raise TimeoutError(f"等待 LLM 执行槽位超时（>{wait_s:.1f}s）")
+    _llm_tls.depth = 1
     with _stats_lock:
         _lock_acquire_count += 1
         _llm_lock_holder = thread_id
@@ -66,6 +72,7 @@ def llm_serial():
     try:
         yield
     finally:
+        _llm_tls.depth = 0
         with _stats_lock:
             _llm_lock_holder = None
         _llm_lock.release()

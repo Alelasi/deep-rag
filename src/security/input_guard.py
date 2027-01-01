@@ -129,7 +129,7 @@ def sanitize_question(
 
 
 def _allowed_roots() -> List[Path]:
-    """解析允许索引的根路径列表（环境变量 + 项目 data 默认）。"""
+    """解析允许索引的根路径列表（显式配置优先；未配置时仅放行 data/sample_docs）。"""
     roots: List[Path] = []
     raw = os.getenv("INDEX_ALLOWED_ROOTS", "").strip()
     if raw:
@@ -139,11 +139,10 @@ def _allowed_roots() -> List[Path]:
             part = part.strip()
             if part:
                 roots.append(Path(part).resolve())
-
-    # 默认始终允许项目内 data / sample_docs，保证 demo 可索引
-    project = Path(__file__).resolve().parents[2]
-    roots.append((project / "data").resolve())
-    roots.append((project / "data" / "sample_docs").resolve())
+    else:
+        # 安全收窄：不再默认把含 users.json/history 的父目录 data/ 加入索引白名单
+        project = Path(__file__).resolve().parents[2]
+        roots.append((project / "data" / "sample_docs").resolve())
 
     # 去重且保序
     uniq: List[Path] = []
@@ -154,6 +153,24 @@ def _allowed_roots() -> List[Path]:
             seen.add(key)
             uniq.append(r)
     return uniq
+
+
+_COLLECTION_NAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,128}$")
+
+
+def validate_collection_name(name: str, *, allow_system: bool = False) -> str:
+    """校验集合名格式并拦截内部系统保留集合（如 _deeprag_sys）。
+
+    Raises:
+        ValueError: 格式非法
+        PermissionError: 试图访问系统保留集合
+    """
+    val = (name or "").strip()
+    if not _COLLECTION_NAME_RE.match(val) or ".." in val:
+        raise ValueError("非法的集合名")
+    if not allow_system and (val.startswith("_") or val.startswith("_deeprag_")):
+        raise PermissionError("禁止访问系统保留集合")
+    return val
 
 
 def validate_index_path(docs_dir: str) -> Path:

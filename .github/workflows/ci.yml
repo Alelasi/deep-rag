@@ -87,7 +87,7 @@ jobs:
     needs: test
     services:
       qdrant:
-        image: qdrant/qdrant:v1.12.0
+        image: qdrant/qdrant:v1.16.1
         ports:
           - 6333:6333
         # 官方镜像为 distroless（无 curl/wget），不挂 healthcheck；
@@ -225,7 +225,6 @@ jobs:
         bandit -r src/ scripts/api.py -ll
 
     - name: Audit production slim lockfile
-      continue-on-error: true
       run: |
         # 审计生产 API 瘦身锁文件，避免误扫 bandit/pip-audit 裸工具环境
         pip-audit -r requirements-api-slim.lock.txt --no-deps --disable-pip -f json -o pip-audit-slim.json

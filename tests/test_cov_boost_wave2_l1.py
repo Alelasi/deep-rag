@@ -896,9 +896,10 @@ class TestMCPServerL1:
         r_card = routes[("/.well-known/agent-card.json", "GET")]()
         assert "deeprag-mcp-server" in r_card.body
 
-        # POST 异常 500
+        # POST 异常 500（且不回显内部异常原文）
         _FakeReq._json = "BOOM"
-        assert routes[("/mcp", "POST")]().status == 500
+        r_err = routes[("/mcp", "POST")]()
+        assert r_err.status == 500 and "bad body" not in r_err.body
         _FakeReq._json = {"jsonrpc": "2.0", "id": 7, "method": "ping"}
 
         # 开启鉴权：401 与 200

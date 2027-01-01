@@ -175,35 +175,56 @@ class GraphSearchTool(RetrievalTool):
     """
 
     def __init__(self, graph_path: str | None = None):
-        """初始化知识图谱
+        """初始化知识图谱（使用 JSON 图结构持久化，消除 pickle 反序列化风险）。
 
         Args:
-            graph_path: 图谱pickle文件路径，默认使用项目data目录
+            graph_path: 图谱 JSON 文件路径，默认使用项目 data 目录
         """
-        import pickle
+        import json
+
+        import networkx as nx
+        from networkx.readwrite import json_graph
 
         if graph_path is None:
             from src.config import DATA_DIR
 
-            graph_path = str(DATA_DIR / "knowledge_graph.pkl")
+            graph_path = str(DATA_DIR / "knowledge_graph.json")
         self.graph_path = graph_path
 
         try:
-            with open(graph_path, "rb") as f:
-                # 仅反序列化本进程落盘的受信任本地图谱缓存
-                self.graph = pickle.load(f)  # nosec B301
-        except (FileNotFoundError, EOFError):
-            import networkx as nx
-
+            with open(graph_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if "edges" in data:
+                try:
+                    self.graph = json_graph.node_link_graph(data, edges="edges")
+                except TypeError:
+                    # NetworkX 3.3 仅支持 link 参数而非 edges 参数
+                    self.graph = json_graph.node_link_graph(
+                        {**data, "links": data["edges"]}
+                    )
+            else:
+                self.graph = json_graph.node_link_graph(data)
+        except (FileNotFoundError, json.JSONDecodeError, ValueError, TypeError):
             self.graph = nx.DiGraph()
             self._save()
 
     def _save(self):
-        """持久化图谱到文件"""
-        import pickle
+        """原子持久化图谱为 JSON 文件"""
+        import json
+        import os
+        from pathlib import Path
 
-        with open(self.graph_path, "wb") as f:
-            pickle.dump(self.graph, f)
+        from networkx.readwrite import json_graph
+
+        p = Path(self.graph_path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            data = json_graph.node_link_data(self.graph, edges="edges")
+        except TypeError:
+            data = json_graph.node_link_data(self.graph)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, p)
 
     def search(
         self, query: str, relation: Optional[str] = None, max_depth: int = 2, **kwargs

@@ -27,6 +27,7 @@ def reciprocal_rank_fusion(
     weights: dict[str, float] | None = None,
     k: int = DEFAULT_RRF_K,
     id_key: str = "doc_id",
+    normalize: bool = False,
 ) -> list[tuple[str, float, set[str]]]:
     """多路检索结果的 RRF 融合。
 
@@ -37,6 +38,8 @@ def reciprocal_rank_fusion(
         weights: {路径名: 权重}。缺省或缺 key 时该路权重取 1.0。
         k: RRF 平滑常数，默认 10（与 src.config.RRF_K 保持一致）。
         id_key: 文档 dict 中作为唯一标识的键名，默认 "doc_id"。
+        normalize: 为 True 时除以理论满分 ``Σ weight_i / (k + 1)``，把分数归一化到 [0, 1]，
+            便于与参考文献惩罚或下游阈值对齐；默认 False 以保持既有口径兼容。
 
     Returns:
         [(doc_id, rrf_score, 命中该文档的路径名集合), ...]，按 rrf_score 降序。
@@ -96,6 +99,25 @@ def reciprocal_rank_fusion(
                 len(docs),
                 id_key,
             )
+
+    if normalize and scores:
+        max_possible = 0.0
+        for path_name, docs in ranked_lists.items():
+            if not docs:
+                continue
+            weight = 1.0
+            if weights:
+                try:
+                    weight = float(weights.get(path_name, 1.0))
+                except (TypeError, ValueError):
+                    weight = 1.0
+            if weight > 0:
+                max_possible += weight / (k + 1)
+        if max_possible > 0:
+            scores = {
+                doc_id: min(1.0, score / max_possible)
+                for doc_id, score in scores.items()
+            }
 
     # sorted 是稳定排序：同分时保持 scores 的插入顺序，
     # 与旧实现 `sorted(rrf_scores.keys(), key=lambda x: -rrf_scores[x])` 逐位一致。

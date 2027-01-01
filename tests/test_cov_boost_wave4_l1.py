@@ -746,15 +746,20 @@ class TestAgenticToolsWave4L1:
         assert dt.search("q") is None
         assert dt.get_description() is None
 
-        # 2. GraphSearchTool 加载已存在的 pickle 文件 (191) + edge_data 空分支 (241, 262)
+        # 2. GraphSearchTool 加载已存在的 JSON 图文件（已移除不安全的 pickle）+ edge_data 空分支 (241, 262)
+        import json as _json
+        from networkx.readwrite import json_graph
+
         nx = pytest.importorskip("networkx")
 
         g = nx.DiGraph()
         g.add_edge("A", "B", relation="依赖")
-        pkl = tmp_path / "g.pkl"
-        with open(pkl, "wb") as f:
-            pickle.dump(g, f)
-        gs = at.GraphSearchTool(graph_path=str(pkl))
+        jpath = tmp_path / "g.json"
+        jpath.write_text(
+            _json.dumps(json_graph.node_link_data(g), ensure_ascii=False),
+            encoding="utf-8",
+        )
+        gs = at.GraphSearchTool(graph_path=str(jpath))
         assert "A" in gs.graph
 
         class _EmptyGraph:

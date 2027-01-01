@@ -16,13 +16,30 @@ from typing import Deque, Dict, Tuple
 class RateLimiter:
     """按 client key（通常为 IP）统计时间窗内请求次数。"""
 
-    def __init__(self, max_requests: int = 60, window_seconds: float = 60.0):
+    def __init__(
+        self,
+        max_requests: int = 60,
+        window_seconds: float = 60.0,
+        max_keys: int = 4096,
+    ):
         # 窗口内最大请求数；超出返回拒绝
         self.max_requests = max(1, int(max_requests))
         self.window_seconds = float(window_seconds)
-        # key -> 命中时间戳队列（仅保留窗内）
+        self.max_keys = max(16, int(max_keys))
+        # key -> 命中时间戳队列（仅保留窗内），设上限防伪造 IP / DDoS 撑爆内存
         self._hits: Dict[str, Deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
+
+    def _evict_if_full(self, now: float) -> None:
+        if len(self._hits) < self.max_keys:
+            return
+        cutoff = now - self.window_seconds
+        expired = [k for k, q in self._hits.items() if not q or q[-1] < cutoff]
+        for k in expired:
+            self._hits.pop(k, None)
+        while len(self._hits) >= self.max_keys:
+            oldest = next(iter(self._hits))
+            self._hits.pop(oldest, None)
 
     def allow(self, key: str) -> Tuple[bool, int]:
         """尝试放行一次请求。
@@ -32,6 +49,8 @@ class RateLimiter:
         """
         now = time.time()
         with self._lock:
+            if key not in self._hits:
+                self._evict_if_full(now)
             q = self._hits[key]
             cutoff = now - self.window_seconds
             # 弹出窗口外的旧时间戳

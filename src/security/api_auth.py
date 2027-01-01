@@ -51,8 +51,8 @@ def get_configured_api_key() -> str:
 
 
 def is_auth_enabled() -> bool:
-    """是否强制鉴权：有配置即启用。生产环境应始终返回 True。"""
-    return bool(get_configured_api_key())
+    """是否强制鉴权：配置了 API Key 或启用了 JWT 即生效。"""
+    return bool(get_configured_api_key()) or is_jwt_enabled()
 
 
 def _normalize_token(provided: Optional[str]) -> Optional[str]:
@@ -76,9 +76,9 @@ def verify_api_key(provided: Optional[str]) -> bool:
     """
     token = _normalize_token(provided)
     expected = get_configured_api_key()
-    # 开发模式：不强制 Key，方便 pytest / 本地 Streamlit
+    # 安全修复：若仅启用了 JWT 而未配置 API Key，绝不允许 verify_api_key 返回 True 造成绕过
     if not expected:
-        return True
+        return not is_jwt_enabled()
     if not token:
         return False
 
@@ -140,6 +140,10 @@ def verify_jwt(provided: Optional[str]) -> bool:
         if len(parts) != 3:
             logger.warning("JWT 格式非法（段数 != 3）")
             return False
+        header = json.loads(_b64url_decode(parts[0]).decode("utf-8"))
+        if not isinstance(header, dict) or header.get("alg") != "HS256":
+            logger.warning("JWT 算法不支持或缺失（仅允许 HS256）")
+            return False
         signing_input = (parts[0] + "." + parts[1]).encode("ascii")
         sig = _b64url_decode(parts[2])
         expected = hmac.new(
@@ -149,8 +153,14 @@ def verify_jwt(provided: Optional[str]) -> bool:
             logger.warning("JWT 签名校验失败")
             return False
         payload = json.loads(_b64url_decode(parts[1]).decode("utf-8"))
+        if not isinstance(payload, dict):
+            logger.warning("JWT payload 非对象")
+            return False
         exp = payload.get("exp")
-        if exp is not None and time.time() > float(exp):
+        if exp is None or isinstance(exp, bool):
+            logger.warning("JWT 缺少必填 exp 声明")
+            return False
+        if time.time() > float(exp):
             logger.warning("JWT 已过期")
             return False
         return True

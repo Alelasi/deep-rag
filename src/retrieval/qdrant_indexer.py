@@ -303,8 +303,9 @@ class QdrantIndexer:
                 if not text.strip():
                     continue
                 for chunk in self._splitter.split_text(text):
+                    # 用相对路径 source 生成稳定 doc_id，防止临时上传目录名不同导致重复向量
                     doc_id = hashlib.md5(
-                        f"{filepath}:{i}".encode(), usedforsecurity=False
+                        f"{source}:{i}".encode(), usedforsecurity=False
                     ).hexdigest()[:12]
                     result.append(
                         {
@@ -331,19 +332,38 @@ class QdrantIndexer:
         chunks, _ok = self._read_file_chunks_ex(filepath, base_path)
         return chunks
 
+    _DENY_FILENAMES = frozenset(
+        {
+            "users.json",
+            "chat_history.json",
+            "runtime_llm.json",
+            "feedback_log.json",
+            "test_rag_results.json",
+        }
+    )
+    _DENY_DIR_PARTS = frozenset({"history", "cache", "__pycache__", ".git"})
+
     def _list_files(self, path: Path) -> List[Path]:
-        """列出目录下所有可索引文件（隐藏文件跳过）。"""
+        """列出目录下所有可索引文件（跳过隐藏文件、Office 锁文件与运行期敏感 JSON/缓存目录）。"""
         exts = _active_exts()
-        return [
-            fp
-            for fp in sorted(path.rglob("*"))
-            if fp.is_file()
-            and fp.suffix.lower() in exts
-            and not fp.name.startswith(".")
-            and not fp.name.startswith(
-                "~$"
-            )  # Word/Excel 打开时生成的临时锁文件，解析必失败
-        ]
+        out: List[Path] = []
+        for fp in sorted(path.rglob("*")):
+            if not fp.is_file():
+                continue
+            if fp.suffix.lower() not in exts:
+                continue
+            if fp.name.startswith(".") or fp.name.startswith("~$"):
+                continue
+            if fp.name.lower() in self._DENY_FILENAMES:
+                continue
+            try:
+                rel_parts = {p.lower() for p in fp.relative_to(path).parts[:-1]}
+            except ValueError:
+                rel_parts = {p.lower() for p in fp.parts[:-1]}
+            if rel_parts & self._DENY_DIR_PARTS:
+                continue
+            out.append(fp)
+        return out
 
     def _collect_chunks_ex(
         self, files: List[Path], base_path: Path, max_workers: int
@@ -407,8 +427,16 @@ class QdrantIndexer:
                 or "（空片段）"
                 for c in batch
             ]
+            # 借鉴 WeKnora EmbeddingContent 分离思路：嵌入前注入章节面包屑提升语义召回，payload 仍存干净正文
+            embed_texts = []
+            for c, clean_txt in zip(batch, texts):
+                sec = str(c.get("section") or "").strip()
+                if sec:
+                    embed_texts.append(f"[{sec}]\n{clean_txt}")
+                else:
+                    embed_texts.append(clean_txt)
             try:
-                embeddings = embedder.encode(texts).tolist()
+                embeddings = embedder.encode(embed_texts).tolist()
             except Exception as e:
                 logger.error(
                     f"[QdrantIndexer] 批次嵌入失败（跳过 {len(batch)} 块）: {e}"
@@ -614,6 +642,12 @@ class QdrantIndexer:
             stats.added += written
 
         self._build_bm25(all_chunks)
+        try:
+            from src.retrieval.cache import invalidate_collection
+
+            invalidate_collection(self._target_collection())
+        except Exception as e:
+            logger.debug("[QdrantIndexer] 缓存失效通知失败: %s", e)
         logger.info(f"[QdrantIndexer] 索引完成: {written} 块")
         return stats
 
@@ -733,6 +767,12 @@ class QdrantIndexer:
 
         # 注意：BM25 语料只覆盖本次变化的文件（未变文件按设计不再读盘）
         self._build_bm25(all_chunks)
+        try:
+            from src.retrieval.cache import invalidate_collection
+
+            invalidate_collection(collection)
+        except Exception as e:
+            logger.debug("[QdrantIndexer] 缓存失效通知失败: %s", e)
         logger.info(
             f"[QdrantIndexer] 增量索引完成: added={stats.added} updated={stats.updated} "
             f"skipped={stats.skipped} deleted={stats.deleted}"

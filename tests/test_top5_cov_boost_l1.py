@@ -958,7 +958,9 @@ def test_run_stream_query_branches_and_no_docs_fallback(monkeypatch):
         },
     )
     monkeypatch.setattr(conf_mod, "resolve_conflicts_offline", lambda q, d: [])
-    monkeypatch.setattr(cite_mod, "extract_citations", lambda a, d, mode="hybrid": [])
+    monkeypatch.setattr(
+        cite_mod, "extract_citations", lambda a, d, mode="hybrid", **_kw: []
+    )
 
     events_nodoc = list(
         run_mod.stream_query(

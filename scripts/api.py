@@ -56,6 +56,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -497,19 +498,23 @@ class ParsersResponse(BaseModel):
 def _client_ip(request: Request) -> str:
     """取客户端 IP，用于限流分桶与审计记录。
 
-    ⚠️ 已知安全局限：无条件信任 `X-Forwarded-For` 的**第一个**地址。
-    这个头是客户端可自行伪造的，所以只要不经过会重写该头的反向代理，
-    攻击者就能每次请求都换一个"IP"，从而**绕过按 IP 的限流**。
-
-    当前可接受的原因：本项目部署在受控环境（单机演示 / 自己的反代）。
-    上公网前必须改成"只信任来自已知代理网段的 XFF"，或直接改用
-    `request.client.host`。这是一个**已知且已记录**的取舍，不是疏漏。
-
-    多级代理时 XFF 形如 "客户端IP, 代理1, 代理2"，取第一个即原始客户端。
+    安全策略：默认仅信任 TCP 对端 `request.client.host`，防止伪造 `X-Forwarded-For`
+    绕过限流；仅在部署于可信反向代理后且显式开启 `DEEP_RAG_TRUST_PROXY=1` 时，
+    才读取 `X-Forwarded-For` 右侧可信链或首段（Render/Nginx 单跳代理取最右非空项，
+    可避免客户端在头部左侧伪造假 IP）。
     """
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+    trust_proxy = os.getenv("DEEP_RAG_TRUST_PROXY", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    if trust_proxy:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+            if parts:
+                return parts[-1]
     if request.client:
         return request.client.host
     return "unknown"
@@ -543,9 +548,12 @@ async def require_auth(
 
     token = x_api_key or authorization
     if is_auth_enabled():
-        # 优先 API Key；开启 JWT 时允许 Bearer JWT 通过
-        authed = verify_api_key(token) or (is_jwt_enabled() and verify_jwt(token))
-        if not authed:
+        from src.security.api_auth import get_configured_api_key
+
+        # 双保险：仅配置了 API Key 才走 verify_api_key；仅启用 JWT 时必须验 JWT
+        key_ok = bool(get_configured_api_key()) and verify_api_key(token)
+        jwt_ok = is_jwt_enabled() and verify_jwt(token)
+        if not (key_ok or jwt_ok):
             audit_log(
                 "auth_denied",
                 request_id=request_id,
@@ -679,23 +687,109 @@ def _current_web_user(request: Request) -> Optional[str]:
     return None
 
 
+def _ensure_request_id(request: Request) -> str:
+    rid = getattr(request.state, "request_id", None)
+    if not rid:
+        rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:16]
+        request.state.request_id = rid
+    return rid
+
+
 async def require_access(
     request: Request,
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     authorization: Optional[str] = Header(default=None),
 ) -> str:
-    """数据端点的统一入口：会话用户优先，其次 API Key（服务账号）。
+    """数据端点的统一入口：初始化 request_id + 限流，再校验会话用户或 API Key/JWT。
 
-    为什么不是直接复用 require_auth：浏览器登录后没有 API Key，
-    而 API Key 客户端没有 cookie，两种调用方都要能进来。
+    安全修复：
+    - 即使处于 WEB_AUTH=off 本地模式，也必须经过 IP 限流与 request_id 绑定；
+    - 当显式启用 API Key 或 JWT（is_auth_enabled()）且未启用 Web 登录时，
+      不再允许 `"local"` 绕过 API Key/JWT 校验；
+    - 仍返回用户名（"local" / "api" / 真实用户名）供历史记录归属使用，
+      真正的 request_id 保存在 `request.state.request_id`。
     """
-    user = _current_web_user(request)
-    if user:
-        return user
-    if x_api_key or authorization:
+    request_id = _ensure_request_id(request)
+    client = _client_ip(request)
+
+    from src.security.web_auth import COOKIE_NAME, is_web_auth_enabled, verify_token
+
+    token_cookie = request.cookies.get(COOKIE_NAME)
+    cookie_user = verify_token(token_cookie)
+    if cookie_user:
+        allowed, remaining = get_rate_limiter().allow(client)
+        request.state.rate_remaining = remaining
+        if not allowed:
+            audit_log(
+                "rate_limited",
+                request_id=request_id,
+                client=client,
+                detail={"path": str(request.url.path)},
+                level="warning",
+            )
+            raise HTTPException(status_code=429, detail="Rate limit exceeded")
+        return cookie_user
+
+    if x_api_key or authorization or is_auth_enabled():
         await require_auth(request, x_api_key, authorization)
         return "api"
+
+    if not is_web_auth_enabled():
+        allowed, remaining = get_rate_limiter().allow(client)
+        request.state.rate_remaining = remaining
+        if not allowed:
+            audit_log(
+                "rate_limited",
+                request_id=request_id,
+                client=client,
+                detail={"path": str(request.url.path)},
+                level="warning",
+            )
+            raise HTTPException(status_code=429, detail="Rate limit exceeded")
+        return "local"
+
     raise HTTPException(status_code=401, detail="请先登录")
+
+
+async def require_admin_access(
+    request: Request,
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    authorization: Optional[str] = Header(default=None),
+) -> str:
+    """高危管理/写操作入口：优先校验 API Key/JWT，其次校验管理员或单机 local。
+
+    若显式配置了 `DEEP_RAG_ADMIN_USERS`（逗号分隔），则仅允许名单内用户或 API Key 访问；
+    若启用了 `is_auth_enabled()` 且客户端携带有效 API Key/JWT，同样放行；
+    在未开启 API Key/JWT 且开启了 Web 多用户登录时，仅当未配置名单才放行已登录用户（兼容旧单人演示），
+    生产多租户部署应配置 `DEEP_RAG_ADMIN_USERS` 或 `API_KEY`。
+    """
+    user = await require_access(request, x_api_key, authorization)
+    if user in ("api", "local"):
+        return user
+    raw_admins = os.getenv("DEEP_RAG_ADMIN_USERS", "").strip()
+    if raw_admins:
+        allow = {u.strip().lower() for u in raw_admins.split(",") if u.strip()}
+        if user.lower() not in allow:
+            audit_log(
+                "admin_denied",
+                request_id=_ensure_request_id(request),
+                client=_client_ip(request),
+                detail={"user": user, "path": str(request.url.path)},
+                level="warning",
+            )
+            raise HTTPException(status_code=403, detail="需要管理员权限")
+    return user
+
+
+def _check_collection_or_raise(name: str) -> str:
+    from src.security.input_guard import validate_collection_name
+
+    try:
+        return validate_collection_name(name, allow_system=False)
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 class AuthRequest(BaseModel):
@@ -704,16 +798,31 @@ class AuthRequest(BaseModel):
 
 
 _LOGIN_ATTEMPTS: Dict[str, List[float]] = {}
+_LOGIN_ATTEMPTS_LOCK = threading.Lock()
+_LOGIN_ATTEMPTS_MAX_KEYS = 4096
 
 
 def _login_throttle(client: str) -> None:
-    """同一 IP 每分钟最多 8 次登录尝试，挡住最朴素的撞库。"""
+    """同一 IP 每分钟最多 8 次登录尝试；带线程锁与有界淘汰防内存膨胀。"""
     now = time.time()
-    bucket = [t for t in _LOGIN_ATTEMPTS.get(client, []) if now - t < 60]
-    if len(bucket) >= 8:
-        raise HTTPException(status_code=429, detail="尝试过于频繁，请一分钟后再试")
-    bucket.append(now)
-    _LOGIN_ATTEMPTS[client] = bucket
+    with _LOGIN_ATTEMPTS_LOCK:
+        # 达到上限前先清过期键；仍超限则淘汰最早记录
+        if len(_LOGIN_ATTEMPTS) >= _LOGIN_ATTEMPTS_MAX_KEYS:
+            expired = [
+                k
+                for k, ts_list in _LOGIN_ATTEMPTS.items()
+                if not ts_list or now - ts_list[-1] >= 60
+            ]
+            for k in expired:
+                _LOGIN_ATTEMPTS.pop(k, None)
+            while len(_LOGIN_ATTEMPTS) >= _LOGIN_ATTEMPTS_MAX_KEYS:
+                oldest = next(iter(_LOGIN_ATTEMPTS))
+                _LOGIN_ATTEMPTS.pop(oldest, None)
+        bucket = [t for t in _LOGIN_ATTEMPTS.get(client, []) if now - t < 60]
+        if len(bucket) >= 8:
+            raise HTTPException(status_code=429, detail="尝试过于频繁，请一分钟后再试")
+        bucket.append(now)
+        _LOGIN_ATTEMPTS[client] = bucket
 
 
 @app.post("/auth/register")
@@ -850,9 +959,14 @@ def get_llm_settings(request_id: str = Depends(require_access)):
 
 
 @app.post("/settings/llm")
-def set_llm_settings(payload: LLMSettings, request_id: str = Depends(require_access)):
+def set_llm_settings(
+    payload: LLMSettings,
+    request: Request,
+    user: str = Depends(require_admin_access),
+):
     from src.config import set_runtime_llm
 
+    request_id = _ensure_request_id(request)
     ok, err = set_runtime_llm(payload.backend, payload.model)
     if not ok:
         raise HTTPException(status_code=400, detail=err)
@@ -861,18 +975,20 @@ def set_llm_settings(payload: LLMSettings, request_id: str = Depends(require_acc
 
         fp = _ROOT / "data" / "runtime_llm.json"
         fp.parent.mkdir(parents=True, exist_ok=True)
-        fp.write_text(
+        tmp = fp.with_suffix(".tmp")
+        tmp.write_text(
             _json.dumps(
                 {"backend": payload.backend, "model": payload.model}, ensure_ascii=False
             ),
             encoding="utf-8",
         )
+        os.replace(tmp, fp)
     except Exception:
         logger.warning("模型选择未能持久化（本次已生效）", exc_info=True)
     audit_log(
         "llm_switched",
         request_id=request_id,
-        detail={"backend": payload.backend, "model": payload.model},
+        detail={"backend": payload.backend, "model": payload.model, "user": user},
     )
     return {"status": "ok", "backend": payload.backend, "model": payload.model}
 
@@ -900,12 +1016,10 @@ async def health():
 
 
 @app.post("/admin/cache/unload")
-async def unload_caches():
-    """把常驻内存的 BM25 与文档缓存放掉。
-
-    11 万块的 BM25 缓存一百多 MB，闲置时占着不划算；下次查询会重新读盘，
-    首次慢几秒，之后照常。用于内存吃紧时手动让路。
-    """
+async def unload_caches(
+    request: Request, user: str = Depends(require_admin_access)
+):
+    """把常驻内存的 BM25、FTS5 与文档缓存放掉（需管理权限）。"""
     import gc
 
     from src.retrieval import cache as _cache
@@ -918,7 +1032,16 @@ async def unload_caches():
         for k in list(_cache._doc_cache):
             _cache._doc_cache.pop(k, None)
             removed.append(f"docs:{k}")
+        for k in list(getattr(_cache, "_fts5_cache", {})):
+            _cache._fts5_cache.pop(k, None)
+            removed.append(f"fts5:{k}")
     gc.collect()
+    audit_log(
+        "cache_unloaded",
+        request_id=_ensure_request_id(request),
+        client=_client_ip(request),
+        detail={"user": user, "removed": len(removed)},
+    )
     return {"ok": True, "removed": removed, "hint": "下次查询会重新从磁盘加载"}
 
 
@@ -971,7 +1094,23 @@ async def readiness():
 
 
 @app.get("/metrics", response_class=PlainTextResponse)
-async def metrics():
+async def metrics(
+    request: Request,
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    authorization: Optional[str] = Header(default=None),
+):
+    metrics_token = os.getenv("DEEP_RAG_METRICS_TOKEN", "").strip()
+    if metrics_token:
+        import hmac as _hmac
+
+        provided = x_api_key or ""
+        if not provided and authorization and authorization.lower().startswith("bearer "):
+            provided = authorization[7:].strip()
+        if not provided or not _hmac.compare_digest(provided, metrics_token):
+            raise HTTPException(status_code=401, detail="Invalid metrics token")
+    elif is_auth_enabled():
+        await require_auth(request, x_api_key, authorization)
+
     uptime = int(time.time() - START_TIME)
     try:
         import psutil
@@ -985,6 +1124,7 @@ async def metrics():
         mem_used = 0
         mem_pct = 0.0
 
+    include_tenant = bool(metrics_token or is_auth_enabled())
     return (
         f"""# HELP deeprag_uptime_seconds Application uptime in seconds
 # TYPE deeprag_uptime_seconds gauge
@@ -1014,7 +1154,7 @@ deeprag_memory_usage_percent {mem_pct}
 # TYPE deeprag_info gauge
 deeprag_info{{version="{PACKAGE_VERSION}",capability="{CAPABILITY_VERSION}",vector_db="{VECTOR_DB}",agentic_rag="{ENABLE_AGENTIC_RAG}"}} 1
 """
-        + _render_extended_metrics()
+        + _render_extended_metrics(include_tenant=include_tenant)
     )
 
 
@@ -1027,7 +1167,7 @@ def _prom_label(value: Any) -> str:
     return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
-def _render_extended_metrics() -> str:
+def _render_extended_metrics(*, include_tenant: bool = False) -> str:
     """渲染成本 / 预算 / 节点耗时指标。
 
     任何异常都吞掉并返回注释行 —— /metrics 是监控通道，
@@ -1061,7 +1201,7 @@ def _render_extended_metrics() -> str:
                     f'{stats["cost_usd"]:.8f}'
                 )
 
-        if summary.get("by_tenant"):
+        if include_tenant and summary.get("by_tenant"):
             lines.append("\n# HELP deeprag_llm_cost_by_tenant_usd Cost per tenant")
             lines.append("# TYPE deeprag_llm_cost_by_tenant_usd counter")
             for tenant, stats in summary["by_tenant"].items():
@@ -1145,13 +1285,15 @@ async def get_budget(request_id: str = Depends(require_access)):
 @app.post("/budget")
 async def set_budget(
     payload: BudgetRequest,
-    request_id: str = Depends(require_access),
+    request: Request,
+    user: str = Depends(require_admin_access),
 ):
-    """设置预算上限与拦截策略（需鉴权）。
+    """设置预算上限与拦截策略（需管理权限）。
 
     enforce=True 后，/query 会在真正调用 LLM 之前做准入检查，
     超限直接返回 429，而不是把钱烧完再报错。
     """
+    request_id = _ensure_request_id(request)
     if not OBSERVABILITY_AVAILABLE:
         raise HTTPException(status_code=503, detail="可观测模块不可用")
     try:
@@ -1172,6 +1314,7 @@ async def set_budget(
                 "budget_usd": payload.budget_usd,
                 "warning_threshold": payload.warning_threshold,
                 "enforce": payload.enforce,
+                "user": user,
             },
         )
     except Exception:
@@ -1193,24 +1336,10 @@ async def list_collections(request_id: str = Depends(require_access)):
 
 @app.post("/index", response_model=IndexResponse)
 async def index_docs(
-    req: IndexRequest, request: Request, request_id: str = Depends(require_access)
+    req: IndexRequest, request: Request, user: str = Depends(require_admin_access)
 ):
-    """索引一个文档目录（服务端路径，不是上传）。
-
-    🔒 安全关键：docs_dir 必须过 `validate_index_path` 沙箱校验。这个校验
-    限制的是"允许被索引的根目录白名单"（INDEX_ALLOWED_ROOTS）。**去掉它
-    等于把整个文件系统开放给调用方读取**——用户可以传 `/etc` 或 `C:\\`，
-    然后靠检索结果把文件内容读出来。改这个端点时不要以"方便调试"为由放宽。
-
-    两级错误分别映射到不同状态码，语义不能混：
-        PermissionError → 403  路径合法但不在白名单内（策略拒绝）
-        ValueError      → 400  路径本身有问题（格式错误、不存在）
-        其余异常        → 500  索引过程真的失败了
-
-    500 的响应体只给 "Index failed"，**不回显异常内容**——内部路径和堆栈
-    属于敏感信息，只写进日志（logger.exception）与审计。这是刻意的取舍：
-    牺牲一点可调试性，换不泄漏服务端结构。
-    """
+    request_id = _ensure_request_id(request)
+    col_name = _check_collection_or_raise(req.collection_name)
     REQUEST_COUNT["index"] += 1
     client = _client_ip(request)
     try:
@@ -1221,7 +1350,7 @@ async def index_docs(
             "index_denied",
             request_id=request_id,
             client=client,
-            detail={"err": str(e)},
+            detail={"err": str(e), "user": user},
             level="warning",
         )
         raise HTTPException(status_code=403, detail=str(e))
@@ -1230,7 +1359,7 @@ async def index_docs(
         raise HTTPException(status_code=400, detail=str(e))
 
     try:
-        indexer = get_indexer(req.collection_name)
+        indexer = get_indexer(col_name)
         count = indexer.index_directory(str(docs_path))
     except Exception as e:
         REQUEST_COUNT["errors"] += 1
@@ -1239,7 +1368,7 @@ async def index_docs(
             "index_error",
             request_id=request_id,
             client=client,
-            detail={"err": str(e)},
+            detail={"err": str(e), "user": user},
             level="error",
         )
         raise HTTPException(status_code=500, detail="Index failed")
@@ -1249,13 +1378,14 @@ async def index_docs(
         request_id=request_id,
         client=client,
         detail={
-            "collection": req.collection_name,
+            "collection": col_name,
             "chunks": count,
             "path": str(docs_path),
+            "user": user,
         },
     )
     return IndexResponse(
-        collection_name=req.collection_name,
+        collection_name=col_name,
         indexed_chunks=count,
         request_id=request_id,
     )
@@ -1265,9 +1395,11 @@ async def index_docs(
 async def index_incremental(
     req: IncrementalIndexRequest,
     request: Request,
-    request_id: str = Depends(require_access),
+    user: str = Depends(require_admin_access),
 ):
     """三态索引：skip（等价旧行为）/ incremental（指纹增量）/ force（全量覆盖）。"""
+    request_id = _ensure_request_id(request)
+    col_name = _check_collection_or_raise(req.collection)
     REQUEST_COUNT["index"] += 1
     client = _client_ip(request)
 
@@ -1286,7 +1418,7 @@ async def index_incremental(
             "index_denied",
             request_id=request_id,
             client=client,
-            detail={"err": str(e)},
+            detail={"err": str(e), "user": user},
             level="warning",
         )
         raise HTTPException(status_code=403, detail=str(e))
@@ -1296,7 +1428,7 @@ async def index_incremental(
 
     try:
         stats = _index_directory_ex(
-            req.collection, str(docs_path), mode=mode, prune=req.prune
+            col_name, str(docs_path), mode=mode, prune=req.prune
         )
     except PermissionError as e:
         REQUEST_COUNT["errors"] += 1
@@ -1304,7 +1436,7 @@ async def index_incremental(
             "index_write_protected",
             request_id=request_id,
             client=client,
-            detail={"collection": req.collection, "err": str(e)[:300]},
+            detail={"collection": col_name, "err": str(e)[:300], "user": user},
             level="warning",
         )
         raise HTTPException(status_code=403, detail=f"{WRITE_PROTECTED_HINT}。{e}")
@@ -1320,7 +1452,7 @@ async def index_incremental(
             "index_error",
             request_id=request_id,
             client=client,
-            detail={"err": str(e)[:300]},
+            detail={"err": str(e)[:300], "user": user},
             level="error",
         )
         raise HTTPException(status_code=500, detail="Index failed")
@@ -1330,14 +1462,15 @@ async def index_incremental(
         request_id=request_id,
         client=client,
         detail={
-            "collection": req.collection,
+            "collection": col_name,
             "mode": mode,
             "prune": req.prune,
             "stats": stats,
+            "user": user,
         },
     )
     return IncrementalIndexResponse(
-        collection_name=req.collection,
+        collection_name=col_name,
         directory=str(docs_path),
         mode=mode,
         prune=req.prune,
@@ -1349,14 +1482,25 @@ async def index_incremental(
 if MULTIPART_AVAILABLE:
     from fastapi import File, Form, UploadFile
 
+    _MAX_UPLOAD_FILES = 10
+    _MAX_UPLOAD_FILE_BYTES = 5 * 1024 * 1024
+    _MAX_UPLOAD_TOTAL_BYTES = 15 * 1024 * 1024
+
     @app.post("/documents/upload", response_model=UploadResponse)
     async def upload_documents(
         request: Request,
         files: List[UploadFile] = File(..., description="待入库文档（可多选）"),
         collection: str = Form("default", description="目标集合名"),
-        request_id: str = Depends(require_access),
+        user: str = Depends(require_admin_access),
     ):
-        """接收上传文档 → 落临时目录 → incremental 入库 → 删除临时目录。"""
+        """接收上传文档 → 校验配额与集合名 → 落临时目录 → incremental 入库 → 删除临时目录。"""
+        request_id = _ensure_request_id(request)
+        col_name = _check_collection_or_raise(collection)
+        if len(files or []) > _MAX_UPLOAD_FILES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"单次最多上传 {_MAX_UPLOAD_FILES} 个文件",
+            )
         REQUEST_COUNT["index"] += 1
         client = _client_ip(request)
 
@@ -1364,6 +1508,7 @@ if MULTIPART_AVAILABLE:
         accepted: List[str] = []
         rejected: List[RejectedFile] = []
         tmpdir = tempfile.mkdtemp(prefix="deeprag_upload_")
+        total_bytes = 0
 
         try:
             for upload in files or []:
@@ -1382,11 +1527,39 @@ if MULTIPART_AVAILABLE:
                             reason=f"扩展名 {ext or '<none>'} 当前不可解析，支持：{', '.join(active_exts)}",
                         )
                     )
+                    try:
+                        await upload.close()
+                    except Exception:
+                        pass
                     continue
                 target = Path(tmpdir) / safe_name
+                file_bytes = 0
                 try:
                     with open(target, "wb") as fh:
-                        shutil.copyfileobj(upload.file, fh)
+                        while True:
+                            chunk = await upload.read(65536)
+                            if not chunk:
+                                break
+                            file_bytes += len(chunk)
+                            total_bytes += len(chunk)
+                            if file_bytes > _MAX_UPLOAD_FILE_BYTES:
+                                raise HTTPException(
+                                    status_code=413,
+                                    detail=f"文件 {safe_name} 超过单文件上限（5MB）",
+                                )
+                            if total_bytes > _MAX_UPLOAD_TOTAL_BYTES:
+                                raise HTTPException(
+                                    status_code=413,
+                                    detail="本次上传总大小超过上限（15MB）",
+                                )
+                            fh.write(chunk)
+                except HTTPException:
+                    try:
+                        if target.exists():
+                            target.unlink()
+                    except OSError:
+                        pass
+                    raise
                 except Exception as e:  # noqa: BLE001 - 单文件落盘失败不应中断整批
                     rejected.append(
                         RejectedFile(
@@ -1404,7 +1577,7 @@ if MULTIPART_AVAILABLE:
 
             if not accepted:
                 return UploadResponse(
-                    collection_name=collection,
+                    collection_name=col_name,
                     mode="incremental",
                     accepted=[],
                     rejected=rejected,
@@ -1422,7 +1595,7 @@ if MULTIPART_AVAILABLE:
 
             try:
                 stats = _index_directory_ex(
-                    collection, tmpdir, mode="incremental", prune=False
+                    col_name, tmpdir, mode="incremental", prune=False
                 )
             except PermissionError as e:
                 REQUEST_COUNT["errors"] += 1
@@ -1430,7 +1603,7 @@ if MULTIPART_AVAILABLE:
                     "upload_write_protected",
                     request_id=request_id,
                     client=client,
-                    detail={"collection": collection, "err": str(e)[:300]},
+                    detail={"collection": col_name, "err": str(e)[:300], "user": user},
                     level="warning",
                 )
                 raise HTTPException(
@@ -1445,7 +1618,7 @@ if MULTIPART_AVAILABLE:
                     "upload_error",
                     request_id=request_id,
                     client=client,
-                    detail={"err": str(e)[:300]},
+                    detail={"err": str(e)[:300], "user": user},
                     level="error",
                 )
                 raise HTTPException(status_code=500, detail="Upload index failed")
@@ -1457,14 +1630,16 @@ if MULTIPART_AVAILABLE:
             request_id=request_id,
             client=client,
             detail={
-                "collection": collection,
+                "collection": col_name,
                 "accepted": len(accepted),
                 "rejected": len(rejected),
+                "bytes": total_bytes,
                 "stats": stats,
+                "user": user,
             },
         )
         return UploadResponse(
-            collection_name=collection,
+            collection_name=col_name,
             mode="incremental",
             accepted=accepted,
             rejected=rejected,
@@ -1490,22 +1665,22 @@ else:  # pragma: no cover - 依赖缺失时的降级分支
 
 @app.get("/collections/{name}/stats", response_model=CollectionStatsResponse)
 async def collection_stats_endpoint(
-    name: str, request_id: str = Depends(require_access)
+    name: str, request: Request, user: str = Depends(require_access)
 ):
     """集合采样统计：向量数、schema 版本分布、写保护状态、样本 source。"""
+    col_name = _check_collection_or_raise(name)
+    request_id = _ensure_request_id(request)
     try:
         from src.ui.vector_db_manager import collection_stats
 
-        data = collection_stats(name, sample_limit=200, source_limit=20)
+        data = collection_stats(col_name, sample_limit=200, source_limit=20)
     except Exception as e:
         REQUEST_COUNT["errors"] += 1
         logger.exception("Collection stats failed")
-        raise HTTPException(
-            status_code=500, detail=f"Collection stats failed: {str(e)[:200]}"
-        )
+        raise HTTPException(status_code=500, detail="Collection stats failed")
 
     if not data.get("exists"):
-        raise HTTPException(status_code=404, detail=f"Collection not found: {name}")
+        raise HTTPException(status_code=404, detail=f"Collection not found: {col_name}")
 
     return CollectionStatsResponse(request_id=request_id, **data)
 
@@ -1782,24 +1957,11 @@ def _persist_history(
 
 @app.post("/query", response_model=QueryResponse)
 def query_endpoint(
-    req: QueryRequest, request: Request, request_id: str = Depends(require_access)
+    req: QueryRequest, request: Request, user: str = Depends(require_access)
 ):
-    """单次 RAG 查询（非流式）。要逐字输出请用 /query/stream。
-
-    执行顺序（每一步都可能提前返回，顺序有意如此）：
-        1. sanitize_question   输入清洗。返回 (清洗后问题, 警告列表)。
-                               清洗失败抛 ValueError → 400
-        2. _enforce_budget_or_429  预算熔断，超限 → 429。
-                               **放在真正查询之前**，避免先花掉成本再拒绝
-        3. rag_query           真正的检索+生成。异常 → 500（响应体脱敏）
-
-    清洗产生的 warnings 会随响应一起返回给调用方——被清洗掉的字符不该
-    静默消失，让调用方知道"你发的内容被改动过"。
-
-    no_knowledge 与 hallucination_score 会写进审计日志：
-    这两个值是判断"这次回答可不可信"的关键，出问题时按 request_id 一查
-    就能看到当时的可信度信号。
-    """
+    """单次 RAG 查询（非流式）。要逐字输出请用 /query/stream。"""
+    request_id = _ensure_request_id(request)
+    col_name = _check_collection_or_raise(req.collection_name)
     REQUEST_COUNT["query"] += 1
     client = _client_ip(request)
     try:
@@ -1810,37 +1972,41 @@ def query_endpoint(
 
     _enforce_budget_or_429(request_id, client)
 
+    t0 = time.time()
     try:
         result = rag_query(
             question,
-            collection_name=req.collection_name,
+            collection_name=col_name,
             max_retries=req.max_retries,
         )
     except Exception as e:
         REQUEST_COUNT["errors"] += 1
+        latency_guard.record(time.time() - t0)
         logger.exception("Query failed")
         audit_log(
             "query_error",
             request_id=request_id,
             client=client,
-            detail={"err": str(e)[:300]},
+            detail={"err": str(e)[:300], "user": user},
             level="error",
         )
         raise HTTPException(status_code=500, detail="Query failed")
+    latency_guard.record(time.time() - t0)
 
     audit_log(
         "query_ok",
         request_id=request_id,
         client=client,
         detail={
-            "collection": req.collection_name,
+            "collection": col_name,
+            "user": user,
             "no_knowledge": bool(result.get("no_knowledge")),
             "hallucination_score": result.get("hallucination_score"),
         },
     )
 
     _persist_history(
-        question, result, str(result.get("mode") or get_retrieval_mode()), request_id
+        question, result, str(result.get("mode") or get_retrieval_mode()), user
     )
 
     return QueryResponse(
@@ -1869,12 +2035,9 @@ def query_endpoint(
 def query_stream(
     req: QueryRequest, request: Request, user: str = Depends(require_access)
 ):
-    """流式查询：token 逐字下发，metadata 收尾。
-
-    与旧实现的区别：不再先跑完 LangGraph 再一次性吐结果，而是直接走
-    src.pipeline.run.stream_query（手写顺序链，生成阶段逐 token yield）。
-    延迟没变，但首字延迟从「整条链路」降到「检索完成」，等待感消失。
-    """
+    """流式查询：token 逐字下发，metadata 收尾。"""
+    request_id = _ensure_request_id(request)
+    col_name = _check_collection_or_raise(req.collection_name)
     REQUEST_COUNT["query_stream"] += 1
     client = _client_ip(request)
     try:
@@ -1883,7 +2046,7 @@ def query_stream(
         REQUEST_COUNT["errors"] += 1
         raise HTTPException(status_code=400, detail=str(e))
 
-    _enforce_budget_or_429(request_id="", client=client)
+    _enforce_budget_or_429(request_id=request_id, client=client)
 
     profile = _PROFILE_PRESETS.get(
         (req.profile or "balanced").lower(), _PROFILE_PRESETS["balanced"]
@@ -1895,19 +2058,22 @@ def query_stream(
     if auto_downgraded:
         profile = _PROFILE_PRESETS["fast"]
     top_k = int(req.top_k or profile["top_k"])
+    cancel_event = threading.Event()
 
     def sse(obj: Dict[str, Any]) -> str:
         return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
     def event_stream():
         t0 = time.time()
+        recorded = False
         yield sse(
             {
                 "type": "accepted",
                 "profile": "fast" if auto_downgraded else (req.profile or "balanced"),
                 "top_k": top_k,
-                "collection": req.collection_name,
+                "collection": col_name,
                 "degraded": auto_downgraded,
+                "request_id": request_id,
             }
         )
         try:
@@ -1920,14 +2086,17 @@ def query_stream(
             collected_stages: List[Dict[str, Any]] = []
             for ev in rag_stream_query(
                 question,
-                collection_name=req.collection_name,
+                collection_name=col_name,
                 max_retries=min(int(req.max_retries), profile["retries"]),
                 mode=None if profile["mode"] == "auto" else profile["mode"],
                 top_k=top_k,
                 run_checks=profile["checks"],
                 allow_web=profile["web"],
                 profile="fast" if auto_downgraded else (req.profile or "balanced"),
+                cancel_event=cancel_event,
             ):
+                if cancel_event.is_set():
+                    break
                 if ev.get("type") == "token":
                     yield sse({"type": "token", "content": ev.get("content", "")})
                 elif ev.get("type") == "stage":
@@ -1958,37 +2127,44 @@ def query_stream(
                 profile="fast" if auto_downgraded else (req.profile or "balanced"),
                 top_k=top_k,
             )
-            # 先落历史再发收尾事件：客户端收到 done 后立刻断开时，生成器可能被取消，
-            # 写在两个 yield 之后的历史就会丢（"为什么没有历史记录"的直接成因之一）。
+            payload["request_id"] = request_id
             _persist_history(question, final, payload["mode"], user)
             latency_guard.record(time.time() - t0)
+            recorded = True
             yield sse(payload)
             yield sse(
                 {
                     "type": "done",
-                    "request_id": payload["request_id"],
+                    "request_id": request_id,
                     "mode": payload["mode"],
                 }
             )
 
             audit_log(
                 "query_stream_ok",
-                request_id=payload["request_id"],
+                request_id=request_id,
                 client=client,
                 detail={
+                    "user": user,
                     "no_knowledge": payload["no_knowledge"],
                     "hallucination_score": payload["hallucination_score"],
                 },
             )
         except GeneratorExit:
-            logger.info("Stream client disconnected early")
+            cancel_event.set()
+            logger.info("Stream client disconnected early (request_id=%s)", request_id)
             return
         except Exception as e:
+            cancel_event.set()
             REQUEST_COUNT["errors"] += 1
+            if not recorded:
+                latency_guard.record(time.time() - t0)
+                recorded = True
             logger.exception("Stream query failed")
-            yield sse(
-                {"type": "error", "message": "Query failed", "detail": str(e)[:200]}
-            )
+            yield sse({"type": "error", "message": "Query failed"})
+        finally:
+            if not recorded:
+                latency_guard.record(time.time() - t0)
 
     return StreamingResponse(
         event_stream(),
@@ -2169,6 +2345,12 @@ def collections_all(request_id: str = Depends(require_access)):
 
         target_dim = int(_resolve_vector_size())
         items = list_collection_stats()
+        # 隐藏内部系统集合（如 _deeprag_sys，内含 session secret）
+        items = [
+            it
+            for it in items
+            if not str(it.get("name") or "").startswith("_")
+        ]
         # 有内容的排前面；维度匹配当前 embedding 的集合优先，避免默认落到错维旧库
         default_col = (QDRANT_COLLECTION or "").strip()
         for it in items:
@@ -2219,8 +2401,7 @@ def collection_docs(
     name: str, limit: int = 10, request_id: str = Depends(require_access)
 ):
     """抽样查看集合内文档（payload 里的 content 与元数据）。只读。"""
-    if not re.match(r"^[A-Za-z0-9_.\-]{1,128}$", name or ""):
-        raise HTTPException(status_code=400, detail="非法的集合名")
+    name = _check_collection_or_raise(name)
     limit = max(1, min(int(limit or 10), 50))
     try:
         from src.retrieval.qdrant_client_factory import get_qdrant_client
@@ -2268,8 +2449,7 @@ def collection_search(
     request_id: str = Depends(require_access),
 ):
     """在集合内搜片段：BM25 + 向量混合检索，返回正文、来源与分数。只读。"""
-    if not re.match(r"^[A-Za-z0-9_.\-]{1,128}$", name or ""):
-        raise HTTPException(status_code=400, detail="非法的集合名")
+    name = _check_collection_or_raise(name)
     query = (q or "").strip()
     if not query:
         raise HTTPException(status_code=400, detail="q 不能为空")
@@ -2425,10 +2605,13 @@ def get_runtime_settings(request_id: str = Depends(require_access)):
 
 @app.post("/settings/runtime")
 def set_runtime_settings(
-    payload: RuntimeSettings, request_id: str = Depends(require_access)
+    payload: RuntimeSettings,
+    request: Request,
+    user: str = Depends(require_admin_access),
 ):
     import src.config as cfg
 
+    request_id = _ensure_request_id(request)
     if payload.reranker is not None:
         cfg.ENABLE_RERANKER = bool(payload.reranker)
     if payload.retrieval_mode:
@@ -2439,7 +2622,7 @@ def set_runtime_settings(
     audit_log(
         "runtime_settings",
         request_id=request_id,
-        detail={"reranker": payload.reranker, "mode": payload.retrieval_mode},
+        detail={"reranker": payload.reranker, "mode": payload.retrieval_mode, "user": user},
     )
     return {"status": "ok"}
 

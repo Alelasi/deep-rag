@@ -515,10 +515,17 @@ def get_cached_bm25(collection_name: str, builder_fn: Callable[[], Any]) -> Any:
 _llm_cache: "TTLCache" = TTLCache(ttl=_CACHE_TTL, max_size=_MAX_CACHE_SIZE, lru=True)
 
 
-def _make_cache_key(question: str, context: str, model: str = "") -> str:
-    """生成缓存键"""
-    raw = f"{question}|||{context[:500]}|||{model}"
-    return hashlib.md5(raw.encode(), usedforsecurity=False).hexdigest()
+def _make_cache_key(
+    question: str,
+    context: str,
+    model: str = "",
+    collection_name: str = "",
+    tenant_id: str = "",
+) -> str:
+    """生成缓存键（完整哈希 context，并隔离 collection 与 tenant）。"""
+    ctx_hash = hashlib.sha256((context or "").encode("utf-8")).hexdigest()[:24]
+    raw = f"{collection_name}|||{tenant_id}|||{question}|||{ctx_hash}|||{model}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
 
 def get_cached_llm_response(cache_key: str) -> Optional[str]:
@@ -534,18 +541,33 @@ def set_cached_llm_response(cache_key: str, response: str) -> None:
     _llm_cache.set(cache_key, response)
 
 
-def make_llm_cache_key(question: str, context: str, model: str = "") -> str:
+def make_llm_cache_key(
+    question: str,
+    context: str,
+    model: str = "",
+    collection_name: str = "",
+    tenant_id: str = "",
+) -> str:
     """公开接口：生成LLM缓存键"""
-    return _make_cache_key(question, context, model)
+    return _make_cache_key(
+        question,
+        context,
+        model,
+        collection_name=collection_name,
+        tenant_id=tenant_id,
+    )
 
 
 # === 缓存管理 ===
 
 
 def invalidate_collection(collection_name: str) -> None:
-    """失效某个collection的内存与磁盘缓存（文档更新时调用）"""
+    """失效某个collection的内存与磁盘缓存（文档更新时调用，含 FTS5 索引）。"""
     with _cache_lock:
-        for cache in [_doc_cache, _bm25_cache]:
+        caches = [_doc_cache, _bm25_cache]
+        if "_fts5_cache" in globals() and isinstance(globals()["_fts5_cache"], dict):
+            caches.append(globals()["_fts5_cache"])
+        for cache in caches:
             if collection_name in cache:
                 del cache[collection_name]
                 logger.info(f"Cache invalidated: {collection_name}")
@@ -557,6 +579,21 @@ def invalidate_collection(collection_name: str) -> None:
                 try:
                     if p.exists():
                         p.unlink()
+                except OSError:
+                    pass
+        # 同步清理 FTS5 SQLite 磁盘缓存及其 WAL/SHM 伴随文件
+        fts_safe = hashlib.md5(
+            collection_name.encode("utf-8"), usedforsecurity=False
+        ).hexdigest()[:12]
+        for fts_pattern in (
+            f"fts5_{collection_name}.sqlite3*",
+            f"fts5_{fts_safe}.sqlite3*",
+        ):
+            for fp in CACHE_DIR.glob(fts_pattern):
+                try:
+                    if fp.is_file():
+                        fp.unlink()
+                        logger.info(f"FTS5 cache removed: {fp.name}")
                 except OSError:
                     pass
 

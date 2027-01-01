@@ -52,13 +52,14 @@ class TestRagasEvaluatorOffline:
         score_long = ev.evaluate_answer_relevancy("量子纠缠", base_ans + "补" * 1020, [])
         assert score_normal > score_mid >= score_long > 0
 
-        # context_precision
+        # context_precision（位置敏感 MAP@K：[rel, irrel] -> 1.0，[irrel, rel] -> 0.5）
         assert ev.evaluate_context_precision("q", []) == 0.0
         ctxs = [
             {"content": "量子纠缠定义", "grade": "relevant"},
             {"content": "无关天气", "grade": "irrelevant"},
         ]
-        assert ev.evaluate_context_precision("q", ctxs) == 0.5
+        assert ev.evaluate_context_precision("q", ctxs) == 1.0
+        assert ev.evaluate_context_precision("q", list(reversed(ctxs))) == 0.5
 
         # context_recall 四路分支：空 / ground_truth / answer / 默认 relevant 计数
         assert ev.evaluate_context_recall([]) == 0.0

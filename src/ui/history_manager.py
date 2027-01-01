@@ -1,6 +1,8 @@
 """Q&A 历史记录 — 保存到 JSON 文件，支持查看/搜索/清空"""
 
 import json
+import os
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -8,14 +10,16 @@ from typing import Dict, List, Optional
 HISTORY_FILE = (
     Path(__file__).resolve().parent.parent.parent / "data" / "chat_history.json"
 )
+_HISTORY_LOCK = threading.Lock()
 
 
 def _ensure_file():
     """确保历史记录文件存在"""
     HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
     if not HISTORY_FILE.exists():
-        with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-            json.dump([], f)
+        tmp = HISTORY_FILE.with_suffix(".tmp")
+        tmp.write_text("[]", encoding="utf-8")
+        os.replace(tmp, HISTORY_FILE)
 
 
 def save_qa(
@@ -36,24 +40,31 @@ def save_qa(
         citations: 引用来源
         agent_trace: Agent 决策轨迹
     """
-    _ensure_file()
-    with open(HISTORY_FILE, "r", encoding="utf-8") as f:
-        history = json.load(f)
-    record = {
-        "timestamp": datetime.now().isoformat(),
-        "question": question,
-        "answer": answer,
-        "mode": mode,
-        "metrics": metrics or {},
-        "citations": citations or [],
-        "agent_trace": agent_trace or [],
-    }
-    history.append(record)
-    # 限制最大记录数
-    if len(history) > 1000:
-        history = history[-1000:]
-    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-        json.dump(history, f, ensure_ascii=False, indent=2)
+    with _HISTORY_LOCK:
+        _ensure_file()
+        try:
+            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+                history = json.load(f)
+            if not isinstance(history, list):
+                history = []
+        except (OSError, json.JSONDecodeError, ValueError):
+            history = []
+        record = {
+            "timestamp": datetime.now().isoformat(),
+            "question": question,
+            "answer": answer,
+            "mode": mode,
+            "metrics": metrics or {},
+            "citations": citations or [],
+            "agent_trace": agent_trace or [],
+        }
+        history.append(record)
+        # 限制最大记录数
+        if len(history) > 1000:
+            history = history[-1000:]
+        tmp = HISTORY_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, HISTORY_FILE)
 
 
 def load_history(limit: int = 50) -> List[Dict]:

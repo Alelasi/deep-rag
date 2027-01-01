@@ -382,6 +382,7 @@ def stream_query(
     run_checks: bool = True,
     allow_web: bool = True,
     profile: str = "",
+    cancel_event=None,
 ):
     """流式执行RAG查询，生成阶段逐token yield
 
@@ -396,20 +397,31 @@ def stream_query(
         metadata 一定在最后一条，且只发一次；调用方可以据此判断流结束。
     """
     import os as _os
+    import threading as _threading
     import time as _t
 
-    def _stage(m):
-        """把阶段名追加写入 logs/stage_trace.log，用于定位流式请求卡在哪一步。
+    _trace_enabled = _os.getenv("DEEP_RAG_STAGE_TRACE", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    _trace_lock = _threading.Lock()
 
-        为什么要这个：流式链路一旦卡住，前端只表现为"不出字"，看不出卡在检索还是
-        生成。写阶段日志后，看最后一行就能定位。任何异常都吞掉——埋点绝不能
-        反过来把主流程搞挂。
-        """
+    def _stage(m):
+        """仅在显式开启 DEEP_RAG_STAGE_TRACE=1 时把阶段名加锁追加写入 logs/stage_trace.log。"""
+        if not _trace_enabled:
+            return
         try:
             _os.makedirs("logs", exist_ok=True)
-            with open("logs/stage_trace.log", "a", encoding="utf-8") as _f:
-                _f.write(f"{_t.strftime('%H:%M:%S')} {m}\n")
-                _f.flush()
+            log_path = "logs/stage_trace.log"
+            with _trace_lock:
+                # 单文件超过 5MB 时轮转覆盖，防止无界增长
+                if _os.path.exists(log_path) and _os.path.getsize(log_path) > 5 * 1024 * 1024:
+                    _os.replace(log_path, log_path + ".1")
+                with open(log_path, "a", encoding="utf-8") as _f:
+                    _f.write(f"{_t.strftime('%H:%M:%S')} {m}\n")
+                    _f.flush()
         except Exception as _stage_exc:
             log.debug("[Stream] 写入 stage_trace.log 失败: %s", _stage_exc)
 
@@ -434,6 +446,7 @@ def stream_query(
             run_checks=run_checks,
             allow_web=allow_web,
             profile=profile,
+            cancel_event=cancel_event,
             _t=_t,
             _t_start=_t_start,
             _stage=_stage,
@@ -454,6 +467,7 @@ def _stream_query_body(
     run_checks: bool = True,
     allow_web: bool = True,
     profile: str = "",
+    cancel_event=None,
     _t=None,
     _t_start: float = 0.0,
     _stage=None,
@@ -638,9 +652,14 @@ def _stream_query_body(
             for i, doc in enumerate(retrieve_result["results"])
         ]
     else:
+        from src.pipeline.caches import _peek_cached_bm25
+
         indexer = get_indexer(collection_name)
+        cached_bm25 = _peek_cached_bm25(collection_name) if USE_QDRANT else None
         retriever_obj = (
-            QdrantHybridRetriever(indexer) if USE_QDRANT else HybridRetriever(indexer)
+            QdrantHybridRetriever(indexer, bm25=cached_bm25)
+            if USE_QDRANT
+            else HybridRetriever(indexer)
         )
         docs = retriever_obj.retrieve(query_to_retrieve, top_k=int(top_k))
     _stage("RETRIEVE_DONE")
@@ -679,6 +698,19 @@ def _stream_query_body(
                 {**wr, "grade": "relevant", "relevance_score": 0.5, "reasoning": "web"}
             )
 
+    # 4.5 间接提示注入观测扫描（不修改文档内容，告警随诊断与日志留痕）
+    injection_warnings: list[str] = []
+    try:
+        from src.security.input_guard import scan_untrusted_context
+
+        injection_warnings = scan_untrusted_context(source_docs)
+        if injection_warnings:
+            log.warning(
+                "[Stream] 检索片段命中可疑间接注入信号: %s", injection_warnings[:5]
+            )
+    except Exception as _inj_exc:
+        log.debug("[Stream] 间接注入扫描跳过: %s", _inj_exc)
+
     # 5. 流式生成（注入多轮 prior）
     if prior_context:
         source_docs = [
@@ -711,6 +743,9 @@ def _stream_query_body(
             question_type=str(analyze_result.get("question_type") or ""),
             profile=profile,
         ):
+            if cancel_event is not None and cancel_event.is_set():
+                log.info("[Stream] 收到取消信号，提前停止生成循环")
+                return
             answer_parts.append(token)
             _tok_n += 1
             if _tok_n % 5 == 0:
@@ -768,20 +803,15 @@ def _stream_query_body(
     conflicts = resolve_conflicts(question, relevant_graded) if run_checks else []
     _stage("CONFLICTS_DONE")
 
-    # 8. 提取引用
-    # 判定口径是「溯源字符串真的出现在答案里」才认这条引用：
-    #   · source 出现在答案中（模型照抄了来源名），或
-    # 8. 统一使用 [n] 编号 + 原文片段定位提取引用（回落文件名与 top-1）
+    # 8. 统一使用 [n] 编号 + 原文片段定位提取引用（拒答态禁用 top-1 fallback，避免强贴无关来源）
     from src.agents.citation_extractor import extract_citations
 
-    citations = extract_citations(answer, source_docs, mode="hybrid")
+    _looks_refused = len(source_docs) == 0 or ("知识库中未找到可靠依据" in answer)
+    citations = extract_citations(
+        answer, source_docs, mode="hybrid", allow_fallback=not _looks_refused
+    )
 
-    # 9. 构造完整 state
-    # 流式链路的最终 state 是**手工拼**出来的（不像同步链路能从 checkpointer 取），
-    # 所以字段最容易和同步版跑偏。改动这里时对照 query() 的返回值一起改。
-    # 注意 retrieved_docs 放的是归一化后的 docs（未筛选），graded_docs 才是评分结果，
-    # 下游要算"召回了几条"用前者、算"有几条能用"用后者，别混。
-    # irrelevant_count 与 relevant_count 都从 graded 现算，不缓存中间值。
+    # 9. 构造完整 state 与对齐同步链路的出口守卫
     no_knowledge = len(source_docs) == 0 or (
         "知识库中未找到可靠依据" in answer and not citations
     )
@@ -812,6 +842,7 @@ def _stream_query_body(
         "max_retries": max_retries,
         "need_human_review": check_confidence(graded),
         "errors": [_stream_err] if _stream_err else [],
+        "security_warnings": injection_warnings,
         "mode": actual_mode,
         "history": [
             f"Query type: {analyze_result.get('question_type', 'unknown')}",
@@ -828,6 +859,12 @@ def _stream_query_body(
         "agent_reason": "",
         "retrieval_round": 0,
     }
+    # 与同步 query() 出口对齐：域名不匹配与专名零证据/空答拒答守卫
+    try:
+        final_state = _guard_domain_mismatch(question, final_state)
+        final_state = _ensure_answer_or_refuse(question, final_state)
+    except Exception as _guard_exc:
+        log.debug("[Stream] 出口守卫执行跳过: %s", _guard_exc)
     if _build_diag:
         final_state["diagnostics"] = _build_diag(
             final_state,

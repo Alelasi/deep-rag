@@ -194,9 +194,13 @@ class CostTracker:
                     try:
                         self.encodings[model] = tiktoken.encoding_for_model(model)
                     except Exception:
-                        # 下载/依赖不可用（如缺 requests），标记该模型编码不可用
-                        self.encodings[model] = None
-                        self._tiktoken_disabled = True
+                        # 未知模型名（如国产/免费模型）回落到通用 cl100k_base，不永久禁用进程级 tiktoken
+                        try:
+                            self.encodings[model] = tiktoken.get_encoding("cl100k_base")
+                        except Exception:
+                            # 离线且无本地编码缓存时，仅对本次加载失败置位降级
+                            self.encodings[model] = None
+                            self._tiktoken_disabled = True
 
                 encoding = self.encodings[model]
 

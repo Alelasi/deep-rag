@@ -131,24 +131,26 @@ _IPV4_RE = re.compile(
     r"(?!\d)(?!\.\d)(?![A-Za-z0-9_\-])"
 )
 
-# API Key 形态一：sk- / rk- / pk- 前缀密钥（OpenAI / 各类网关常见）。
+# API Key 形态一：常见网关与云厂商前缀密钥（OpenAI / Groq / Cerebras / Google / Cloudflare 等）。
 _API_KEY_PREFIX_RE = re.compile(
-    r"(?<![A-Za-z0-9_\-])(?:sk|rk|pk)-[A-Za-z0-9_\-]{8,}(?![A-Za-z0-9_\-])"
+    r"(?<![A-Za-z0-9_\-])"
+    r"(?:(?:sk|rk|pk|csk|ms)-[A-Za-z0-9_\-]{8,}|(?:gsk|cfut|cfat)_[A-Za-z0-9_\-]{8,}|AIza[A-Za-z0-9_\-]{20,})"
+    r"(?![A-Za-z0-9_\-])"
 )
 
 # API Key 形态二：Authorization: Bearer <token>。
 # 用 ASCII 前断言替代 \b，避免「鉴权Bearer xxx」漏检。
 _API_KEY_BEARER_RE = re.compile(r"(?<![A-Za-z0-9_])[Bb]earer\s+[A-Za-z0-9._\-+/=]{8,}")
 
-# API Key 形态三：key=value / key: value 形式的凭据。
+# API Key 形态三：key=value / key: value 及 JSON `"key": "value"` 形式的凭据。
 # 值长度下限 6，防止 "token: 1234"、"port: 6333" 这类短数字被误伤；
 # 键名白名单化，保证 "localhost:6333" 不会命中。
 _API_KEY_KV_RE = re.compile(
     r"(?<![A-Za-z0-9_])"
-    r"(?:api[_\-]?key|apikey|access[_\-]?token|auth[_\-]?token|refresh[_\-]?token"
-    r"|secret[_\-]?key|client[_\-]?secret|secret|password|passwd|pwd|token)"
+    r"[\"']?(?:api[_\-]?key|apikey|access[_\-]?token|auth[_\-]?token|refresh[_\-]?token"
+    r"|secret[_\-]?key|client[_\-]?secret|secret|password|passwd|pwd|token)[\"']?"
     r"\s*[=:]\s*"
-    r"[\"']?[A-Za-z0-9._\-+/=]{6,}[\"']?",
+    r"[\"']?[A-Za-z0-9._\-+/=$]{6,}[\"']?",
     re.IGNORECASE,
 )
 
@@ -517,13 +519,19 @@ def install_pii_log_filter(
         return None
 
     target = logger if logger is not None else logging.getLogger()
+    flt: Optional[PIIRedactingFilter] = None
     for existing in target.filters:
         if isinstance(existing, PIIRedactingFilter):
-            return existing  # 幂等：已安装则复用
-
-    flt = PIIRedactingFilter(redactor=redactor)
-    target.addFilter(flt)
-    log.debug("PII 日志脱敏 filter 已安装到 logger=%s", target.name)
+            flt = existing  # 幂等：已安装则复用
+            break
+    if flt is None:
+        flt = PIIRedactingFilter(redactor=redactor)
+        target.addFilter(flt)
+    # 同步挂载到 target 的每个 Handler，确保子 logger 传播上来的记录也会被脱敏
+    for h in list(getattr(target, "handlers", [])):
+        if not any(isinstance(f, PIIRedactingFilter) for f in h.filters):
+            h.addFilter(flt)
+    log.debug("PII 日志脱敏 filter 已安装到 logger=%s (含 handlers)", target.name)
     return flt
 
 

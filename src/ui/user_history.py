@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List
@@ -23,6 +24,17 @@ _ROOT = Path(__file__).resolve().parents[2]
 HISTORY_DIR = _ROOT / "data" / "history"
 MAX_PER_USER = 500
 _SYNCED_USERS: set[str] = set()
+_USER_LOCKS: Dict[str, threading.Lock] = {}
+_USER_LOCKS_GUARD = threading.Lock()
+
+
+def _user_lock(user: str) -> threading.Lock:
+    with _USER_LOCKS_GUARD:
+        lock = _USER_LOCKS.get(user)
+        if lock is None:
+            lock = threading.Lock()
+            _USER_LOCKS[user] = lock
+        return lock
 
 
 def _file(user: str) -> Path:
@@ -92,19 +104,20 @@ def add(
     agent_trace: List | None = None,
     timestamp: str = "",
 ) -> None:
-    items = _read(user)
-    items.append(
-        {
-            "timestamp": timestamp or datetime.now().isoformat(),
-            "question": question,
-            "answer": answer,
-            "mode": mode,
-            "metrics": metrics or {},
-            "citations": citations or [],
-            "agent_trace": agent_trace or [],
-        }
-    )
-    _write(user, items[-MAX_PER_USER:])
+    with _user_lock(user):
+        items = _read(user)
+        items.append(
+            {
+                "timestamp": timestamp or datetime.now().isoformat(),
+                "question": question,
+                "answer": answer,
+                "mode": mode,
+                "metrics": metrics or {},
+                "citations": citations or [],
+                "agent_trace": agent_trace or [],
+            }
+        )
+        _write(user, items[-MAX_PER_USER:])
 
 
 def load(user: str, limit: int = 100) -> List[Dict]:

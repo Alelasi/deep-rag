@@ -202,3 +202,100 @@ def apply_source_diversification(
         kept.append(d)
 
     return kept
+
+
+def _doc_token_set(doc: Any) -> set[str]:
+    """抽取文档词/二元组集合，用于零依赖 MMR 相似度计算。"""
+    import re
+
+    content = (
+        str(doc.get("content") or doc.get("text") or "")
+        if isinstance(doc, dict)
+        else str(getattr(doc, "content", "") or "")
+    )
+    text = content.lower()
+    tokens: set[str] = set()
+    # 英文/数字词
+    tokens.update(re.findall(r"[a-z0-9_]{2,}", text))
+    # 中文字符二元组（无 jieba 依赖也能稳定估算语义/字面重合）
+    for seg in re.findall(r"[\u4e00-\u9fff]+", text):
+        if len(seg) == 1:
+            tokens.add(seg)
+        else:
+            for i in range(len(seg) - 1):
+                tokens.add(seg[i : i + 2])
+    return tokens
+
+
+def apply_mmr(
+    docs: List[Any],
+    top_k: int | None = None,
+    lambda_mult: float = 0.7,
+) -> List[Any]:
+    """零依赖 Jaccard MMR 重排（借鉴 kotaemon/WeKnora 去冗余思路）。
+
+    在不引入 NumPy/向量矩阵的前提下，利用候选片段的词/二元组集合计算最大 Jaccard 相似度，
+    按 ``lambda * rel_norm - (1 - lambda) * max_sim`` 贪心选出兼具相关性与多样性的子集。
+    """
+    if not docs or len(docs) <= 1:
+        return list(docs or [])
+    k = len(docs) if top_k is None or top_k <= 0 else min(int(top_k), len(docs))
+    lam = max(0.0, min(1.0, float(lambda_mult)))
+
+    # 归一化相关性分：若外部无显式分值，则按原始位次倒数兜底
+    raw_scores: list[float] = []
+    for idx, d in enumerate(docs):
+        if isinstance(d, dict):
+            meta = d.get("metadata") or {}
+            sc = (
+                meta.get("rrf_score")
+                if meta.get("rrf_score") is not None
+                else d.get("relevance_score", d.get("_score", d.get("score")))
+            )
+        else:
+            sc = getattr(d, "score", None)
+        raw_scores.append(float(sc) if sc is not None else 1.0 / (idx + 1))
+
+    max_s = max(raw_scores)
+    min_s = min(raw_scores)
+    if max_s > 1e-9 and min_s >= 0.0:
+        # 非负分数采用比例归一化，避免少量样本下最低分被硬压成 0 导致去冗余失效
+        rel_scores = [s / max_s for s in raw_scores]
+    else:
+        span = max_s - min_s
+        if span > 1e-9:
+            rel_scores = [(s - min_s) / span for s in raw_scores]
+        else:
+            rel_scores = [1.0 - idx / max(len(docs), 1) for idx in range(len(docs))]
+
+    token_sets = [_doc_token_set(d) for d in docs]
+    selected: list[int] = []
+    remaining = list(range(len(docs)))
+
+    while remaining and len(selected) < k:
+        best_idx = remaining[0]
+        best_val = -1e9
+        for i in remaining:
+            if not selected:
+                mmr_val = rel_scores[i]
+            else:
+                ti = token_sets[i]
+                max_sim = 0.0
+                if ti:
+                    for j in selected:
+                        tj = token_sets[j]
+                        if not tj:
+                            continue
+                        union_len = len(ti | tj)
+                        if union_len:
+                            sim = len(ti & tj) / union_len
+                            if sim > max_sim:
+                                max_sim = sim
+                mmr_val = lam * rel_scores[i] - (1.0 - lam) * max_sim
+            if mmr_val > best_val:
+                best_val = mmr_val
+                best_idx = i
+        selected.append(best_idx)
+        remaining.remove(best_idx)
+
+    return [docs[i] for i in selected]

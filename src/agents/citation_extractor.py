@@ -434,6 +434,7 @@ def extract_citations(
     numbered_docs: list[dict],
     *,
     mode: str = "hybrid",
+    allow_fallback: bool = True,
 ) -> list["Citation"]:
     """从答案中提取引用。
 
@@ -441,10 +442,9 @@ def extract_citations(
 
     - ``marker``   : 只用 ``[n]`` 标记映射（精度最高，LLM 不打标记则为空）；
     - ``filename`` : 只用旧的文件名出现判定（保持向后兼容）；
-    - ``hybrid``   : 先 marker，为空回落 filename，仍为空则取 top-1 兜底（``method='fallback'``）。
+    - ``hybrid``   : 先 marker，为空回落 filename，仍为空且 ``allow_fallback=True`` 时取 top-1 兜底（``method='fallback'``）。
 
-    ``hybrid`` **保证 numbered_docs 非空时返回至少一条**，但兜底条目会标注
-    ``method='fallback'``，下游可据此区分置信度（例如不计入 faithfulness）。
+    ``allow_fallback=False`` 可在拒答或低置信路径禁止强贴无关文档。
     """
     if not numbered_docs:
         return []
@@ -465,6 +465,6 @@ def extract_citations(
     citations = _citations_by_marker(answer_text, docs)
     if not citations:
         citations = _citations_by_filename(answer_text, docs)
-    if not citations:
+    if not citations and allow_fallback:
         citations = _citations_fallback(docs)
     return citations
