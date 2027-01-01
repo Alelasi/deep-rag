@@ -461,14 +461,15 @@ const intentData = {
 };
 
 function selectIntent(key, el) {
+  const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   document.querySelectorAll('.bar-row').forEach(r => r.classList.remove('selected'));
   if (el) el.classList.add('selected');
   const d = intentData[key];
   document.getElementById('intent-detail').innerHTML =
-    '<p style="margin:0 0 6px;"><strong>' + d.title + '</strong></p>' +
-    '<p style="margin:0 0 8px; font-size:12.5px; color:#475569;">' + d.desc + '</p>' +
+    '<p style="margin:0 0 6px;"><strong>' + escHtml(d.title) + '</strong></p>' +
+    '<p style="margin:0 0 8px; font-size:12.5px; color:#475569;">' + escHtml(d.desc) + '</p>' +
     '<ul style="margin:0; padding-left:18px; font-size:12.5px;">' +
-    d.samples.map(s => '<li>' + s + '</li>').join('') + '</ul>';
+    d.samples.map(s => '<li>' + escHtml(s) + '</li>').join('') + '</ul>';
 }
 selectIntent('knowledge', null);
 

@@ -472,3 +472,94 @@ class TestRetrievalAndObservabilityFixes:
         assert not errors
         data = json.loads((tmp_path / "hist.json").read_text(encoding="utf-8"))
         assert len(data) == 10
+
+
+class TestParsersCitationAndQuantization:
+    def test_parser_size_timeout_char_limit_and_zip_bomb(self, tmp_path):
+        import time as _t
+        import zipfile
+
+        from src.retrieval import parsers
+
+        # 1) 文件大小硬上限拦截
+        big_txt = tmp_path / "big.txt"
+        big_txt.write_text("hello world " * 100, encoding="utf-8")
+        assert parsers.parse_file(big_txt, max_file_bytes=20) == []
+
+        # 2) 输出字符预算截断
+        mid_txt = tmp_path / "mid.txt"
+        mid_txt.write_text("abcdef" * 50, encoding="utf-8")
+        blocks = parsers.parse_file(mid_txt, max_output_chars=40)
+        assert len(blocks) == 1 and len(blocks[0]["text"]) == 40
+
+        # 3) 非法/伪造 OOXML Zip 拦截
+        fake_docx = tmp_path / "bad.docx"
+        fake_docx.write_bytes(b"not a zip")
+        assert parsers._check_zip_bomb(fake_docx) != ""
+
+        # 4) 膨胀比超限 Zip Bomb 拦截（>1MB 且 ratio > 100x）
+        bomb_xlsx = tmp_path / "bomb.xlsx"
+        with zipfile.ZipFile(bomb_xlsx, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("xl/sheet1.xml", "A" * (2 * 1024 * 1024))
+        assert "膨胀比" in parsers._check_zip_bomb(bomb_xlsx)
+
+        # 5) 超时保护（注册临时慢解析器并清理）
+        orig = parsers._REGISTRY.get(".slowtest")
+        try:
+            def _slow(_p):
+                _t.sleep(0.5)
+                return [{"text": "late"}]
+
+            parsers.register([".slowtest"], _slow)
+            slow_f = tmp_path / "x.slowtest"
+            slow_f.write_text("x", encoding="utf-8")
+            assert parsers.parse_file(slow_f, timeout_s=0.05) == []
+        finally:
+            if orig is None:
+                parsers._REGISTRY.pop(".slowtest", None)
+            else:
+                parsers._REGISTRY[".slowtest"] = orig
+
+    def test_citation_validator_ignores_markdown_links_and_code(self):
+        from src.agents.citation_validator import CitationValidator
+
+        cv = CitationValidator()
+        res = cv.validate("详情见文档链接 [1](https://example.com) 与代码 `arr[2]` 示例。", num_docs=1)
+        assert res.valid_citations == []
+        assert res.invalid_refs == []
+        assert len(res.orphan_claims) == 1
+
+    def test_enable_qdrant_int8_dry_run_and_validation(self, monkeypatch, capsys):
+        from types import SimpleNamespace
+
+        import scripts.enable_qdrant_int8 as q_int8
+        import src.retrieval.qdrant_client_factory as qcf
+
+        updated = {"called": False}
+
+        class _FakeClient:
+            def get_collection(self, _name):
+                return SimpleNamespace(
+                    points_count=1000,
+                    config=SimpleNamespace(
+                        params=SimpleNamespace(vectors=SimpleNamespace(size=1024)),
+                        quantization_config=None,
+                    ),
+                )
+
+            def update_collection(self, **_kw):
+                updated["called"] = True
+                return True
+
+        monkeypatch.setattr(qcf, "get_qdrant_client", lambda: _FakeClient())
+        monkeypatch.setattr(
+            "sys.argv", ["enable_qdrant_int8.py", "--collection", "demo_kb"]
+        )
+        assert q_int8.main() == 0
+        out = capsys.readouterr().out
+        assert "[DRY-RUN]" in out and "fp32=" in out and updated["called"] is False
+
+        monkeypatch.setattr(
+            "sys.argv", ["enable_qdrant_int8.py", "--collection", "_deeprag_sys"]
+        )
+        assert q_int8.main() == 2

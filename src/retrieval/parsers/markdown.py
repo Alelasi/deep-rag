@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import ParsedBlock, register
+from . import DEFAULT_MAX_FILE_BYTES, ParsedBlock, register
 
 EXTS = [".md"]
 
@@ -36,7 +36,7 @@ def parse(path: Path) -> list[ParsedBlock]:
     """按标题层级切分 Markdown。"""
     p = Path(path)
     with open(p, "r", encoding="utf-8", errors="ignore") as f:
-        lines = f.read().splitlines()
+        lines = f.read(DEFAULT_MAX_FILE_BYTES).splitlines()
 
     blocks: list[ParsedBlock] = []
     # 标题栈：索引 0 对应 h1，索引 5 对应 h6；未出现的层级为空串

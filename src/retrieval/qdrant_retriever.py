@@ -80,16 +80,45 @@ class QdrantRetriever:
         self._ensure_collection()
 
     def _ensure_collection(self) -> None:
-        """集合不存在则按当前 EMBEDDING_DIM / 模型维度创建 cosine 集合。"""
+        """集合不存在则按当前 EMBEDDING_DIM / 模型维度创建 cosine 集合。
+
+        可选环境变量 ``QDRANT_INT8_QUANTIZATION=1`` 在新建集合时开启 INT8 标量量化
+        （约省 75% 向量内存，不影响已有集合）。
+        """
         names = [c.name for c in self.client.get_collections().collections]
         if self.collection_name not in names:
             dim = _resolve_vector_size()
-            self.client.create_collection(
-                collection_name=self.collection_name,
-                vectors_config=VectorParams(size=dim, distance=Distance.COSINE),
-            )
+            q_flag = os.getenv("QDRANT_INT8_QUANTIZATION", "").strip().lower()
+            quant_cfg = None
+            if q_flag in {"1", "true", "yes", "on"}:
+                try:
+                    from qdrant_client.models import (
+                        ScalarQuantization,
+                        ScalarQuantizationConfig,
+                        ScalarType,
+                    )
+
+                    quant_cfg = ScalarQuantization(
+                        scalar=ScalarQuantizationConfig(
+                            type=ScalarType.INT8,
+                            quantile=0.99,
+                            always_ram=True,
+                        )
+                    )
+                except Exception as exc:
+                    log.debug("[Qdrant] 构建 INT8 量化配置失败，回退默认: %s", exc)
+            create_kwargs = {
+                "collection_name": self.collection_name,
+                "vectors_config": VectorParams(size=dim, distance=Distance.COSINE),
+            }
+            if quant_cfg is not None:
+                create_kwargs["quantization_config"] = quant_cfg
+            self.client.create_collection(**create_kwargs)
             log.info(
-                "[Qdrant] Created collection: %s (dim=%s)", self.collection_name, dim
+                "[Qdrant] Created collection: %s (dim=%s, int8=%s)",
+                self.collection_name,
+                dim,
+                quant_cfg is not None,
             )
 
     def add_documents(

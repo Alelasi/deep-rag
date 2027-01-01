@@ -78,8 +78,8 @@ class CitationValidator:
         if not answer or not answer.strip():
             return CitationValidation()
 
-        # 1. 按句子分割答案
-        sentences = re.split(r"[。！？\n.]", answer)
+        # 1. 按句子分割答案（避免拆开 URL、小数与版本号里的点号）
+        sentences = re.split(r"[。！？\n]+|(?<!\d)\.(?=\s|$)", answer)
         sentences = [s.strip() for s in sentences if len(s.strip()) > 10]
 
         if not sentences:
@@ -90,9 +90,17 @@ class CitationValidator:
         invalid_refs = set()
         total_cited = 0
 
+        try:
+            from src.agents.citation_extractor import extract_markers as _extract_markers
+        except Exception:
+            _extract_markers = None
+
         for sent in sentences:
-            # 2. 提取每句的引用标记 [N]
-            refs = re.findall(r"\[(\d+)\]", sent)
+            # 2. 提取每句的引用标记 [N]（优先复用 extract_markers，避免误把代码块或链接当引用）
+            if _extract_markers is not None:
+                refs = [str(n) for n in _extract_markers(sent)]
+            else:
+                refs = re.findall(r"\[(\d+)\](?!\()", sent)
 
             if not refs:
                 # 3. 无引用标记的句子 — 判断是否为过渡句

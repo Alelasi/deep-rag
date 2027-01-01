@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import shutil
 import subprocess
 import time
 from ctypes import wintypes
@@ -65,19 +66,21 @@ def gpu_temperature() -> int | None:
     if now - _temp_cache["at"] < _TEMP_TTL:
         return _temp_cache["value"]
     value = None
-    try:
-        out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=3,
-        )
-        first = (out.stdout or "").strip().splitlines()[0]
-        value = int(float(first))  # nvidia-smi 可能返回 86.84 这种浮点
-    except Exception:
-        value = None
+    nvidia_smi = shutil.which("nvidia-smi")
+    if nvidia_smi:
+        try:
+            out = subprocess.run(
+                [nvidia_smi, "--query-gpu=temperature.gpu", "--format=csv,noheader"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=3,
+            )
+            first = (out.stdout or "").strip().splitlines()[0]
+            value = int(float(first))  # nvidia-smi 可能返回 86.84 这种浮点
+        except Exception:
+            value = None
     _temp_cache.update({"value": value, "at": now})
     return value
 

@@ -453,9 +453,12 @@ class TestPptxParserOffline:
 
         assert get_parser(".pptx") is pptx_parser.parse
 
-        # 正常文件：含标题、无标题回落、坏页、空白页、标题异常
+        # 正常文件：写最小合法 ZIP 容器以通过 OOXML Zip Bomb 安全预检
+        import zipfile
+
         sample = tmp_path / "deck.pptx"
-        sample.write_bytes(b"PK\x03\x04")
+        with zipfile.ZipFile(sample, "w") as zf:
+            zf.writestr("[Content_Types].xml", "<Types/>")
         slides_registry[str(sample)] = [
             _FakeSlide(
                 _FakeShapes(
@@ -489,14 +492,16 @@ class TestPptxParserOffline:
 
         # 空文件返回 []
         empty_pptx = tmp_path / "empty.pptx"
-        empty_pptx.write_bytes(b"PK\x03\x04")
+        with zipfile.ZipFile(empty_pptx, "w") as zf:
+            zf.writestr("[Content_Types].xml", "<Types/>")
         slides_registry[str(empty_pptx)] = []
         assert pptx_parser.parse(empty_pptx) == []
 
         # MAX_SLIDES 截断分支
         monkeypatch.setattr(pptx_parser, "MAX_SLIDES", 2)
         trunc_pptx = tmp_path / "many.pptx"
-        trunc_pptx.write_bytes(b"PK\x03\x04")
+        with zipfile.ZipFile(trunc_pptx, "w") as zf:
+            zf.writestr("[Content_Types].xml", "<Types/>")
         slides_registry[str(trunc_pptx)] = [
             _FakeSlide(_FakeShapes([_FakeShape(f"slide {i}")], title=_FakeTitleShape(f"T{i}")))
             for i in range(4)

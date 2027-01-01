@@ -2267,8 +2267,9 @@ async function copyText(text, okMsg) {
     await navigator.clipboard.writeText(text);
     showToast(`${okMsg}　（${n.toLocaleString()} 字，直接粘到文档里就行）`);
   } catch (_e) {
-    const w = window.open('', '_blank');
+    const w = window.open('', '_blank', 'noopener');
     if (w) {
+      w.opener = null;
       w.document.write('<meta charset="utf-8"><title>复制</title><pre style="white-space:pre-wrap;font:13px/1.7 ui-monospace,Menlo,Consolas,monospace;padding:24px"></pre>');
       w.document.querySelector('pre').textContent = text;
       w.document.close();

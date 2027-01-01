@@ -22,6 +22,8 @@ EXTS = [".pdf"]
 
 # 单文件最大解析页数（超大扫描件保护，超出部分截断并留标记）
 MAX_PAGES = 500
+# 单文件最大累计提取字符数（防单页巨型流炸弹撑爆内存）
+MAX_TOTAL_CHARS = 2_000_000
 
 # PDF 常见连字（U+FB00..FB06）还原表：避免 "efﬁcient" / "ﬂow" 破坏 BM25 词面命中
 _LIGATURE_TABLE = str.maketrans(
@@ -46,12 +48,19 @@ def parse(path: Path) -> list[ParsedBlock]:
     """逐页抽取文本；单页失败不影响整个文件。"""
     p = Path(path)
     reader = pypdf.PdfReader(str(p))
+    if getattr(reader, "is_encrypted", False):
+        log.warning("PDF 已加密，跳过解析: %s", p)
+        return []
     pages = reader.pages
     total = len(pages)
     limit = min(total, MAX_PAGES)
 
     blocks: list[ParsedBlock] = []
+    used_chars = 0
     for idx in range(limit):
+        if used_chars >= MAX_TOTAL_CHARS:
+            log.warning("PDF 累计提取文本超过 %s 字符上限，已截断: %s", MAX_TOTAL_CHARS, p)
+            break
         try:
             text = clean_ligatures(pages[idx].extract_text() or "")
         except Exception as exc:  # noqa: BLE001 - 坏页不应拖垮整个文件
@@ -65,6 +74,10 @@ def parse(path: Path) -> list[ParsedBlock]:
             continue
         if not text.strip():
             continue  # 空白页 / 纯图片页
+        remain = MAX_TOTAL_CHARS - used_chars
+        if len(text) > remain:
+            text = text[:remain]
+        used_chars += len(text)
         blocks.append(
             {
                 "text": text,

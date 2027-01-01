@@ -12,7 +12,7 @@ import logging
 from html.parser import HTMLParser
 from pathlib import Path
 
-from . import ParsedBlock, register
+from . import DEFAULT_MAX_FILE_BYTES, ParsedBlock, register
 
 log = logging.getLogger(__name__)
 
@@ -69,7 +69,7 @@ def parse(path: Path) -> list[ParsedBlock]:
     ext = p.suffix.lower()
 
     with open(p, "r", encoding="utf-8", errors="ignore") as f:
-        content = f.read()
+        content = f.read(DEFAULT_MAX_FILE_BYTES)
 
     if ext in HTML_EXTS:
         content = _strip_html(content)

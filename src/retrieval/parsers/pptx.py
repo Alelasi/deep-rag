@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pptx import Presentation
 
-from . import ParsedBlock, register
+from . import ParsedBlock, _check_zip_bomb, register
 
 log = logging.getLogger(__name__)
 
@@ -36,8 +36,12 @@ def _slide_title(slide) -> str:  # noqa: ANN001 - 鸭子类型
 
 
 def parse(path: Path) -> list[ParsedBlock]:
-    """逐张幻灯片抽取文本；单张失败不影响整个文件。"""
+    """逐张幻灯片抽取文本；单张失败不影响整个文件（含 OOXML Zip Bomb 预检）。"""
     p = Path(path)
+    reason = _check_zip_bomb(p)
+    if reason:
+        log.warning("pptx 安全预检拦截，跳过: %s (%s)", p, reason)
+        return []
     prs = Presentation(str(p))
     slides = list(prs.slides)
     total = len(slides)

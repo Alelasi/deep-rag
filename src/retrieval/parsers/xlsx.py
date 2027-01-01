@@ -14,7 +14,7 @@ from pathlib import Path
 
 import openpyxl
 
-from . import ParsedBlock, register
+from . import ParsedBlock, _check_zip_bomb, register
 
 log = logging.getLogger(__name__)
 
@@ -32,8 +32,12 @@ def _cell_str(value) -> str:  # noqa: ANN001 - 单元格可能是任意类型
 
 
 def parse(path: Path) -> list[ParsedBlock]:
-    """逐 sheet 抽取；单 sheet 失败不影响其他 sheet。"""
+    """逐 sheet 抽取；单 sheet 失败不影响其他 sheet（含 OOXML Zip Bomb 预检）。"""
     p = Path(path)
+    reason = _check_zip_bomb(p)
+    if reason:
+        log.warning("xlsx 安全预检拦截，跳过: %s (%s)", p, reason)
+        return []
     wb = openpyxl.load_workbook(p, read_only=True, data_only=True)
 
     blocks: list[ParsedBlock] = []

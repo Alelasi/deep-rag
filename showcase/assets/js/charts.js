@@ -15,6 +15,10 @@ document.addEventListener('DOMContentLoaded', () => {
     return node;
   }
 
+  function escHtml(v) {
+    return String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+
   function svgText(text, attrs, parent) {
     const t = svgEl('text', attrs, parent);
     t.textContent = text;
@@ -302,10 +306,10 @@ document.addEventListener('DOMContentLoaded', () => {
           }
 
           const tipHtml =
-            `<strong>${s.name}</strong><br>` +
-            `<span>${pt.label}：<b>${pt.passed}/${s.n}（${pt.rate.toFixed(1)}%）</b></span>` +
-            (pt.ci95 ? `<br><span>95% Wilson CI：[${pt.ci95[0]}%, ${pt.ci95[1]}%]</span>` : '') +
-            `<br><span class="tip-meta">${pt.date || ''} · ${pt.source || ''}</span>`;
+            `<strong>${escHtml(s.name)}</strong><br>` +
+            `<span>${escHtml(pt.label)}：<b>${escHtml(pt.passed)}/${escHtml(s.n)}（${pt.rate.toFixed(1)}%）</b></span>` +
+            (pt.ci95 ? `<br><span>95% Wilson CI：[${escHtml(pt.ci95[0])}%, ${escHtml(pt.ci95[1])}%]</span>` : '') +
+            `<br><span class="tip-meta">${escHtml(pt.date || '')} · ${escHtml(pt.source || '')}</span>`;
 
           hit.addEventListener('pointerenter', ev => showTip(ev, tipHtml));
           hit.addEventListener('pointermove', positionTip);
@@ -337,12 +341,12 @@ document.addEventListener('DOMContentLoaded', () => {
     container.innerHTML = items.map(item => `
       <div class="archive-eval-item">
         <div class="archive-eval-head">
-          <strong>${item.name}</strong>
-          <span class="archive-badge">${item.badge}</span>
-          <span class="archive-score">${item.passed}/${item.n}（${item.rate.toFixed(1)}%）<small>CI95 ${item.ci95[0]}–${item.ci95[1]}%</small></span>
+          <strong>${escHtml(item.name)}</strong>
+          <span class="archive-badge">${escHtml(item.badge)}</span>
+          <span class="archive-score">${escHtml(item.passed)}/${escHtml(item.n)}（${item.rate.toFixed(1)}%）<small>CI95 ${escHtml(item.ci95[0])}–${escHtml(item.ci95[1])}%</small></span>
         </div>
-        <p>${item.note}</p>
-        <div class="archive-meta">${item.date} · ${item.source}</div>
+        <p>${escHtml(item.note)}</p>
+        <div class="archive-meta">${escHtml(item.date)} · ${escHtml(item.source)}</div>
       </div>
     `).join('');
   }

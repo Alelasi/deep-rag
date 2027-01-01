@@ -16,7 +16,7 @@ from pathlib import Path
 
 from docx import Document as _DocxDocument
 
-from . import ParsedBlock, register
+from . import ParsedBlock, _check_zip_bomb, register
 
 log = logging.getLogger(__name__)
 
@@ -136,8 +136,13 @@ def _parse_tables(doc) -> list[ParsedBlock]:  # noqa: ANN001 - 鸭子类型
 
 
 def parse(path: Path) -> list[ParsedBlock]:
-    """抽取段落 + 表格。"""
-    doc = _DocxDocument(str(Path(path)))
+    """抽取段落 + 表格（含 OOXML Zip Bomb 预检）。"""
+    p = Path(path)
+    reason = _check_zip_bomb(p)
+    if reason:
+        log.warning("docx 安全预检拦截，跳过: %s (%s)", p, reason)
+        return []
+    doc = _DocxDocument(str(p))
     return _parse_paragraphs(doc) + _parse_tables(doc)
 
 

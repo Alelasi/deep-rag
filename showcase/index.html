@@ -358,14 +358,15 @@
 <script defer src="assets/js/charts.js?v=2930"></script>
 <script defer>
   document.addEventListener('DOMContentLoaded', () => {
+    const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const renderTimeline = (data) => {
       const container = document.getElementById('version-timeline');
       if (!container || !data || !data.version_evolution) return;
       container.innerHTML = data.version_evolution.data.map(v => `
         <div class="version-item">
-          <span class="version-tag">${v.version}</span>
-          <span class="version-date">${v.date}</span>
-          <span class="version-desc">${v.milestone}</span>
+          <span class="version-tag">${escHtml(v.version)}</span>
+          <span class="version-date">${escHtml(v.date)}</span>
+          <span class="version-desc">${escHtml(v.milestone)}</span>
         </div>
       `).join('');
     };

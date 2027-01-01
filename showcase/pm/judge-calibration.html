@@ -555,20 +555,24 @@ function renderList() {
     return;
   }
   if (!filtered.some(x => x.id === curId)) curId = filtered[0].id;
+  const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   listEl.innerHTML = filtered.map(it => {
     const h = !!humanLabels[it.id];
     const pred = getJudgePred(it);
     const dis = h !== !!pred.bad;
     return `
-      <div class="sample-item ${it.id === curId ? "active" : ""} ${dis ? "disagree" : ""}" onclick="selectItem('${it.id}')">
+      <div class="sample-item ${it.id === curId ? "active" : ""} ${dis ? "disagree" : ""}" data-select-id="${escHtml(it.id)}">
         <div class="sample-title">
-          <span>${it.id} · ${it.cat}</span>
+          <span>${escHtml(it.id)} · ${escHtml(it.cat)}</span>
           ${dis ? '<span class="pill pill-warn">分歧</span>' : (h ? '<span class="pill pill-bad">Bad</span>' : '<span class="pill pill-ok">Pass</span>')}
         </div>
-        <div class="sample-q">${it.q}</div>
+        <div class="sample-q">${escHtml(it.q)}</div>
       </div>
     `;
   }).join("");
+  listEl.querySelectorAll("[data-select-id]").forEach(el => {
+    el.addEventListener("click", () => selectItem(el.getAttribute("data-select-id")));
+  });
 }
 
 function renderDetail() {
@@ -614,8 +618,9 @@ function renderDetail() {
   document.getElementById("h-cur-label").innerHTML = h
     ? '<span class="pill pill-bad">Badcase（不通过）</span>'
     : '<span class="pill pill-ok">正常 Pass</span>';
+  const escHtmlR = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   document.getElementById("rubric-box").innerHTML = it.rubric.map(line =>
-    `<div class="rubric-check"><input type="checkbox" checked onclick="return false;" /><span>${line}</span></div>`
+    `<div class="rubric-check"><input type="checkbox" checked onclick="return false;" /><span>${escHtmlR(line)}</span></div>`
   ).join("");
 }
 

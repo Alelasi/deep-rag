@@ -645,14 +645,18 @@ const V1_CASES = {
   },
 };
 
+function escHtml(v) {
+  return String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+}
+
 function renderV1(key, customQ) {
   const c = V1_CASES[key] || V1_CASES.newton;
   document.querySelectorAll("[data-sim]").forEach((b) => b.classList.toggle("active", b.dataset.sim === key));
   document.getElementById("v1-q").textContent = customQ || c.q;
-  document.getElementById("v1-stages").innerHTML = c.stages.map(([cls, txt]) => `<span class="stg ${cls}">${txt}</span>`).join("");
+  document.getElementById("v1-stages").innerHTML = c.stages.map(([cls, txt]) => `<span class="stg ${escHtml(cls)}">${escHtml(txt)}</span>`).join("");
   document.getElementById("v1-a").textContent = c.a;
   document.getElementById("v1-cites").innerHTML = c.cites.length
-    ? c.cites.map(([s, sc], i) => `<div class="cite-item"><span>[${i + 1}] ${s}</span><span class="badge b-blue">${sc}</span></div>`).join("")
+    ? c.cites.map(([s, sc], i) => `<div class="cite-item"><span>[${i + 1}] ${escHtml(s)}</span><span class="badge b-blue">${escHtml(sc)}</span></div>`).join("")
     : `<div class="cite-item"><span>无引用来源（安全拒答 / 空证据）</span><span class="badge b-ok">零幻觉</span></div>`;
 }
 

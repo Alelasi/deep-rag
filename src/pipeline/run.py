@@ -811,6 +811,23 @@ def _stream_query_body(
         answer, source_docs, mode="hybrid", allow_fallback=not _looks_refused
     )
 
+    # 8.5 接入 CitationValidator（与同步链路 build.py 对齐，只记结构化验证与日志，不改写已流式输出的正文）
+    citation_validation_dict = None
+    if run_checks and not _looks_refused:
+        try:
+            from src.agents.citation_validator import get_validator
+
+            cv = get_validator().validate(answer, len(source_docs))
+            citation_validation_dict = cv.to_dict()
+            if cv.orphan_claims and cv.citation_rate < 0.5:
+                log.warning(
+                    "[Stream][CitationValidator] %s 条断言未标注引用, 引用率=%.0f%%",
+                    len(cv.orphan_claims),
+                    cv.citation_rate * 100,
+                )
+        except Exception as _cv_exc:
+            log.debug("[Stream][CitationValidator] 验证跳过: %s", _cv_exc)
+
     # 9. 构造完整 state 与对齐同步链路的出口守卫
     no_knowledge = len(source_docs) == 0 or (
         "知识库中未找到可靠依据" in answer and not citations
@@ -843,6 +860,7 @@ def _stream_query_body(
         "need_human_review": check_confidence(graded),
         "errors": [_stream_err] if _stream_err else [],
         "security_warnings": injection_warnings,
+        "citation_validation": citation_validation_dict,
         "mode": actual_mode,
         "history": [
             f"Query type: {analyze_result.get('question_type', 'unknown')}",
