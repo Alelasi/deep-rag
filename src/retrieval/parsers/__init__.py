@@ -19,7 +19,8 @@ import logging
 import os
 import zipfile
 from collections.abc import Callable, Iterable, Mapping
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 from pathlib import Path
 from typing import TypedDict
 
@@ -29,9 +30,7 @@ log = logging.getLogger(__name__)
 DEFAULT_MAX_FILE_BYTES = int(
     os.getenv("DEEP_RAG_PARSER_MAX_BYTES", str(25 * 1024 * 1024)) or (25 * 1024 * 1024)
 )
-DEFAULT_PARSER_TIMEOUT_S = float(
-    os.getenv("DEEP_RAG_PARSER_TIMEOUT_S", "20.0") or 20.0
-)
+DEFAULT_PARSER_TIMEOUT_S = float(os.getenv("DEEP_RAG_PARSER_TIMEOUT_S", "20.0") or 20.0)
 DEFAULT_MAX_OUTPUT_CHARS = int(
     os.getenv("DEEP_RAG_PARSER_MAX_CHARS", "2000000") or 2000000
 )
@@ -121,9 +120,7 @@ def _check_zip_bomb(path: Path) -> str:
                     )
                 total_uncompressed += info.file_size
                 if total_uncompressed > _ZIP_MAX_TOTAL_BYTES:
-                    return (
-                        f"解压总大小超限 ({total_uncompressed} > {_ZIP_MAX_TOTAL_BYTES})"
-                    )
+                    return f"解压总大小超限 ({total_uncompressed} > {_ZIP_MAX_TOTAL_BYTES})"
             ratio = total_uncompressed / compressed_size
             if total_uncompressed > 1024 * 1024 and ratio > _ZIP_MAX_RATIO:
                 return f"压缩膨胀比过高 ({ratio:.1f}x > {_ZIP_MAX_RATIO:.0f}x)"
@@ -169,9 +166,13 @@ def parse_file(
         log.warning("无可用解析器，跳过: %s (ext=%s)", p, ext or "<none>")
         return []
 
-    size_limit = DEFAULT_MAX_FILE_BYTES if max_file_bytes is None else int(max_file_bytes)
+    size_limit = (
+        DEFAULT_MAX_FILE_BYTES if max_file_bytes is None else int(max_file_bytes)
+    )
     t_limit = DEFAULT_PARSER_TIMEOUT_S if timeout_s is None else float(timeout_s)
-    char_limit = DEFAULT_MAX_OUTPUT_CHARS if max_output_chars is None else int(max_output_chars)
+    char_limit = (
+        DEFAULT_MAX_OUTPUT_CHARS if max_output_chars is None else int(max_output_chars)
+    )
 
     try:
         fsize = p.stat().st_size
@@ -179,9 +180,7 @@ def parse_file(
         log.warning("无法读取文件大小，跳过: %s (%s)", p, type(exc).__name__)
         return []
     if size_limit > 0 and fsize > size_limit:
-        log.warning(
-            "文件体积超过上限，跳过: %s (%d > %d 字节)", p, fsize, size_limit
-        )
+        log.warning("文件体积超过上限，跳过: %s (%d > %d 字节)", p, fsize, size_limit)
         return []
 
     if ext in _OOXML_EXTS:

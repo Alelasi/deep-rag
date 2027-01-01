@@ -238,7 +238,10 @@ class RuntimeFailoverLLM:
         deadline = time.monotonic() + max(0.5, FAILOVER_BUDGET_SECONDS)
         for _ in range(self._remaining()):
             if last_exc is not None and time.monotonic() >= deadline:
-                logger.warning("[Failover] 超过整链时间预算 %.1fs，停止继续切换", FAILOVER_BUDGET_SECONDS)
+                logger.warning(
+                    "[Failover] 超过整链时间预算 %.1fs，停止继续切换",
+                    FAILOVER_BUDGET_SECONDS,
+                )
                 break
             model = self._current()
             cur_name = self.current_provider
@@ -259,7 +262,10 @@ class RuntimeFailoverLLM:
         deadline = time.monotonic() + max(0.5, FAILOVER_BUDGET_SECONDS)
         for _ in range(self._remaining()):
             if last_exc is not None and time.monotonic() >= deadline:
-                logger.warning("[Failover] 超过整链时间预算 %.1fs，停止继续切换", FAILOVER_BUDGET_SECONDS)
+                logger.warning(
+                    "[Failover] 超过整链时间预算 %.1fs，停止继续切换",
+                    FAILOVER_BUDGET_SECONDS,
+                )
                 break
             model = self._current()
             cur_name = self.current_provider

@@ -91,7 +91,9 @@ class CitationValidator:
         total_cited = 0
 
         try:
-            from src.agents.citation_extractor import extract_markers as _extract_markers
+            from src.agents.citation_extractor import (
+                extract_markers as _extract_markers,
+            )
         except Exception:
             _extract_markers = None
 

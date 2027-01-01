@@ -417,7 +417,10 @@ def stream_query(
             log_path = "logs/stage_trace.log"
             with _trace_lock:
                 # 单文件超过 5MB 时轮转覆盖，防止无界增长
-                if _os.path.exists(log_path) and _os.path.getsize(log_path) > 5 * 1024 * 1024:
+                if (
+                    _os.path.exists(log_path)
+                    and _os.path.getsize(log_path) > 5 * 1024 * 1024
+                ):
                     _os.replace(log_path, log_path + ".1")
                 with open(log_path, "a", encoding="utf-8") as _f:
                     _f.write(f"{_t.strftime('%H:%M:%S')} {m}\n")

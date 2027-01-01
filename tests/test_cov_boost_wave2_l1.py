@@ -1702,6 +1702,7 @@ class TestUtilityModulesWave2L1:
         # gpu_temperature mocked subprocess + cache
         monkeypatch.undo()
         monkeypatch.setattr(at, "_temp_cache", {"value": None, "at": 0.0})
+        monkeypatch.setattr(at.shutil, "which", lambda _cmd: "nvidia-smi")
         monkeypatch.setattr(
             at.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="67.5\n")
         )

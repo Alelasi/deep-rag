@@ -748,9 +748,9 @@ class TestAgenticToolsWave4L1:
 
         # 2. GraphSearchTool 加载已存在的 JSON 图文件（已移除不安全的 pickle）+ edge_data 空分支 (241, 262)
         import json as _json
-        from networkx.readwrite import json_graph
 
         nx = pytest.importorskip("networkx")
+        from networkx.readwrite import json_graph
 
         g = nx.DiGraph()
         g.add_edge("A", "B", relation="依赖")

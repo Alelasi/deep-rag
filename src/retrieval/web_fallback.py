@@ -624,7 +624,9 @@ def _search_duckduckgo(query: str, max_results: int) -> List[Dict]:
 
     try:
         ddgs_inst = _make_ddgs_no_proxy()
-        results = _run(ddgs_inst) if ddgs_inst is not None else _with_cleared_proxy(_run)
+        results = (
+            _run(ddgs_inst) if ddgs_inst is not None else _with_cleared_proxy(_run)
+        )
         log.info("DuckDuckGo text returned %s for: %s", len(results), query[:40])
         return results
     except Exception as e:  # noqa: BLE001
@@ -674,7 +676,9 @@ def _search_duckduckgo_news(query: str, max_results: int) -> List[Dict]:
 
     try:
         ddgs_inst = _make_ddgs_no_proxy()
-        results = _run(ddgs_inst) if ddgs_inst is not None else _with_cleared_proxy(_run)
+        results = (
+            _run(ddgs_inst) if ddgs_inst is not None else _with_cleared_proxy(_run)
+        )
         log.info("DuckDuckGo news returned %s for: %s", len(results), query[:40])
         return results
     except Exception as e:  # noqa: BLE001

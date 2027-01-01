@@ -59,7 +59,9 @@ def parse(path: Path) -> list[ParsedBlock]:
     used_chars = 0
     for idx in range(limit):
         if used_chars >= MAX_TOTAL_CHARS:
-            log.warning("PDF 累计提取文本超过 %s 字符上限，已截断: %s", MAX_TOTAL_CHARS, p)
+            log.warning(
+                "PDF 累计提取文本超过 %s 字符上限，已截断: %s", MAX_TOTAL_CHARS, p
+            )
             break
         try:
             text = clean_ligatures(pages[idx].extract_text() or "")

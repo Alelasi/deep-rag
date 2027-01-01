@@ -277,6 +277,7 @@ class TestRetrievalAndObservabilityFixes:
         assert len(extract_citations("知识库中未找到可靠依据", docs, allow_fallback=True)) == 1
 
     def test_graph_search_tool_uses_json_not_pickle(self, tmp_path):
+        pytest.importorskip("networkx")
         from src.retrieval.agentic_tools import GraphSearchTool
 
         gpath = tmp_path / "kg.json"

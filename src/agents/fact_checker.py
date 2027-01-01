@@ -253,7 +253,9 @@ def check_facts_offline(answer: str, source_docs: list[GradedDocument]) -> dict:
     source_tokens = _tokenize(source_simp)
     # 提取源文档中的数字实体（含小数与百分比），拦截数字篡改
     _num_re = re.compile(r"\b\d+(?:\.\d+)?%?\b")
-    _neg_re = re.compile(r"(?:不是|并非|不能|不得|禁止|不会|没有|无须|无需|严禁|不再|未)")
+    _neg_re = re.compile(
+        r"(?:不是|并非|不能|不得|禁止|不会|没有|无须|无需|严禁|不再|未)"
+    )
     source_nums = set(_num_re.findall(source_simp))
 
     # 逐句检查覆盖率 + 数字实体 + 否定极性反差
@@ -269,7 +271,8 @@ def check_facts_offline(answer: str, source_docs: list[GradedDocument]) -> dict:
         flagged = False
         # 1) 数字实体未在源文档出现（排除单字符编号如 1/2/3）
         bad_nums = [
-            n for n in _num_re.findall(sent_simp)
+            n
+            for n in _num_re.findall(sent_simp)
             if len(n) >= 2 and n not in source_nums
         ]
         if bad_nums:
@@ -278,9 +281,13 @@ def check_facts_offline(answer: str, source_docs: list[GradedDocument]) -> dict:
             flagged = True
         # 2) 否定极性检测：句内含否定词但源文实词重合高却无否定词
         if _neg_re.search(sent_simp) and len(sent_tokens) >= 3:
-            content_toks = [t for t in sent_tokens if len(t) >= 2 and not _neg_re.fullmatch(t)]
+            content_toks = [
+                t for t in sent_tokens if len(t) >= 2 and not _neg_re.fullmatch(t)
+            ]
             if content_toks:
-                hit_ratio = sum(1 for t in content_toks if t in source_tokens) / len(content_toks)
+                hit_ratio = sum(1 for t in content_toks if t in source_tokens) / len(
+                    content_toks
+                )
                 if hit_ratio >= 0.6 and not _neg_re.search(source_simp):
                     negation_conflicts += 1
                     coverage = min(coverage, 0.4)

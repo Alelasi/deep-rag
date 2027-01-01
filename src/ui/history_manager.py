@@ -63,7 +63,9 @@ def save_qa(
         if len(history) > 1000:
             history = history[-1000:]
         tmp = HISTORY_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.write_text(
+            json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         os.replace(tmp, HISTORY_FILE)
 
 
