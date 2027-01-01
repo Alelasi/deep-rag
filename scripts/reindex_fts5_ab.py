@@ -854,7 +854,30 @@ def _validate_target(name: str) -> None:
     if not t:
         raise ValueError("目标集合名不能为空")
     if t.startswith("proj_") or t in PROTECTED_COLLECTIONS:
-        raise ValueError(f"安全护栏拒绝写入现网/生产集合：{t}（请改用新集合名，如 multidisc_b_m3 / multidisc_b_gemma2）")
+        raise ValueError(
+            f"安全护栏拒绝写入现网/生产集合：{t}（请改用新集合名，如 multidisc_b_m3 / multidisc_b_gemma2）"
+        )
+
+
+def _validate_qdrant_url(raw_url: str) -> str:
+    """校验 QDRANT_CLOUD_URL 格式，避免多行或含空白字符的 Secret 在拉包后才报错（严禁回显原值）。"""
+    q_url = (raw_url or "").strip()
+    if not q_url:
+        raise ValueError("缺少 QDRANT_CLOUD_URL")
+    if any(ch.isspace() for ch in q_url):
+        line_count = len(q_url.splitlines())
+        raise ValueError(
+            f"QDRANT_CLOUD_URL 格式无效：包含换行或空白字符（共 {line_count} 行），"
+            "请在 GitHub Secrets 或本地配置中重填单行纯净 URL"
+        )
+    parsed = urlparse(q_url)
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError("QDRANT_CLOUD_URL 格式无效：端口号不合法") from exc
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("QDRANT_CLOUD_URL 格式无效：必须为包含 http/https 协议与合法主机名的单行 URL")
+    return q_url
 
 
 def _run_dry_run(args: argparse.Namespace, env: Dict[str, str]) -> int:
@@ -882,10 +905,18 @@ def _run_ingest(args: argparse.Namespace, env: Dict[str, str]) -> int:
     if missing:
         print(f"错误：无法启动 {args.provider}：{missing}", file=sys.stderr)
         return 1
-    q_url = (env.get("QDRANT_CLOUD_URL") or "").strip()
+    q_url_raw = env.get("QDRANT_CLOUD_URL") or ""
     q_key = (env.get("QDRANT_CLOUD_KEY") or "").strip()
-    if not q_url or not q_key:
+    if not q_url_raw.strip() or not q_key:
         print("错误：缺少 QDRANT_CLOUD_URL 或 QDRANT_CLOUD_KEY", file=sys.stderr)
+        return 1
+    try:
+        q_url = _validate_qdrant_url(q_url_raw)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
+    if any(ch.isspace() for ch in q_key):
+        print("错误：QDRANT_CLOUD_KEY 包含换行或空白字符，请在 GitHub Secrets 或本地配置中重填单行纯净 Key", file=sys.stderr)
         return 1
 
     rows, stats = _resolve_corpus_rows(args, env)

@@ -181,3 +181,52 @@ def test_kaggle_reindex_slice_payload_reorder_and_seed(tmp_path: Path):
     assert done == {"m2"}
     ckpt.close()
 
+
+def test_validate_qdrant_url_and_ingest_fail_fast(monkeypatch, capsys):
+    import scripts.reindex_fts5_ab as mod
+
+    assert mod._validate_qdrant_url(" https://example.cloud.qdrant.io:6333\n") == "https://example.cloud.qdrant.io:6333"
+    secret_multi = "https://secret-a.example:6333\n  https://secret-b.example:6333"
+    with pytest.raises(ValueError, match="换行或空白字符"):
+        mod._validate_qdrant_url(secret_multi)
+    with pytest.raises(ValueError, match="换行或空白字符"):
+        mod._validate_qdrant_url("https://bad host.example:6333")
+    with pytest.raises(ValueError, match="http/https"):
+        mod._validate_qdrant_url("example.cloud.qdrant.io:6333")
+    with pytest.raises(ValueError, match="端口号"):
+        mod._validate_qdrant_url("https://example.cloud.qdrant.io:notaport")
+
+    called = {"corpus": False}
+
+    def _fail_if_called(_args, _env):
+        called["corpus"] = True
+        raise AssertionError("不应在 URL 校验前拉取语料包")
+
+    monkeypatch.setattr(mod, "_resolve_corpus_rows", _fail_if_called)
+    import argparse
+
+    args = argparse.Namespace(provider="cf-m3", dim=1024, target="multidisc_b_m3")
+    env = {
+        "CLOUDFLARE_ACCOUNT_ID": "0" * 32,
+        "CLOUDFLARE_API_TOKEN": "dummy-cf-token",
+        "QDRANT_CLOUD_URL": secret_multi,
+        "QDRANT_CLOUD_KEY": "dummy-qdrant-key",
+    }
+    rc = mod._run_ingest(args, env)
+    assert rc == 1
+    assert called["corpus"] is False
+    err = capsys.readouterr().err
+    assert "换行或空白字符" in err
+    assert "secret-a.example" not in err
+    assert "secret-b.example" not in err
+
+    env_bad_key = dict(env)
+    env_bad_key["QDRANT_CLOUD_URL"] = "https://example.cloud.qdrant.io:6333"
+    env_bad_key["QDRANT_CLOUD_KEY"] = "line1\nline2"
+    rc_key = mod._run_ingest(args, env_bad_key)
+    assert rc_key == 1
+    err_key = capsys.readouterr().err
+    assert "QDRANT_CLOUD_KEY 包含换行或空白字符" in err_key
+    assert "line1" not in err_key
+    assert "line2" not in err_key
+
